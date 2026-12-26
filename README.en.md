@@ -2,6 +2,8 @@
 
 A Windows desktop plugin for DeepSeek Harness (DSH). After a reply, the empty composer can suggest your next message in gray. **<kbd>Tab</kbd> fills an editable draft. You decide when to send it.**
 
+> **Origin**: This project is based on [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete) (`v0.8.3`, MITNC-1.0) and is maintained here going forward.
+
 **[Download v0.8.3 ZIP](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete/releases/download/v0.8.3/dsh-codex-like-composer-autocomplete-0.8.3.zip)** · [Install](#getting-started) · [Release notes](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete/releases) · [简体中文](./README.md) · [MITNC-1.0](#license)
 
 > The assistant lists three hiking routes. A suggestion appears in the composer.
@@ -151,13 +153,13 @@ npm test
 
 Synthetic tests cover the host, client, stability, window synchronization, prediction boundaries and context. Prediction accuracy needs real-world evaluation.
 
-[Architecture (中文)](./docs/ARCHITECTURE.md) · [Experiments (中文)](./docs/EXPERIMENT.md) · [Report an issue](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete/issues)
+[Architecture (中文)](./docs/ARCHITECTURE.md) · [Experiments (中文)](./docs/EXPERIMENT.md) · [Report an issue](https://github.com/wphhyan/dsh-codex-like-composer-autocomplete/issues)
 
 <sub>A ChatGPT text-prediction experiment and prompt review informed how this plugin handles uncertainty and distinguishes typed text from accepted suggestions.</sub>
 
 ## License
 
-This project uses the [MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE) © 2026 xKahnx.
+This project uses the [MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE) © 2026 xKahnx, wphhyan. Upstream project: [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete) (MITNC-1.0).
 
 Section 2 excludes Anthropic, its affiliates and the other parties it defines. Independent users may choose their own tools, including Claude, for their own non-Anthropic purposes. This grants Anthropic no rights to retain the work, train on it or use it for evaluation. Keep the copyright and permission notices when redistributing the work. Section 2 also applies to derivatives.
 
