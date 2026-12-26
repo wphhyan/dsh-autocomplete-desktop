@@ -626,6 +626,59 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   fetchImpl = baseFetch
 }
 
+// ---- v1.0.0: EventSource SSE push & automatic fallback to polling on error ----
+{
+  const baseFetch = fetchImpl
+  const sseSid = 'sse-client'
+  const createdStreams = []
+  let pollFallbackCount = 0
+  class FakeEventSource {
+    constructor(url) {
+      this.url = url
+      this.closed = false
+      this.listeners = new Map()
+      createdStreams.push(this)
+    }
+    addEventListener(type, fn) { this.listeners.set(type, fn) }
+    emit(type, payload) { this.listeners.get(type)?.(payload) }
+    close() { this.closed = true }
+  }
+  globalThis.EventSource = FakeEventSource
+  fetchImpl = async (url, init = {}) => {
+    const u = String(url)
+    if (u.includes('/suggestion?sessionId=' + sseSid)) {
+      pollFallbackCount += 1
+      return { ok: true, json: async () => ({ ok: true, ...state, status: 'ready', suggestion: { id: 202, text: '回退轮询拿到建议' } }) }
+    }
+    return baseFetch(url, init)
+  }
+  const sseOut = render(toggleReg.component, { sessionId: sseSid, inputActions: {} })
+  const stopSse = sseOut.effects[0].fn()
+  effectCleanups.push(stopSse)
+  assert.equal(createdStreams.length, 1, 'opens EventSource when available')
+  assert.ok(createdStreams[0].url.includes('/composer-autocomplete/events?sessionId=' + sseSid))
+  assert.equal(pollFallbackCount, 0, 'no polling while SSE is active')
+
+  // Push a suggestion directly through SSE
+  createdStreams[0].emit('state', { data: JSON.stringify({ ok: true, ...state, status: 'ready', suggestion: { id: 201, text: 'SSE 推送建议' } }) })
+  const sseGhost = slotRegistrations.find((r) => r.options.name === 'conversation.input.placeholder' && r.options.select({ sessionId: sseSid }))
+  assert.ok(sseGhost, 'SSE state event immediately registers ghost placeholder')
+  assert.equal(render(sseGhost.component, { matched: { sessionId: sseSid }, sessionId: sseSid, inputActions: {} }).tree.children[0], 'SSE 推送建议')
+
+  // SSE ping keeps suggestion alive without extra fetch
+  createdStreams[0].emit('ping', { data: String(Date.now()) })
+  assert.equal(pollFallbackCount, 0)
+
+  // SSE error closes stream and falls back to polling immediately
+  createdStreams[0].emit('error', {})
+  assert.equal(createdStreams[0].closed, true, 'SSE stream closed on error')
+  await new Promise((resolve) => setTimeout(resolve, 25))
+  assert.ok(pollFallbackCount >= 1, 'falls back to polling when SSE errors')
+  stopSse()
+  delete globalThis.EventSource
+  fetchImpl = baseFetch
+}
+
 // ---- v0.8.1 P3-4: dynamic placeholders follow the placeholder declaration lifetime ----
 {
   const baseFetch = fetchImpl

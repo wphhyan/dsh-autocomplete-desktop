@@ -1,6 +1,6 @@
 {
   "name": "dsh-autocomplete-desktop",
-  "version": "0.9.0",
+  "version": "1.0.0",
   "private": false,
   "type": "module",
   "description": "像 Codex 那样的输入框自动补全。根据最近 3 轮问答和本会话再早 6 轮的短记忆预测用户下一句，拿不准时留空。Tab 填进草稿，Esc 忽略。",
@@ -34,6 +34,7 @@
   },
   "files": [
     "index.js",
+    "src/*.js",
     "client.js",
     "cordis.patch.yml",
     "icon.svg",
@@ -41,11 +42,12 @@
     "docs/*.md",
     "README.md",
     "README.en.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "scripts": {
     "test": "node test/host.test.mjs && node test/client-smoke.test.mjs && node test/stability.test.mjs && node test/client-sync.test.mjs && node test/boundaries.test.mjs && node test/context.test.mjs",
-    "check": "node --check index.js && node --check client.js"
+    "check": "node --check index.js && node --check client.js && node --check src/config.js && node --check src/events.js && node --check src/models.js && node --check src/prompt.js && node --check src/provenance.js && node --check src/stats.js"
   },
   "dsh": {
     "bundle": {

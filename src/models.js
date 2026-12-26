@@ -1,0 +1,141 @@
+/**
+ * Helper-model catalog caching, ranking, and candidate resolution.
+ */
+
+export function isAutoValue(value) {
+  const s = String(value ?? '').trim().toLowerCase()
+  return s === '' || s === 'auto'
+}
+
+// Heuristic for the automatic fallback: prefer light chat models, avoid
+// non-text models (embeddings, speech, image generators, rerankers, ...).
+export function catalogScore(item) {
+  const text = (item.id + ' ' + item.name).toLowerCase()
+  let score = 0
+  if (/(embed|rerank|moderation|whisper|tts|speech|audio|realtime|image|video|dall|flux|sora|imagen)/.test(text)) return -1000
+  if (/(flash|mini|lite|light|small|haiku|nano|turbo|instant|fast)/.test(text)) score += 30
+  if (/(^|[^a-z])chat([^a-z]|$)/.test(text)) score += 12
+  if (/(reason|thinking|pro\b|opus|max\b|ultra)/.test(text)) score -= 12
+  if (item.provider === 'deepseek-account') score += 4
+  return score
+}
+
+function boundedCall(promise, ms = 1500, signal = null) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(new Error('catalog lookup aborted')); return }
+    let done = false
+    let timer = null
+    const onAbort = () => finish(reject, new Error('catalog lookup aborted'))
+    const finish = (fn, value) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      if (signal) signal.removeEventListener('abort', onAbort)
+      fn(value)
+    }
+    timer = setTimeout(() => finish(reject, new Error('catalog lookup timed out')), Math.max(0, ms))
+    if (signal) signal.addEventListener('abort', onAbort, { once: true })
+    Promise.resolve(promise).then((v) => finish(resolve, v), (e) => finish(reject, e))
+  })
+}
+
+const isCatalogTransient = (err, signal) =>
+  Boolean(signal?.aborted) || /catalog lookup (timed out|aborted)/.test(String(err?.message || err))
+
+export function createModelResolver(ctx, getActiveModel) {
+  let catalogCache = { at: 0, items: [] }
+
+  async function loadModelCatalog(deadline = Date.now() + 1500, signal = null, forceRefresh = false) {
+    const ttl = catalogCache.items.length ? 60000 : 15000
+    if (!forceRefresh && catalogCache.at && Date.now() - catalogCache.at < ttl) return catalogCache.items
+    const items = []
+    let transient = false
+    const llm = ctx.llm
+    const budget = () => Math.min(1500, deadline - Date.now())
+    if (llm && typeof llm.listProviders === 'function' && typeof llm.listModels === 'function') {
+      let providers = []
+      if (signal?.aborted || budget() <= 0) return items
+      try {
+        providers = await boundedCall(llm.listProviders(), budget(), signal)
+      } catch (err) {
+        providers = []
+        if (isCatalogTransient(err, signal)) transient = true
+      }
+      if (!transient) {
+        for (const prov of Array.isArray(providers) ? providers : []) {
+          if (signal?.aborted || budget() <= 0) { transient = true; break }
+          if (!prov || typeof prov.id !== 'string' || !prov.id) continue
+          try {
+            const models = await boundedCall(llm.listModels(prov.id), budget(), signal)
+            for (const m of Array.isArray(models) ? models : []) {
+              if (m && typeof m.id === 'string' && m.id) items.push({ provider: prov.id, id: m.id, name: String(m.name || m.id) })
+            }
+          } catch (err) {
+            if (isCatalogTransient(err, signal)) { transient = true; break }
+          }
+        }
+      }
+    }
+    if (!transient && !signal?.aborted) catalogCache = { at: Date.now(), items }
+    return items
+  }
+
+  function buildKnownCandidates(st) {
+    const { provider: activeProvider, model: activeModel } = getActiveModel()
+    const autoP = isAutoValue(activeProvider)
+    const autoM = isAutoValue(activeModel)
+    const explicit = !autoP && !autoM
+    const out = []
+    const seen = new Set()
+    const add = (provider, model, source) => {
+      if (!provider || !model || out.length >= 4) return
+      const k = provider + '\u0000' + model
+      if (seen.has(k)) return
+      seen.add(k)
+      out.push({ provider, model, source })
+    }
+    if (explicit) add(activeProvider, activeModel, 'config')
+    const sm = st.sessionModel
+    if (sm) {
+      const fits = (autoP || sm.provider === activeProvider) && (autoM || sm.model === activeModel)
+      if (fits || explicit) add(sm.provider, sm.model, 'session')
+    }
+    return out
+  }
+
+  async function loadFallbackCandidates(existing, deadline, signal) {
+    const { provider: activeProvider, model: activeModel } = getActiveModel()
+    const autoP = isAutoValue(activeProvider)
+    const autoM = isAutoValue(activeModel)
+    const seen = new Set(existing.map((c) => c.provider + '\u0000' + c.model))
+    const catalog = await loadModelCatalog(deadline, signal)
+    const ranked = catalog
+      .filter((m) => (autoP || m.provider === activeProvider) && (autoM || m.id === activeModel))
+      .filter((m) => catalogScore(m) > -1000)
+      .sort((a, b) => catalogScore(b) - catalogScore(a))
+    const out = []
+    for (const m of ranked) {
+      if (existing.length + out.length >= 4) break
+      const k = m.provider + '\u0000' + m.id
+      if (seen.has(k)) continue
+      seen.add(k)
+      out.push({ provider: m.provider, model: m.id, source: 'catalog' })
+    }
+    return out
+  }
+
+  async function listAvailableModels(refresh = false) {
+    const catalog = await loadModelCatalog(Date.now() + 5000, null, refresh)
+    return catalog
+      .filter((m) => catalogScore(m) > -1000)
+      .sort((a, b) => catalogScore(b) - catalogScore(a))
+      .map((m) => ({ provider: m.provider, id: m.id, name: m.name }))
+  }
+
+  return {
+    loadModelCatalog,
+    buildKnownCandidates,
+    loadFallbackCandidates,
+    listAvailableModels,
+  }
+}

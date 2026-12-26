@@ -779,7 +779,9 @@ window.__ModuleLoader__.load({
           (busy ? t('toggleBusySuffix') : '') +
           (issue ? '\n' + t('errorPrefix') + shorten(issue.message, 160) : '')
 
-        // A poll is a read. No local preference is ever sent in the URL.
+        // Prefer same-origin SSE (/events) for instant push; automatically fall
+        // back to visibility-aware adaptive polling when EventSource is absent
+        // or the stream drops. No local preference is ever sent in the URL.
         useEffect(() => {
           if (!on || !sid) return undefined
           const owner = {}
@@ -788,21 +790,56 @@ window.__ModuleLoader__.load({
           const isHidden = () => typeof document !== 'undefined' && document.hidden === true
           let timer = null
           let ctrl = null
+          let es = null
           const clear = () => {
             updateSuggestion(sid, null)
             updateIssue(sid, null)
             setGenerating(sid, false)
           }
+          const closeSse = () => {
+            if (!es) return
+            const old = es
+            es = null
+            try { old.close() } catch { /* ignore */ }
+          }
+          const applyPayload = (j) => {
+            if (j?.ok && j.settingsReady === false) {
+              clearLocalSuggestions()
+              sendSettings()
+              return POLL_MS
+            }
+            if (!receiveSettings(j) || !enabled) {
+              clear()
+              return POLL_MS
+            }
+            setGenerating(sid, j.status === 'generating')
+            if (j.suggestion && typeof j.suggestion.text === 'string') {
+              mutedIssues.delete(sid)
+              updateSuggestion(sid, j.suggestion)
+              updateIssue(sid, null)
+              return POLL_IDLE_MS
+            }
+            updateSuggestion(sid, null)
+            if (j.status === 'error' && j.error) {
+              updateIssue(sid, String(j.error))
+              return POLL_IDLE_MS
+            }
+            mutedIssues.delete(sid)
+            updateIssue(sid, null)
+            if (j.status === 'generating') return POLL_GENERATING_MS
+            if (j.abstained) return POLL_IDLE_MS
+            return POLL_MS
+          }
           const schedule = (ms) => {
-            if (!active() || isHidden()) return
+            if (!active() || isHidden() || es) return
             if (timer) clearTimeout(timer)
             timer = setTimeout(tick, ms)
           }
           const tick = async () => {
             timer = null
-            if (isHidden()) return
+            if (isHidden() || es) return
             if (writing) await writing
-            if (!active() || isHidden()) return
+            if (!active() || isHidden() || es) return
             const generation = settingsGeneration
             ctrl = new AbortController()
             const timeout = setTimeout(() => ctrl.abort(), MAX_AGE_MS)
@@ -812,59 +849,75 @@ window.__ModuleLoader__.load({
               const res = await fetch(API + '/suggestion?sessionId=' + encodeURIComponent(sid), { cache: 'no-store', signal: ctrl.signal })
               if (!res.ok) throw new Error('HTTP ' + res.status)
               const j = await res.json()
-              if (!active() || generation !== settingsGeneration || ctrl.signal.aborted) return
-              if (j?.ok && j.settingsReady === false) {
-                clearLocalSuggestions()
-                sendSettings()
-                return
-              }
-              if (!receiveSettings(j) || !enabled) {
-                clear()
-                return
-              }
-              setGenerating(sid, j.status === 'generating')
-              if (j.suggestion && typeof j.suggestion.text === 'string') {
-                mutedIssues.delete(sid)
-                updateSuggestion(sid, j.suggestion)
-                updateIssue(sid, null)
-                nextDelay = POLL_IDLE_MS
-              } else {
-                updateSuggestion(sid, null)
-                if (j.status === 'error' && j.error) {
-                  updateIssue(sid, String(j.error))
-                  nextDelay = POLL_IDLE_MS
-                } else {
-                  mutedIssues.delete(sid)
-                  updateIssue(sid, null)
-                  if (j.status === 'generating') nextDelay = POLL_GENERATING_MS
-                  else if (j.abstained) nextDelay = POLL_IDLE_MS
-                }
-              }
+              if (!active() || generation !== settingsGeneration || ctrl.signal.aborted || es) return
+              nextDelay = applyPayload(j)
             } catch {
               // Do not leave last round's text actionable while disconnected.
-              if (active() && generation === settingsGeneration) clear()
+              if (active() && generation === settingsGeneration && !es) clear()
             } finally {
               clearTimeout(timeout)
               schedule(nextDelay)
             }
           }
+          const connectSse = () => {
+            if (typeof EventSource !== 'function' || !active() || isHidden()) return false
+            closeSse()
+            if (timer) { clearTimeout(timer); timer = null }
+            try {
+              const stream = new EventSource(API + '/events?sessionId=' + encodeURIComponent(sid))
+              es = stream
+              const onState = (ev) => {
+                if (!active() || es !== stream || isHidden() || writing) return
+                try {
+                  const j = JSON.parse(String(ev?.data || ''))
+                  applyPayload(j)
+                } catch { /* ignore malformed frame */ }
+              }
+              const onPing = () => {
+                if (!active() || es !== stream) return
+                const cur = suggestions.get(sid)
+                if (cur) cur.expiresAt = Date.now() + MAX_AGE_MS
+              }
+              const onError = () => {
+                if (es !== stream) return
+                closeSse()
+                if (active()) {
+                  clear()
+                  if (!isHidden()) void tick()
+                }
+              }
+              stream.addEventListener('state', onState)
+              stream.addEventListener('ping', onPing)
+              stream.addEventListener('error', onError)
+              return true
+            } catch {
+              closeSse()
+              return false
+            }
+          }
+          const startTransport = () => {
+            if (isHidden()) return
+            if (!connectSse()) void tick()
+          }
           const onVisibility = () => {
             if (!active()) return
             if (isHidden()) {
+              closeSse()
               if (timer) { clearTimeout(timer); timer = null }
             } else {
               if (timer) { clearTimeout(timer); timer = null }
-              void tick()
+              startTransport()
             }
           }
           if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
             document.addEventListener('visibilitychange', onVisibility)
           }
-          if (!isHidden()) void tick()
+          startTransport()
           return () => {
             if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
               document.removeEventListener('visibilitychange', onVisibility)
             }
+            closeSse()
             if (pollOwners.get(sid) === owner) {
               pollOwners.delete(sid)
               clear()

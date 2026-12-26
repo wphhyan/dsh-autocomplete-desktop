@@ -16,7 +16,7 @@
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-0-10b981.svg?style=flat-square)](./package.json)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-475569.svg?style=flat-square)](./docs/INSTALL.md)
 
-[📦 npm 包](https://www.npmjs.com/package/dsh-autocomplete-desktop) · [📥 安装指南](./docs/INSTALL.md) · [🏗️ 架构与接口](./docs/ARCHITECTURE.md) · [🧪 对照实验](./docs/EXPERIMENT.md) · [🐛 反馈问题](https://github.com/wphhyan/dsh-autocomplete-desktop/issues)
+[📦 npm 包](https://www.npmjs.com/package/dsh-autocomplete-desktop) · [📥 安装指南](./docs/INSTALL.md) · [📋 更新日志](./CHANGELOG.md) · [🏗️ 架构与接口](./docs/ARCHITECTURE.md) · [🧪 对照实验](./docs/EXPERIMENT.md) · [🐛 反馈问题](https://github.com/wphhyan/dsh-autocomplete-desktop/issues)
 
 </div>
 
@@ -47,7 +47,7 @@
 - ✍️ **尊重你的手打意图**：用内部标记 `⟦…⟧` 区分「手打 / 原样采纳 / 改写后采纳」，降低复读倾向，也不会把助手的提议当成你的决定或授权。
 - 🤫 **拿不准就留空**：对话结束、方向发散或不确定时主动沉默（`NO_PREDICTION`），不硬凑废话、不报错。
 - 📊 **本地统计面板**：在设置页直观查看今日预测次数、主动沉默率、原样/改写采纳率、平均延迟、Token 用量与可选单价成本估算，仅存汇总数字。
-- 🪶 **零第三方依赖 & 跨平台**：Host 仅用 Node.js 内置模块，Client 复用 DSH 内置 React，支持 **macOS / Windows / Linux** 的 DSH Desktop。
+- 🪶 **零第三方依赖 & 跨平台 & SSE 实时推送**：Host 采用清晰模块化 ESM（纯 Node.js 内置模块），通过同源 SSE 即时推送建议（自动回退动态轮询），支持 **macOS / Windows / Linux** 的 DSH Desktop。
 
 ---
 
@@ -62,7 +62,7 @@ dsh plugin add dsh-autocomplete-desktop
 ```
 
 安装完成后，**完全退出并重新打开 DSH Desktop** 即可生效。  
-<sub>💡 提示：也可在 DSH 插件市场搜索 `dsh-autocomplete-desktop` 安装；若刚发新版本遇到 npm/pnpm 冷却期，可在包名后附加明确版本号（如 `@0.9.0`）。</sub>
+<sub>💡 提示：也可在 DSH 插件市场搜索 `dsh-autocomplete-desktop` 安装；若刚发新版本遇到 npm/pnpm 冷却期，可在包名后附加明确版本号（如 `@1.0.0`）。</sub>
 
 ### 方式二：让 DSH 帮你自动安装
 

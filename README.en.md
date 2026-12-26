@@ -16,7 +16,7 @@ After a completed reply, the empty composer suggests your next message in subtle
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-0-10b981.svg?style=flat-square)](./package.json)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-475569.svg?style=flat-square)](./docs/INSTALL.md)
 
-[📦 npm Package](https://www.npmjs.com/package/dsh-autocomplete-desktop) · [📥 Install Guide (中文)](./docs/INSTALL.md) · [🏗️ Architecture (中文)](./docs/ARCHITECTURE.md) · [🧪 Experiments (中文)](./docs/EXPERIMENT.md) · [🐛 Report Issue](https://github.com/wphhyan/dsh-autocomplete-desktop/issues)
+[📦 npm Package](https://www.npmjs.com/package/dsh-autocomplete-desktop) · [📥 Install Guide (中文)](./docs/INSTALL.md) · [📋 Changelog](./CHANGELOG.md) · [🏗️ Architecture (中文)](./docs/ARCHITECTURE.md) · [🧪 Experiments (中文)](./docs/EXPERIMENT.md) · [🐛 Report Issue](https://github.com/wphhyan/dsh-autocomplete-desktop/issues)
 
 </div>
 
@@ -47,7 +47,7 @@ After a completed reply, the empty composer suggests your next message in subtle
 - ✍️ **Prioritizes Your Own Words**: Tracks whether previous prompts were typed, accepted unchanged, or edited (`⟦…⟧`), discouraging repetition and avoiding inferred consent from assistant proposals.
 - 🤫 **Abstains When Unsure**: Outputs `NO_PREDICTION` silently when a thread is finished, ambiguous, or multi-directional — no filler text, no error spam.
 - 📊 **Built-In Quality & Usage Stats**: View daily predictions, abstain rate, unchanged/edited acceptance rate, latency, token usage, and optional cost estimates right in Settings — aggregate numbers only.
-- 🪶 **Zero Dependencies & Cross-Platform**: Host uses Node.js built-ins only; Client uses React provided by DSH. Works on **macOS, Windows, and Linux** DSH Desktop.
+- 🪶 **Zero Dependencies, Cross-Platform & Real-Time SSE**: Modular ESM host built solely on Node.js built-ins with same-origin SSE push (automatic fallback to adaptive polling). Works on **macOS, Windows, and Linux** DSH Desktop.
 
 ---
 
@@ -62,7 +62,7 @@ dsh plugin add dsh-autocomplete-desktop
 ```
 
 Then **fully quit and reopen DSH Desktop**.  
-<sub>💡 Tip: You can also search for `dsh-autocomplete-desktop` in the DSH Plugin Market. Append an explicit version (e.g. `@0.9.0`) if hitting pnpm’s cooldown window within 24h of a new npm release.</sub>
+<sub>💡 Tip: You can also search for `dsh-autocomplete-desktop` in the DSH Plugin Market. Append an explicit version (e.g. `@1.0.0`) if hitting pnpm’s cooldown window within 24h of a new npm release.</sub>
 
 ### Option 2: Ask DSH to Install It
 

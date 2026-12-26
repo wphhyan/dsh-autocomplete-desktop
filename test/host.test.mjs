@@ -1113,7 +1113,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
 
 // ---------- v0.8 four outcome states + quality statistics (rates, latency, saved chars, tokens, cost, variants) ----------
 {
-  assert.equal(PROMPT_VERSION, 'V2.4')
+  assert.equal(PROMPT_VERSION, 'V2.5')
   const c = makeCtx({ replies: ['先做备份，再改配置。', 'NO_PREDICTION', '第三个建议', '把风格改短一点。', '最后一轮预测'] })
   const disposeC = apply(c.ctx, { provider: 'p', model: 'm', timeoutMs: 2000, priceInputPerM: 2, priceOutputPerM: 8, priceCacheReadPerM: 1, currency: '¥' })
   const callC = makeCaller(c.routes)
@@ -1858,6 +1858,63 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
+}
+
+// ---------- v1.0.0: SSE (/events) real-time push + Prompt V2.5 English adaptation ----------
+{
+  const c = makeCtx({ replies: ['Show me a minimal DuckDB query example.'] })
+  const dispose = apply(c.ctx, { provider: 'p', model: 'm', timeoutMs: 2000 })
+  const call = makeCaller(c.routes)
+  await call('/composer-autocomplete/state', { method: 'POST', body: { enabled: true, predictOnOpen: true, contextTurns: 1, memory: false } })
+
+  // Subscribe to GET /composer-autocomplete/events with a synthetic EventEmitter-like req/res
+  const frames = []
+  let reqClose = null
+  const req = {
+    method: 'GET',
+    url: '/composer-autocomplete/events?sessionId=sse1',
+    on(ev, fn) { if (ev === 'close') reqClose = fn },
+  }
+  const res = {
+    code: 0, headers: null, writableEnded: false, destroyed: false,
+    writeHead(code, headers) { this.code = code; this.headers = headers },
+    write(chunk) { frames.push(String(chunk)) },
+    end() { this.writableEnded = true },
+    on() {},
+  }
+  await c.routes.get('/composer-autocomplete/events')(req, res)
+  assert.equal(res.code, 200)
+  assert.match(res.headers['Content-Type'], /text\/event-stream/)
+  assert.ok(frames.length >= 1 && frames[0].includes('event: state'), 'SSE sends initial state snapshot')
+
+  // Status reports active SSE subscriber
+  const stBefore = (await call('/composer-autocomplete/status')).json
+  assert.equal(stBefore.sseSubscribers, 1)
+
+  // English turn uses English V2.5 system prompt + English transcript labels, and pushes over SSE
+  const session = { id: 'sse1' }
+  const emit = (event) => c.handlers.get('session/event')(session, event)
+  emit({ type: 'turn/start', data: { turn: 1 } })
+  emit({ type: 'user/message', data: { content: [{ type: 'text', text: 'Compare SQLite and DuckDB for local logs.' }], source: { kind: 'user' } } })
+  emit({ type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'SQLite excels at point lookups; DuckDB shines on columnar scans.' }] } } })
+  emit({ type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+  await sleep(30)
+
+  assert.equal(c.calls.length, 1)
+  assert.ok(c.calls[0].system.includes('You are an input predictor.'), 'English conversation selects English V2.5 system prompt')
+  const promptText = c.calls[0].messages[0].content[0].text
+  assert.ok(promptText.includes('[Latest exchange]') && promptText.includes('User[typed]:') && promptText.includes('Assistant:'), 'English conversation uses English transcript labels')
+  const stateEvents = frames
+    .filter((f) => f.startsWith('event: state\n'))
+    .map((f) => JSON.parse(f.replace(/^event: state\ndata: /, '').trim()))
+  assert.ok(stateEvents.some((p) => p.status === 'generating'), 'SSE pushes generating state')
+  assert.ok(stateEvents.some((p) => p.status === 'ready' && p.suggestion?.text === 'Show me a minimal DuckDB query example.'), 'SSE pushes ready suggestion without polling')
+
+  // Closing the SSE request removes the subscriber cleanly
+  reqClose?.()
+  const stAfter = (await call('/composer-autocomplete/status')).json
+  assert.equal(stAfter.sseSubscribers, 0)
+  dispose()
 }
 
 console.log('host tests passed ✔')
