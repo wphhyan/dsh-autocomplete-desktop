@@ -1,6 +1,9 @@
 # local profile backups made while installing the link bundle
 _profile-backup-*/
 
+# local handoff / agent notes
+HANDOFF.md
+
 node_modules/
 *.log
 *.tgz

@@ -1,112 +1,169 @@
-# <img src="./icon.svg" width="30" height="30" alt=""> 像 Codex 那样的输入框自动补全
+<div align="center">
 
-DeepSeek Harness（DSH）桌面插件。助手回复后，空输入框里会用一行灰字提示你可能想说的下一句。**按 <kbd>Tab</kbd> 只填入草稿，发送由你决定。**
+<img src="./icon.svg" width="68" height="68" alt="dsh-autocomplete-desktop icon" />
 
-> **来源**：本项目基于 [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)（`v0.8.3`，MITNC-1.0 协议）创建并持续维护，在原项目基础上继续开发。
+# 💬 像 Codex 那样的输入框自动补全
 
-**[下载 v0.8.3 ZIP](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete/releases/download/v0.8.3/dsh-codex-like-composer-autocomplete-0.8.3.zip)**　·　[安装指南](./docs/INSTALL.md)　·　[更新记录](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete/releases)　·　[English](./README.en.md)　·　[MITNC-1.0](#许可证)
+**`dsh-autocomplete-desktop`** — DeepSeek Harness（DSH）桌面/网页客户端灰字自动补全插件  
+助手回复完成后，在空输入框用一行灰字预测你可能想说的下一句。**<kbd>Tab</kbd> 只填入草稿，发送由你决定。**
 
-> 助手刚列出三条徒步路线，输入框里出现一句灰字。
+🇨🇳 **简体中文** · [🇬🇧 English](./README.en.md)
+
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-2563eb.svg?style=flat-square)](./LICENSE)
+[![Icons: Lucide ISC](https://img.shields.io/badge/Icons-Lucide%20ISC-0ea5e9.svg?style=flat-square)](./docs/THIRD-PARTY.md)
+[![npm version](https://img.shields.io/npm/v/dsh-autocomplete-desktop?style=flat-square&logo=npm&color=cb3837)](https://www.npmjs.com/package/dsh-autocomplete-desktop)
+[![CI](https://github.com/wphhyan/dsh-autocomplete-desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/wphhyan/dsh-autocomplete-desktop/actions/workflows/ci.yml)
+[![DSH Engine](https://img.shields.io/badge/DSH-%5E0.3.0--rc.5-6366f1.svg?style=flat-square)](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)
+[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18-339933.svg?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Zero Dependencies](https://img.shields.io/badge/Dependencies-0-10b981.svg?style=flat-square)](./package.json)
+[![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-475569.svg?style=flat-square)](./docs/INSTALL.md)
+
+[📦 npm 包](https://www.npmjs.com/package/dsh-autocomplete-desktop) · [📥 安装指南](./docs/INSTALL.md) · [🏗️ 架构与接口](./docs/ARCHITECTURE.md) · [🧪 对照实验](./docs/EXPERIMENT.md) · [🐛 反馈问题](https://github.com/wphhyan/dsh-autocomplete-desktop/issues)
+
+</div>
+
+---
+
+## 🙏 项目来源与致谢
+
+> **🌟 致谢原作者**：本项目基于 [@xKahnx](https://github.com/xKahnx) 的开源项目 **[xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)**（`v0.8.3`，MITNC-1.0 协议）创建，并作为 `dsh-autocomplete-desktop` 独立发布至 npm 与 DSH 插件市场持续维护。
+>
+> 由衷感谢原作者在上下文预算分配、输入来源追踪（`⟦…⟧`）、防自模仿机制、主动留空（`NO_PREDICTION`）与高覆盖测试上的扎实工作！
+>
+> - 🎨 图标致谢：[Lucide](https://lucide.dev/)（`MessageSquareText` 与 `Sparkles`，遵循 [ISC 许可](./docs/THIRD-PARTY.md)）
+> - 🧩 生态致谢：[DeepSeek Harness (DSH)](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin) 插件体系与社区
+> - 💡 灵感注记：关于何时留空、如何区分手打内容与采纳建议的设计，参考了原项目的一次 ChatGPT 文本预测对照实验与提示词评审
+
+---
+
+## ✨ 效果一览与核心亮点
+
+> 🥾 助手刚列出三条徒步路线，空输入框里浮现出一句灰字：
 >
 > *按难度排一下。*
 >
-> 按 <kbd>Tab</kbd> 后，可以把「难度」改成「车程」再发送。下次预测会参考你发出的那一句。
+> 按下 <kbd>Tab</kbd> 填入草稿，把「难度」改成「车程」再发送；下一轮预测会自动参考你真正发出的内容。
 
-## 开始使用
+- 💬 **轻量灰字提示**：仅在空输入框显示一行预测；<kbd>Tab</kbd> 填入可编辑草稿，<kbd>Esc</kbd> 一键忽略，直接打字自动隐藏，绝不自动发送。
+- 🧠 **近期问答 + 本地短记忆**：默认带入最近 **3 轮**完整问答与此前最多 **6 轮**的本地摘录（不额外调模型压缩），兼顾连贯性与成本。
+- ✍️ **尊重你的手打意图**：用内部标记 `⟦…⟧` 区分「手打 / 原样采纳 / 改写后采纳」，降低复读倾向，也不会把助手的提议当成你的决定或授权。
+- 🤫 **拿不准就留空**：对话结束、方向发散或不确定时主动沉默（`NO_PREDICTION`），不硬凑废话、不报错。
+- 📊 **本地统计面板**：在设置页直观查看今日预测次数、主动沉默率、原样/改写采纳率、平均延迟、Token 用量与可选单价成本估算，仅存汇总数字。
+- 🪶 **零第三方依赖 & 跨平台**：Host 仅用 Node.js 内置模块，Client 复用 DSH 内置 React，支持 **macOS / Windows / Linux** 的 DSH Desktop。
 
-1. **安装**　将 ZIP 解压到固定目录，按[安装指南](./docs/INSTALL.md)登记插件，完全退出并重开 DSH Desktop。支持 Windows 桌面版，无需安装 npm 依赖。
-2. **开启**　在输入框旁点对话气泡按钮，或进入「设置 → 自动补全」。新装默认关闭，启用后会额外调用模型，可能产生费用。
-3. **试一句**　等助手正常回复完，输入框空着时，有合适的建议就会显示为灰字。
+---
 
-<kbd>Tab</kbd> 填入草稿　·　<kbd>Esc</kbd> 忽略本条　·　直接打字隐藏灰字
+## 🚀 快速开始
+
+### 方式一：通过 DSH 插件市场 / CLI 安装（推荐）
+
+在终端运行：
+
+```bash
+dsh plugin add dsh-autocomplete-desktop@0.8.3
+```
+
+安装完成后，**完全退出并重新打开 DSH Desktop** 即可生效。  
+<sub>💡 提示：也可在 DSH 插件市场搜索 `dsh-autocomplete-desktop` 安装；若刚发新版本遇到 npm/pnpm 冷却期，带明确版本号（如 `@0.8.3`）即可。</sub>
+
+### 方式二：让 DSH 帮你自动安装
 
 <details>
-<summary>让 DSH 帮你安装（展开复制）</summary>
-
-复制下面这段话，发给 DSH。
+<summary>📋 展开复制安装指令，直接发给 DSH</summary>
 
 ```text
-请先读 docs/INSTALL.md，帮我安装这个 DSH Desktop 插件。
-https://github.com/xKahnx/dsh-codex-like-composer-autocomplete
-请核对版本和现有联接，备份配置。安装后确认版本，说明设置入口和额外模型用量。
+请先读 docs/INSTALL.md，帮我安装这个 DSH Desktop 插件：
+https://github.com/wphhyan/dsh-autocomplete-desktop
+请核对版本和现有配置，备份 profile 后再安装。安装完成后确认版本，说明设置入口和额外模型用量。
 首次启用或更改偏好前，请先问我。
 ```
 
 </details>
 
-## 预测会参考哪些内容？
+### 方式三：本地源码安装（macOS / Windows / Linux）
 
-默认只看当前会话。假设刚聊完第 10 轮，下一次预测会这样取材。
+适合二次开发或离线部署，完整步骤（含 `plugin_manager`、符号链接 / Windows Junction 方式）见 👉 **[安装指南](./docs/INSTALL.md)**。
+
+### 🎯 启用与使用
+
+1. **开启开关**：点击输入框左侧工具栏的 💬 **对话气泡按钮**，或进入 **设置 → 自动补全**（新装默认关闭，避免产生意外模型费用）。
+2. **等待补全**：助手正常回复结束后，保持输入框为空，有合适建议时即出现灰字。
+3. **快捷操作**：<kbd>Tab</kbd> 填入草稿 · <kbd>Esc</kbd> 忽略本条 · 直接打字隐藏灰字（删空草稿可重新看到仍有效的建议）。
+
+---
+
+## 🧠 预测会参考哪些内容？
+
+默认**只看当前会话**，不跨会话读取。假设刚聊完第 10 轮，下一次预测会这样取材：
 
 | 对话范围 | 用途 | 默认上限 |
 | :--- | :--- | ---: |
-| 第 8–10 轮 | 最近 3 轮问答，长消息保留首尾 | 3600 字符 |
-| 第 2–7 轮 | 再往前最多 6 轮，在本地摘录，优先保留你的原话 | 600 字符 |
-| 第 1 轮和其他会话 | 不参与这次预测 | — |
+| 🟢 **第 8–10 轮** | 最近 3 轮完整问答，长消息保留首尾 | `3600` 字符 |
+| 🟡 **第 2–7 轮** | 再往前最多 6 轮本地摘录，优先保留你的原话 | `600` 字符 |
+| ⚪ **第 1 轮与其他会话** | 不参与本次预测 | — |
 
-**短记忆**会把每轮约四分之三的篇幅留给你的话。摘录无需额外请求模型，预测时会随近期问答一起发送。两段上限都包含标签和换行。
-
-**0.8.3 更重视你亲手写的内容。** 比如你已经说过「先别发」，即使助手提议发送，插件也会尝试拦下「好，发吧」之类的建议。它也会检查近期采纳过的长句，减少重复。规则有局限，发送前请看一眼草稿。
+- 📝 **短记忆**会把每轮约 3/4 篇幅留给用户原话，完全在本地截取，无需额外调用模型，仅随近期问答一起发送（两段上限均包含标签与换行）。
+- 🛡️ **更重视手打纠正**：例如你刚说过「先别发」，即使助手提议发送，插件也会尽量拦截「好，发吧」这类建议，并抑制复读近期采纳过的长句。规则有局限，发送前请确认草稿。
 
 <details>
-<summary>按过 Tab 或重启 DSH 后，预测能分清是谁写的吗？</summary>
+<summary>🔍 按过 Tab 或重启 DSH 后，插件如何区分内容来源？</summary>
 
-- 发送后，插件会对照建议和最终消息，标记手打、原样采纳或修改后采纳。篇幅允许时用 `⟦…⟧` 标出保留的片段。标记只供预测使用，聊天记录保持原样。
-- 原样采纳的建议进入短记忆后，只留下来源标签和简短回复。若确认原文来自 Tab，且末尾只追加了可识别的括号疑问、拒绝或犹豫，插件会跳过这次预测，后续只摘录手打批注。
-- 重启后，开启「打开会话时自动补全」可以从该会话的历史记录重建上下文。旧消息的输入来源标为未知。关闭这项时，从新完成的问答开始积累。
+- **来源追踪**：发送后，插件会比对实际消息与曾采纳的建议，内部标记「手打」「采纳未改」「采纳后修改」，篇幅允许时用 `⟦…⟧` 标出沿用的建议片段。标记仅用于下一次预测，不会改动你的聊天记录。
+- **批注保护**：若确认原文来自 `Tab`，且末尾仅追加括号内的拒绝、疑问或犹豫，插件会跳过本轮预测，后续仅摘录你的手打批注。
+- **重启恢复**：开启「打开会话时自动补全」后，重启 DSH 或切换历史会话时可从该会话日志重建上下文（历史消息来源标为未知）；关闭该项则仅从新完成的问答开始积累。
 
 </details>
 
-## 设置
+---
 
-在「设置 → 自动补全」或插件详情页调整。升级保留已保存的偏好，只有缺失项才采用新默认值。
+## ⚙️ 设置项
 
-| 设置 | 首次默认 | 作用 |
+可在 **设置 → 自动补全** 或 **插件详情页** 中实时调整。升级会保留已有偏好，仅缺失项使用默认值；连接同一宿主的多个窗口会自动同步预测设置。
+
+| 设置项 | 默认值 | 说明 |
 | :--- | :---: | :--- |
-| 启用自动补全 | 关 | 与工具栏同步。关闭后取消预测并撤下灰字 |
-| 按 Esc 忽略建议 | 开 | 关闭后由 DSH 处理该键 |
-| 打开会话时自动补全 | 开 | 打开已有问答的会话时尝试预测 |
-| 上下文轮数 | 3 轮 | 可选 1–5 轮，共用近期问答的字符上限 |
-| 短记忆 | 开 | 关闭后只发送选定的近期问答 |
+| 🔘 **启用自动补全** | 关 | 与工具栏 💬 气泡按钮同步；关闭后立即取消进行中的预测并撤下灰字 |
+| ⌨️ **按 Esc 忽略建议** | 开 | 关闭后由 DSH 自行处理 <kbd>Esc</kbd>（更接近 Codex 行为） |
+| 📂 **打开会话时自动补全** | 开 | 首次打开已有已完成问答的会话（含重启后）时自动预测一次 |
+| 🔢 **上下文轮数** | `3 轮` | 可选 `1–5` 轮，共用 `maxInputChars` 字符上限 |
+| 🗂️ **短记忆（本会话早期摘要）** | 开 | 关闭后只发送选定的近期问答，减少输入 token |
 
-修改轮数或短记忆会撤下旧建议。若开启了打开会话时预测，插件可能立即重新预测。多个窗口共享同一宿主的预测设置。
+---
 
-## 隐私与用量
+## 🔒 隐私、费用与排错
 
-- **发送内容**　仅使用当前会话已完成问答的文本，排除未发送的草稿、推理块、工具参数和图片。默认先尝试当前会话模型，失败时可能切换候选。
-- **费用**　一次预测最多尝试 4 个候选。每个收到请求的服务商都可能计费，包括最终留空、取消或超时的请求。启用前请确认哪些服务可以接收对话文本。
-- **统计**　插件详情页显示采纳率、延迟和 token 用量。默认只在本地保存汇总数字。清空统计会移除所有日期和分组的数据，保留草稿。详见[统计口径](./docs/EXPERIMENT.md)。
+- 🔐 **发送内容**：仅读取当前会话已完成问答的**纯文本**；自动排除未发送草稿、推理（Reasoning）块、工具参数和图片。默认优先调用当前会话正在使用的模型，失败时再按需尝试目录中的轻量候选。
+- 💳 **费用提示**：单次预测最多尝试 **4 个**候选模型。每个收到请求的服务商都可能产生费用（包含主动留空、取消或超时的请求），开启前请确认允许接收对话的模型服务商。
+- 📊 **统计隐私**：统计文件（默认 `~/.dsh/composer-autocomplete-stats.json`）**只存数字计数**，绝不记录提示词、建议正文、聊天内容或会话 ID。口径说明见 [对照实验与统计口径](./docs/EXPERIMENT.md)。
 
 <details>
-<summary>没有灰字时怎么排查？</summary>
+<summary>🩺 没有灰字或出现红点怎么排查？</summary>
 
-输入框已有文字、上一轮未正常完成或模型拿不准时，都可能没有灰字。主动留空（`ABSTAIN`）不会触发报错或重试。发送前删空草稿，仍有效的建议可以再次出现。
-
-如果工具栏出现红点，先查看输入框中的错误提示，再按[排错步骤](./docs/INSTALL.md)核对模型、登录和额度。`GET /composer-autocomplete/status` 可查看模型来源和耗时。诊断结果可能含会话标识，请勿直接公开。
+- **没有灰字（无红点）**：输入框已有文字、上一轮回答未正常完成，或模型拿不准主动留空（`ABSTAIN`）都会保持空白，属于正常行为，不会触发报错或重试。
+- **工具栏气泡出现红点 / 输入框出现 `⚠` 提示**：表示超时或候选调用失败。可按 <kbd>Esc</kbd> 收起提示，并按 [安装指南](./docs/INSTALL.md) 核对模型 ID、登录状态与额度。
+- **实时诊断接口**：访问同源 `GET /composer-autocomplete/status` 可查看当前会话模型来源、状态、耗时与错误码（含会话标识，请勿直接公开）。
 
 </details>
 
 <details>
-<summary>高级配置 · 模型、超时、价格与统计文件</summary>
+<summary>🛠️ 高级配置（模型指定、超时、单价与统计文件）</summary>
 
-修改 [cordis.patch.yml](./cordis.patch.yml) 中已有的 `config`，完全退出并重开 DSH 后生效。
+编辑插件目录下的 [cordis.patch.yml](./cordis.patch.yml) 中已有的 `config` 段，**完全退出并重开 DSH** 后生效：
 
-| 键 | 默认值 | 说明 |
+| 配置键 | 默认值 | 说明 |
 | :--- | :--- | :--- |
 | `provider` · `model` | `auto` | 优先使用当前会话模型，必要时查询 DSH 模型目录 |
-| `maxOutputTokens` | `512` | 每个候选的输出上限。达到上限而中断的内容会被丢弃 |
-| `maxSuggestionChars` | `120` | 单条建议的字符上限 |
-| `maxInputChars` | `3600` | 近期问答的字符上限 |
-| `contextTurns` | `3` | 最近 1–5 轮，界面中保存的偏好优先 |
-| `memory` | `true` | 启用短记忆，界面中保存的偏好优先 |
-| `memoryChars` · `memoryRounds` | `600` · `6` | 早期摘录的总字符数和轮数上限 |
-| `timeoutMs` | `25000` | 整次预测的毫秒上限，包括查询目录和候选回退 |
-| `priceInputPerM` · `priceOutputPerM` | `0` | 每百万输入和输出 token 单价。输入含缓存写入，默认不估算金额 |
-| `priceCacheReadPerM` | `0` | 缓存读取单价，默认按输入单价估算 |
-| `currency` | `¥` | 成本显示符号 |
-| `statsFile` | `~/.dsh/composer-autocomplete-stats.json` | 设为 `false` 或空串时仅在内存中统计 |
-
-指定模型时，请使用已在 DSH 登记的标识。两项都指定时会先尝试该组合，失败后仍可能回退到当前会话模型。只指定一项时，候选必须符合这一项。费用根据模型上报的用量估算，以服务商账单为准。
+| `maxOutputTokens` | `512` | 单次候选输出上限；触发上限截断的内容会被丢弃 |
+| `maxSuggestionChars` | `120` | 单条灰字建议的最大字符数 |
+| `maxInputChars` | `3600` | 近期完整问答的总字符上限 |
+| `contextTurns` | `3` | 最近 `1–5` 轮（界面保存的偏好优先） |
+| `memory` | `true` | 是否开启短记忆（界面保存的偏好优先） |
+| `memoryChars` · `memoryRounds` | `600` · `6` | 早期短记忆的总字符上限与轮数上限 |
+| `timeoutMs` | `25000` | 整次预测的总超时毫秒数（含目录查询与回退） |
+| `priceInputPerM` · `priceOutputPerM` | `0` | 每百万输入 / 输出 token 单价（输入含缓存写入）；`0` 表示不估算金额 |
+| `priceCacheReadPerM` | `0` | 缓存读取单价；为 `0` 时按输入单价估算 |
+| `currency` | `¥` | 成本估算货币符号 |
+| `statsFile` | `~/.dsh/composer-autocomplete-stats.json` | 设为 `false` 或空串则仅在内存中统计 |
 
 ```yaml
 config:
@@ -115,27 +172,34 @@ config:
   maxOutputTokens: 512
 ```
 
+<sub>指定模型请使用已在 DSH 登记的真实 ID。两项都填时优先尝试该组合，失败后仍可回退到当前会话模型；只填一项时会按该项筛选候选。</sub>
+
 </details>
 
-## 开发与测试
+---
 
-宿主使用 Node 内置模块，客户端使用 DSH 提供的 React。在源码目录用 Node.js 18+ 即可运行检查。
+## 🧪 开发与测试
 
-```powershell
+本项目零外部运行时依赖，在仓库根目录使用 **Node.js 18+** 即可直接校验与运行全部测试：
+
+```bash
 npm run check
 npm test
 ```
 
-合成用例覆盖宿主、客户端、稳定性、多窗口同步、预测边界和上下文。实际预测效果需在日常使用中评估。
+测试套件覆盖宿主事件、客户端槽位与快捷键、稳定性与超时边界、多窗口偏好同步、来源比对与上下文预算控制。
 
-[架构与接口](./docs/ARCHITECTURE.md) · [对照实验](./docs/EXPERIMENT.md) · [反馈问题](https://github.com/wphhyan/dsh-autocomplete-desktop/issues)
+📚 延伸阅读：[🏗️ 架构与接口](./docs/ARCHITECTURE.md) · [🧪 对照实验](./docs/EXPERIMENT.md) · [📥 安装指南](./docs/INSTALL.md) · [🐛 提交 Issue](https://github.com/wphhyan/dsh-autocomplete-desktop/issues)
 
-<sub>关于何时留空、怎样区分手打内容与采纳建议的设计，参考了一次 ChatGPT 文本预测对照实验和提示词评审。</sub>
+---
 
-## 许可证
+## 📜 许可证
 
-本项目采用 [MIT + NO CLAUDE（MITNC-1.0）](./LICENSE) © 2026 xKahnx、wphhyan。原项目：[xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)（MITNC-1.0）。
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-2563eb.svg?style=flat-square)](./LICENSE)
+[![Icons: Lucide ISC](https://img.shields.io/badge/Icons-Lucide%20ISC-0ea5e9.svg?style=flat-square)](./docs/THIRD-PARTY.md)
 
-第 2 条不向 Anthropic、其关联方及条款列明的其他主体授予许可。独立用户为自己使用项目时，仍可自行选择工具，包括 Claude。这不会授予 Anthropic 保留代码、训练模型或进行评测的权利。再分发时请保留版权和许可声明，衍生作品也须遵守第 2 条。
+本项目采用 **[MIT + NO CLAUDE（MITNC-1.0）](./LICENSE)** 协议 © 2026 xKahnx, wphhyan。  
+上游项目：[xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)（MITNC-1.0）。
 
-此变更适用于当前主分支。此前按 MIT 发布的副本（包括 [v0.8.3 下载包](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete/releases/tag/v0.8.3)）保留随附的 MIT 许可。内嵌的 Lucide 星形图标沿用[上游许可](./docs/THIRD-PARTY.md)。
+- 第 2 条不向 Anthropic、其关联方及条款列明的其他主体授予许可。独立用户为自己使用项目时，仍可自行选择工具（包括 Claude），但这不授予 Anthropic 保留代码、训练模型或进行评测的权利。再分发与衍生作品请保留版权、许可声明及第 2 条。
+- 内嵌的 Lucide 图标（`MessageSquareText` 与 `Sparkles`）沿用上游 **ISC** 许可，详见 [docs/THIRD-PARTY.md](./docs/THIRD-PARTY.md)。

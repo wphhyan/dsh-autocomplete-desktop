@@ -1,137 +1,189 @@
-# <img src="./icon.svg" width="30" height="30" alt=""> Codex Like Composer Autocomplete
+<div align="center">
 
-A Windows desktop plugin for DeepSeek Harness (DSH). After a reply, the empty composer can suggest your next message in gray. **<kbd>Tab</kbd> fills an editable draft. You decide when to send it.**
+<img src="./icon.svg" width="68" height="68" alt="dsh-autocomplete-desktop icon" />
 
-> **Origin**: This project is based on [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete) (`v0.8.3`, MITNC-1.0) and is maintained here going forward.
+# 💬 Codex Like Composer Autocomplete
 
-**[Download v0.8.3 ZIP](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete/releases/download/v0.8.3/dsh-codex-like-composer-autocomplete-0.8.3.zip)** · [Install](#getting-started) · [Release notes](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete/releases) · [简体中文](./README.md) · [MITNC-1.0](#license)
+**`dsh-autocomplete-desktop`** — Ghost-text next-message autocomplete plugin for DeepSeek Harness (DSH)  
+After a completed reply, the empty composer suggests your next message in subtle gray text. **<kbd>Tab</kbd> fills an editable draft — you decide when to send.**
 
-> The assistant lists three hiking routes. A suggestion appears in the composer.
+[🇨🇳 简体中文](./README.md) · 🇬🇧 **English**
+
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-2563eb.svg?style=flat-square)](./LICENSE)
+[![Icons: Lucide ISC](https://img.shields.io/badge/Icons-Lucide%20ISC-0ea5e9.svg?style=flat-square)](./docs/THIRD-PARTY.md)
+[![npm version](https://img.shields.io/npm/v/dsh-autocomplete-desktop?style=flat-square&logo=npm&color=cb3837)](https://www.npmjs.com/package/dsh-autocomplete-desktop)
+[![CI](https://github.com/wphhyan/dsh-autocomplete-desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/wphhyan/dsh-autocomplete-desktop/actions/workflows/ci.yml)
+[![DSH Engine](https://img.shields.io/badge/DSH-%5E0.3.0--rc.5-6366f1.svg?style=flat-square)](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)
+[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18-339933.svg?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Zero Dependencies](https://img.shields.io/badge/Dependencies-0-10b981.svg?style=flat-square)](./package.json)
+[![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-475569.svg?style=flat-square)](./docs/INSTALL.md)
+
+[📦 npm Package](https://www.npmjs.com/package/dsh-autocomplete-desktop) · [📥 Install Guide (中文)](./docs/INSTALL.md) · [🏗️ Architecture (中文)](./docs/ARCHITECTURE.md) · [🧪 Experiments (中文)](./docs/EXPERIMENT.md) · [🐛 Report Issue](https://github.com/wphhyan/dsh-autocomplete-desktop/issues)
+
+</div>
+
+---
+
+## 🙏 Origin & Acknowledgements
+
+> **🌟 Credit to the original author**: This project is forked from [@xKahnx](https://github.com/xKahnx)’s **[xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)** (`v0.8.3`, MITNC-1.0) and is independently packaged and maintained as `dsh-autocomplete-desktop` for npm and the DSH Plugin Market.
+>
+> Huge thanks to the original author for the careful design of context budgeting, input provenance tracking (`⟦…⟧`), anti-self-imitation safeguards, explicit abstention (`NO_PREDICTION`), and thorough test coverage!
+>
+> - 🎨 Icons: [Lucide](https://lucide.dev/) (`MessageSquareText` and `Sparkles`, [ISC License](./docs/THIRD-PARTY.md))
+> - 🧩 Ecosystem: [DeepSeek Harness (DSH)](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin) plugin platform and community
+> - 💡 Design note: Handling uncertainty and separating typed text from accepted predictions drew from a ChatGPT text-prediction experiment and prompt review in the upstream project
+
+---
+
+## ✨ Highlights
+
+> 🥾 The assistant just listed three hiking routes. A gray suggestion appears in the empty composer:
 >
 > *Sort them by difficulty.*
 >
-> Press <kbd>Tab</kbd>, change “difficulty” to “driving time” and send. The next prediction sees your edited request.
+> Press <kbd>Tab</kbd>, change “difficulty” to “driving time”, and send. The next prediction automatically reflects what you actually sent.
 
-## Getting started
+- 💬 **Subtle Ghost Text**: Shows one-line suggestions only in an empty composer. <kbd>Tab</kbd> fills an editable draft, <kbd>Esc</kbd> dismisses it, typing hides it, and it **never** auto-sends.
+- 🧠 **Recent Turns + Local Short-Term Memory**: Sends the last **3** full exchanges plus local excerpts of up to **6** earlier rounds (extracted locally with zero extra model calls).
+- ✍️ **Prioritizes Your Own Words**: Tracks whether previous prompts were typed, accepted unchanged, or edited (`⟦…⟧`), discouraging repetition and avoiding inferred consent from assistant proposals.
+- 🤫 **Abstains When Unsure**: Outputs `NO_PREDICTION` silently when a thread is finished, ambiguous, or multi-directional — no filler text, no error spam.
+- 📊 **Built-In Quality & Usage Stats**: View daily predictions, abstain rate, unchanged/edited acceptance rate, latency, token usage, and optional cost estimates right in Settings — aggregate numbers only.
+- 🪶 **Zero Dependencies & Cross-Platform**: Host uses Node.js built-ins only; Client uses React provided by DSH. Works on **macOS, Windows, and Linux** DSH Desktop.
 
-1. **Install** the ZIP in a permanent folder, register the plugin and fully restart DSH Desktop. See the instructions below. No npm dependencies are required.
-2. **Enable** predictions with the speech-bubble button in the composer or **Settings → Autocomplete**. The switch starts off. Predictions make additional model requests that may cost money.
-3. **Try it** after a completed reply. Leave the composer empty to see a suggestion when one is available.
+---
 
-<kbd>Tab</kbd> Accept draft · <kbd>Esc</kbd> Dismiss · Type to hide the suggestion
+## 🚀 Getting Started
+
+### Option 1: Install via DSH Plugin Market / CLI (Recommended)
+
+Run in your terminal:
+
+```bash
+dsh plugin add dsh-autocomplete-desktop@0.8.3
+```
+
+Then **fully quit and reopen DSH Desktop**.  
+<sub>💡 Tip: You can also search for `dsh-autocomplete-desktop` in the DSH Plugin Market. Pinning `@0.8.3` avoids pnpm cooldown delays within 24h of a new npm release.</sub>
+
+### Option 2: Ask DSH to Install It
 
 <details>
-<summary>Ask DSH to install the plugin</summary>
-
-Paste this into DSH.
+<summary>📋 Expand to copy the prompt for DSH</summary>
 
 ```text
-Read docs/INSTALL.md first, then install this DSH Desktop plugin.
-https://github.com/xKahnx/dsh-codex-like-composer-autocomplete
+Read docs/INSTALL.md first, then install this DSH Desktop plugin:
+https://github.com/wphhyan/dsh-autocomplete-desktop
 Check the version and existing links, then back up the profile. Verify the installed version and explain the settings and possible charges. Ask me before enabling predictions or changing preferences.
 ```
 
 </details>
 
+### Option 3: Manual Local Link Install (macOS / Windows / Linux)
+
 <details>
-<summary>Install manually on Windows</summary>
+<summary>🛠️ Expand manual link instructions</summary>
 
-1. Extract the release ZIP into a permanent folder. The plugin folder must contain `package.json`, `index.js`, `client.js` and `cordis.patch.yml`.
-2. Back up `package.json`, `cordis.patch.yml` and `pnpm-lock.yaml` in `%USERPROFILE%\.dsh\profiles\desktop`. Inspect any existing link before making changes.
-3. In the profile’s `package.json`, add the following entry to `dependencies`. Use your actual folder with forward slashes.
-
-   ```text
-   "dsh-autocomplete-desktop": "link:D:/plugins/dsh-autocomplete-desktop"
-   ```
-
-4. Add `"dsh-autocomplete-desktop"` once to the `dsh.profile.bundles` array.
-5. For a new install, create the directory junction in PowerShell. Use the same plugin folder as above and keep any existing junction until you have verified its target.
-
-   ```powershell
-   $Plugin = "D:\plugins\dsh-autocomplete-desktop"
-   $Local = "$env:USERPROFILE\.dsh\profiles\desktop\node_modules"
-   if (!(Test-Path -LiteralPath $Local)) { New-Item -ItemType Directory -Path $Local }
-   $Link = Join-Path $Local "dsh-autocomplete-desktop"
-   New-Item -ItemType Junction -Path $Link -Target $Plugin
-   ```
-
-6. Fully quit and reopen DSH Desktop. Check that version `0.8.3` is running under **Plugins**. Preserve any custom model and price settings when upgrading. See the [installation guide in Chinese](./docs/INSTALL.md) for troubleshooting.
+1. Clone this repository into a permanent directory (e.g. `~/plugins/dsh-autocomplete-desktop` or `D:\plugins\dsh-autocomplete-desktop`) containing `package.json`, `index.js`, `client.js`, and `cordis.patch.yml`.
+2. Back up `package.json`, `cordis.patch.yml`, and `pnpm-lock.yaml` in your DSH desktop profile (`~/.dsh/profiles/desktop` on macOS/Linux, `%USERPROFILE%\.dsh\profiles\desktop` on Windows).
+3. Add `"dsh-autocomplete-desktop": "link:<your-path-with-forward-slashes>"` to `dependencies`, and add `"dsh-autocomplete-desktop"` to `dsh.profile.bundles`.
+4. Link it under the profile's `node_modules/dsh-autocomplete-desktop`:
+   - **macOS / Linux**:
+     ```bash
+     mkdir -p ~/.dsh/profiles/desktop/node_modules
+     ln -s ~/plugins/dsh-autocomplete-desktop ~/.dsh/profiles/desktop/node_modules/dsh-autocomplete-desktop
+     ```
+   - **Windows (PowerShell)**:
+     ```powershell
+     $Plugin = "D:\plugins\dsh-autocomplete-desktop"
+     $Local = "$env:USERPROFILE\.dsh\profiles\desktop\node_modules"
+     if (!(Test-Path -LiteralPath $Local)) { New-Item -ItemType Directory -Path $Local }
+     New-Item -ItemType Junction -Path (Join-Path $Local "dsh-autocomplete-desktop") -Target $Plugin
+     ```
+5. Fully quit and reopen DSH Desktop. See [docs/INSTALL.md](./docs/INSTALL.md) for troubleshooting.
 
 </details>
 
-## What does the model see?
+### 🎯 Enable & Use
 
-The defaults use completed exchanges in the current session. Here is what goes into the next prediction after round 10.
+1. **Turn It On**: Click the 💬 **speech-bubble button** in the composer toolbar or open **Settings → Autocomplete** (starts **Off** by default so no unexpected model calls occur).
+2. **Wait for a Reply**: After an assistant turn completes, leave the composer empty to see a gray suggestion when available.
+3. **Shortcuts**: <kbd>Tab</kbd> accept draft · <kbd>Esc</kbd> dismiss · type to hide (clearing an unsent draft restores a still-valid suggestion).
 
-| Rounds | What the plugin includes | Default limit |
+---
+
+## 🧠 What Does the Model See?
+
+Predictions use completed exchanges from the **current session only**. After round 10, the next prediction draws from:
+
+| Rounds | What Is Included | Default Limit |
 | :--- | :--- | ---: |
-| 8–10 | Three recent exchanges, keeping both ends of long messages | 3,600 characters |
-| 2–7 | Local excerpts of up to six earlier exchanges, favoring your words | 600 characters |
-| Round 1 and other sessions | Excluded from this prediction | — |
+| 🟢 **8–10** | Three recent full exchanges, keeping both ends of long messages | `3,600` chars |
+| 🟡 **2–7** | Local excerpts of up to six earlier rounds, favoring your words | `600` chars |
+| ⚪ **Round 1 & other sessions** | Excluded from this prediction | — |
 
-**Short-term memory** reserves about three quarters of each excerpt for your message. The plugin extracts the text locally without an extra model call and sends it with the recent exchanges. Both limits include labels and line breaks.
-
-**Version 0.8.3 gives more weight to your own words.** If you ask to hold off on sending something, the plugin tries to filter out suggestions that imply approval. It also checks for repeats of long suggestions you recently accepted. These checks are imperfect, so review the draft before sending.
+- 📝 **Short-term memory** reserves roughly 3/4 of each excerpt for your own words and runs locally without an extra model call (both limits include labels and line breaks).
+- 🛡️ **Intent & repetition safeguards**: If you asked to hold off on an action, the plugin tries to filter out premature approval suggestions and suppresses repeats of long recently accepted completions. Always review drafts before sending.
 
 <details>
-<summary>Can it tell what I typed after pressing Tab or restarting DSH?</summary>
+<summary>🔍 How does it distinguish typed text after Tab or a DSH restart?</summary>
 
-- On send, the plugin compares the message with the accepted suggestion. It labels typed, accepted and edited text for prediction only. Where space permits, `⟦…⟧` marks retained spans. Your chat history stays intact.
-- In earlier excerpts, an unchanged Tab completion leaves just an acceptance label and a short reply excerpt. With a verified Tab acceptance, adding only a recognized parenthesized question mark, refusal or expression of doubt can skip one prediction and keep just your note in later excerpts.
-- After a restart, prediction on open can rebuild context from the session history. The origin of restored messages is unknown. With this setting off, the plugin builds context from newly completed exchanges.
+- **Provenance tracking**: On send, the message is compared with the accepted draft and labelled internally as typed, accepted unchanged, or edited (wrapping retained spans in `⟦…⟧` when space permits). Your chat log itself is never altered.
+- **Reaction handling**: If a verified Tab acceptance is followed only by a recognized parenthesized refusal, question mark, or hesitation, the plugin skips one prediction and keeps only your note in later excerpts.
+- **Restart recovery**: With **Predict when opening a session** enabled, context can be rebuilt from the session log after restart (restored turns are marked as unknown origin). Turn it off to build context strictly from new turns.
 
 </details>
 
-## Settings
+---
 
-Use the plugin page or **Settings → Autocomplete**. Upgrades keep saved preferences and apply new defaults only to missing fields.
+## ⚙️ Settings
 
-| Setting | First run | Effect |
+Adjust live in **Settings → Autocomplete** or on the plugin detail page. Upgrades preserve saved preferences, and multiple windows connected to the same host stay in sync.
+
+| Setting | Default | Effect |
 | :--- | :---: | :--- |
-| Enable autocomplete | Off | Shares the toolbar switch. Turning it off cancels predictions and clears suggestions |
-| Esc dismisses suggestions | On | Turn off to leave Esc to DSH |
-| Predict on open | On | Opening a session with completed exchanges can trigger a prediction |
-| Context rounds | 3 | Choose 1–5 recent exchanges within a shared character limit |
-| Short-term memory | On | Turn off to send only the selected recent exchanges |
+| 🔘 **Enable autocomplete** | Off | Synced with the toolbar 💬 button; turning off cancels active predictions and clears ghost text |
+| ⌨️ **Esc dismisses suggestions** | On | Turn off to leave <kbd>Esc</kbd> to DSH (closer to Codex behavior) |
+| 📂 **Predict on open** | On | Opening a session with completed exchanges (including after restart) triggers one prediction |
+| 🔢 **Context rounds** | `3` | Choose `1–5` recent exchanges sharing `maxInputChars` |
+| 🗂️ **Short-term memory** | On | Turn off to send only the selected recent exchanges |
 
-Changing the context depth or short-term memory clears old suggestions. With prediction on open enabled, the plugin may predict again immediately. Windows connected to the same host share prediction settings.
+---
 
-## Privacy and usage
+## 🔒 Privacy, Costs & Troubleshooting
 
-- **Input** includes text from completed exchanges in this session. It excludes unsent drafts, reasoning blocks, tool parameters and images. The current session model gets the first attempt by default.
-- **Costs** depend on the services that receive the text. A prediction can try up to four candidates. Any request may incur charges, even if canceled, timed out or left blank. Review your providers before enabling predictions.
-- **Statistics** include acceptance, latency and token use. The plugin stores only aggregate counts locally by default. A reset clears all days and groups and leaves your draft intact. See [metric definitions](./docs/EXPERIMENT.md) in Chinese.
+- 🔐 **Data Sent**: Only plain text from completed turns in the current session — excluding unsent drafts, reasoning blocks, tool payloads, and images. Tries the current session model first by default, then lightweight chat candidates from DSH’s catalog if needed.
+- 💳 **Model Costs**: Up to **4** candidates may be attempted per prediction. Any provider that receives a request may charge for it, even if the call abstains, times out, or is canceled.
+- 📊 **Statistics Privacy**: Local stats (`~/.dsh/composer-autocomplete-stats.json` by default) store **numeric counters only** — never prompts, suggestions, chat messages, or session IDs.
 
 <details>
-<summary>Why is the composer blank?</summary>
+<summary>🩺 Why is the composer blank or showing a red dot?</summary>
 
-Check for an existing draft or an interrupted reply. The model can also abstain when unsure. An abstention (`ABSTAIN`) triggers no error or retry. Clearing an unsent draft can reveal a still-valid suggestion.
-
-A red dot signals an error or timeout. Check the warning in the composer, your chosen model, sign-in and quota. `GET /composer-autocomplete/status` reports model selection and timing. Diagnostics may include session IDs, so keep them private.
+- **Blank with no red dot**: Normal when you have an existing draft, the previous turn was interrupted, or the model abstained (`ABSTAIN`). Abstentions never trigger errors or retries.
+- **Red dot / `⚠` inline warning**: Indicates a timeout or candidate failure. Press <kbd>Esc</kbd> to dismiss the warning, then verify your model ID, sign-in, and quota.
+- **Diagnostics**: `GET /composer-autocomplete/status` reports model selection, latency, and error codes (contains session IDs — keep private).
 
 </details>
 
 <details>
-<summary>Advanced configuration · models, timeouts, prices and statistics</summary>
+<summary>🛠️ Advanced configuration (models, timeouts, prices, stats file)</summary>
 
-Edit the existing `config` block in [cordis.patch.yml](./cordis.patch.yml) and fully restart DSH.
+Edit the existing `config` block in [cordis.patch.yml](./cordis.patch.yml) and **fully restart DSH**:
 
-| Key | Default | Meaning |
+| Key | Default | Description |
 | :--- | :--- | :--- |
-| `provider` · `model` | `auto` | Try the session model first and consult the DSH catalog if needed |
-| `maxOutputTokens` | `512` | Output limit per candidate. Truncated responses stay hidden |
-| `maxSuggestionChars` | `120` | Maximum length of a suggestion |
-| `maxInputChars` | `3600` | Character budget for recent rounds |
-| `contextTurns` | `3` | Last 1–5 rounds. Saved preferences take priority |
-| `memory` | `true` | Include earlier excerpts. Saved preferences take priority |
-| `memoryChars` · `memoryRounds` | `600` · `6` | Total character and round limits for older excerpts |
-| `timeoutMs` | `25000` | Milliseconds shared by all attempts, including catalog lookup |
-| `priceInputPerM` · `priceOutputPerM` | `0` | Prices per million input and output tokens. Input includes cache writes. Estimates start off |
-| `priceCacheReadPerM` | `0` | Cache read price, defaults to the input rate |
-| `currency` | `¥` | Display currency |
-| `statsFile` | `~/.dsh/composer-autocomplete-stats.json` | Use `false` or an empty string for memory-only stats |
-
-Use registered DSH IDs to prefer a specific model. With both IDs set, the plugin can still fall back to the session model. One ID restricts candidates to matches for that field. Estimates depend on reported usage and may differ from your bill.
+| `provider` · `model` | `auto` | Try the session model first; fall back to DSH catalog if needed |
+| `maxOutputTokens` | `512` | Output token cap per candidate; truncated replies stay hidden |
+| `maxSuggestionChars` | `120` | Maximum characters for a single suggestion |
+| `maxInputChars` | `3600` | Character budget for recent full exchanges |
+| `contextTurns` | `3` | Last `1–5` rounds (UI preference takes priority) |
+| `memory` | `true` | Enable earlier excerpts (UI preference takes priority) |
+| `memoryChars` · `memoryRounds` | `600` · `6` | Total character and round caps for earlier excerpts |
+| `timeoutMs` | `25000` | Total millisecond budget shared across catalog lookup and fallbacks |
+| `priceInputPerM` · `priceOutputPerM` | `0` | Price per million input/output tokens (input includes cache writes); `0` disables estimates |
+| `priceCacheReadPerM` | `0` | Cache read price per million tokens (defaults to input price) |
+| `currency` | `¥` | Currency symbol for estimates |
+| `statsFile` | `~/.dsh/composer-autocomplete-stats.json` | Set to `false` or `""` for memory-only stats |
 
 ```yaml
 config:
@@ -142,25 +194,30 @@ config:
 
 </details>
 
-## Development
+---
 
-The host uses Node built-ins. The client uses React from DSH. Run these checks in the source directory with Node.js 18+.
+## 🧪 Development & Testing
 
-```powershell
+Zero runtime dependencies. Run checks and unit tests with **Node.js 18+**:
+
+```bash
 npm run check
 npm test
 ```
 
-Synthetic tests cover the host, client, stability, window synchronization, prediction boundaries and context. Prediction accuracy needs real-world evaluation.
+Synthetic tests cover host events, client slots & shortcuts, stability & hard timeouts, multi-window sync, provenance diffing, and context budgeting.
 
-[Architecture (中文)](./docs/ARCHITECTURE.md) · [Experiments (中文)](./docs/EXPERIMENT.md) · [Report an issue](https://github.com/wphhyan/dsh-autocomplete-desktop/issues)
+📚 Further Reading: [🏗️ Architecture (中文)](./docs/ARCHITECTURE.md) · [🧪 Experiments (中文)](./docs/EXPERIMENT.md) · [📥 Install Guide (中文)](./docs/INSTALL.md) · [🐛 Issues](https://github.com/wphhyan/dsh-autocomplete-desktop/issues)
 
-<sub>A ChatGPT text-prediction experiment and prompt review informed how this plugin handles uncertainty and distinguishes typed text from accepted suggestions.</sub>
+---
 
-## License
+## 📜 License
 
-This project uses the [MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE) © 2026 xKahnx, wphhyan. Upstream project: [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete) (MITNC-1.0).
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-2563eb.svg?style=flat-square)](./LICENSE)
+[![Icons: Lucide ISC](https://img.shields.io/badge/Icons-Lucide%20ISC-0ea5e9.svg?style=flat-square)](./docs/THIRD-PARTY.md)
 
-Section 2 excludes Anthropic, its affiliates and the other parties it defines. Independent users may choose their own tools, including Claude, for their own non-Anthropic purposes. This grants Anthropic no rights to retain the work, train on it or use it for evaluation. Keep the copyright and permission notices when redistributing the work. Section 2 also applies to derivatives.
+This project is licensed under the **[MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE)** © 2026 xKahnx, wphhyan.  
+Upstream project: [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete) (MITNC-1.0).
 
-This change applies to the current main branch. Copies previously distributed under MIT, including the [v0.8.3 release ZIP](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete/releases/tag/v0.8.3), retain their original MIT terms. The embedded Lucide Sparkles icon retains its [upstream license](./docs/THIRD-PARTY.md).
+- Section 2 excludes Anthropic, its affiliates, and other defined Excluded Parties. Independent users may still choose their own tools (including Claude) for personal non-Anthropic use, without granting Anthropic rights to retain, train on, or evaluate with the Work. Preserve copyright notices, license text, and Section 2 in all redistributions and derivatives.
+- Embedded Lucide icons (`MessageSquareText` and `Sparkles`) remain under the upstream **ISC** license; see [docs/THIRD-PARTY.md](./docs/THIRD-PARTY.md).

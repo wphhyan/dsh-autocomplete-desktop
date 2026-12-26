@@ -14,36 +14,54 @@
 
 ## 1. 前提与环境
 
-- 目标：**Windows 版 DSH Desktop**（2026-12 构建，Web UI 上开发验证）。profile 目录通常是 `%USERPROFILE%\.dsh\profiles\desktop`。
-- 插件包名：`dsh-autocomplete-desktop`，版本 `0.8.3`。
+- 目标：**DSH Desktop**（支持 **macOS / Windows / Linux**，Web UI 桌面端）。profile 目录通常是 `~/.dsh/profiles/desktop`（Windows 为 `%USERPROFILE%\.dsh\profiles\desktop`）。
+- 插件包名：`dsh-autocomplete-desktop`，版本 `0.8.3`（已发布到 npm：[dsh-autocomplete-desktop](https://www.npmjs.com/package/dsh-autocomplete-desktop)）。
 - **零第三方依赖**：Host 只用 Node 内置模块，Client 只从浏览器模块表取 `react`。不需要 `npm install`，不需要构建步骤，不要修改 DSH 安装目录本身。
-- 可从 [仓库](https://github.com/wphhyan/dsh-autocomplete-desktop) 或离线包获取文件。请核对实际包版本，发布页和工作树版本可能不同。
+- 可通过 **DSH 插件市场 / CLI** 直接安装，或从 [仓库](https://github.com/wphhyan/dsh-autocomplete-desktop) 克隆源码本地链接。
 - 运行测试需要 Node.js 18+（可选）。
 
 ## 2. 安装步骤
 
-1. **放置插件目录**：把 zip 解压或把仓库克隆到一个**固定目录**，例如 `D:\plugins\dsh-autocomplete-desktop`（不要放临时目录，DSH 通过 `link:` 指向它）。解压后应直接看到 `package.json`、`index.js`、`client.js`、`cordis.patch.yml`。
+### 方式 A：通过 CLI / 插件市场直接安装（推荐）
 
-2. **备份 profile 文件**（在 `%USERPROFILE%\.dsh\profiles\desktop` 下）：`package.json`、`cordis.patch.yml`、`pnpm-lock.yaml`。
+```bash
+dsh plugin add dsh-autocomplete-desktop@0.8.3
+```
 
-3. **登记 bundle**（以 `D:\plugins\dsh-autocomplete-desktop` 为例，路径按实际替换，JSON 中使用正斜杠）：
+安装后**完全退出并重新打开 DSH Desktop**，跳至第 7 步验证。
+
+### 方式 B：本地源码链接安装（适合开发或离线环境）
+
+1. **放置插件目录**：把仓库克隆或解压到一个**固定目录**，例如 `~/plugins/dsh-autocomplete-desktop`（Windows 如 `D:\plugins\dsh-autocomplete-desktop`，不要放临时目录，DSH 通过 `link:` 指向它）。目录内应直接看到 `package.json`、`index.js`、`client.js`、`cordis.patch.yml`。
+
+2. **备份 profile 文件**（在 `~/.dsh/profiles/desktop` 或 `%USERPROFILE%\.dsh\profiles\desktop` 下）：`package.json`、`cordis.patch.yml`、`pnpm-lock.yaml`。
+
+3. **登记 bundle**（路径按实际替换，JSON 中使用正斜杠）：
    - 在 profile 的 `package.json` → `dependencies` 中添加：
      ```json
-     "dsh-autocomplete-desktop": "link:D:/plugins/dsh-autocomplete-desktop"
+     "dsh-autocomplete-desktop": "link:/path/to/dsh-autocomplete-desktop"
      ```
    - 在 profile 的 `package.json` → `dsh.profile.bundles` 数组末尾追加：
      ```json
      "dsh-autocomplete-desktop"
      ```
-   - 如果该 DSH 提供 Creator 模式的 `plugin_manager`（`install_bundle`）或等价的 `dsh plugin add`，可用它安装解压后的本地 bundle 目录，效果等价，可跳过手动编辑。
+   - 如果该 DSH 提供 Creator 模式的 `plugin_manager`（`install_bundle`），可直接传入本地插件目录绝对路径，效果等价，可跳过手动编辑。
 
-4. **建立目录联接**（PowerShell；先确认已有联接的目标，已有同名目录时不要直接覆盖。缺少 `node_modules` 时先创建）：
+4. **建立目录链接**（先确认已有链接目标，已有同名目录时不要直接覆盖；缺少 `node_modules` 时先创建）：
 
-   ```powershell
-   $Plugin = "D:\plugins\dsh-autocomplete-desktop"
-   $Link = "$env:USERPROFILE\.dsh\profiles\desktop\node_modules\dsh-autocomplete-desktop"
-   New-Item -ItemType Junction -Path $Link -Target $Plugin
-   ```
+   - **macOS / Linux**：
+     ```bash
+     mkdir -p ~/.dsh/profiles/desktop/node_modules
+     ln -s ~/plugins/dsh-autocomplete-desktop ~/.dsh/profiles/desktop/node_modules/dsh-autocomplete-desktop
+     ```
+   - **Windows (PowerShell)**：
+     ```powershell
+     $Plugin = "D:\plugins\dsh-autocomplete-desktop"
+     $Local = "$env:USERPROFILE\.dsh\profiles\desktop\node_modules"
+     if (!(Test-Path -LiteralPath $Local)) { New-Item -ItemType Directory -Path $Local }
+     $Link = Join-Path $Local "dsh-autocomplete-desktop"
+     New-Item -ItemType Junction -Path $Link -Target $Plugin
+     ```
 
 5. **完全退出并重新打开 DSH Desktop**（不是只刷新页面）。插件作为 bundle 在启动时加载。
 
