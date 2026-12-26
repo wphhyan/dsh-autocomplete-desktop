@@ -40,7 +40,7 @@ window.__ModuleLoader__.load({
       settingsTitle: '自动补全',
       settingsGroup: '个性化',
       settingsEnableLabel: '启用自动补全',
-      settingsEnableDesc: '与输入框工具栏里的 ✨ 按钮是同一个开关。开启后，每轮助手回复结束时会额外进行一次预测，失败时最多尝试 4 个候选模型（“打开会话时预测”由下方单独控制）。',
+      settingsEnableDesc: '与输入框工具栏里的对话气泡按钮是同一个开关。开启后，每轮助手回复结束时会额外进行一次预测，失败时最多尝试 4 个候选模型（“打开会话时预测”由下方单独控制）。',
       settingsEscLabel: '按 Esc 忽略建议',
       settingsEscDesc: '开启：灰字显示时按 Esc 立即销毁本轮建议，下一轮才重新预测。关闭：Esc 不处理自动补全，建议只在本轮发送消息或关闭开关时失效（更接近 Codex 的行为）。',
       settingsOpenLabel: '打开会话时自动补全',
@@ -98,7 +98,7 @@ window.__ModuleLoader__.load({
       settingsTitle: 'Autocomplete',
       settingsGroup: 'Personalization',
       settingsEnableLabel: 'Enable autocomplete',
-      settingsEnableDesc: 'The same switch as the ✨ button in the composer toolbar. When on, each finished assistant reply triggers one prediction, with up to 4 candidate models tried on failure (predicting on session open is controlled separately below).',
+      settingsEnableDesc: 'The same switch as the speech-bubble button in the composer toolbar. When on, each finished assistant reply triggers one prediction, with up to 4 candidate models tried on failure (predicting on session open is controlled separately below).',
       settingsEscLabel: 'Esc dismisses the suggestion',
       settingsEscDesc: 'On: pressing Esc while the ghost suggestion is visible immediately discards it for this round. Off: Esc is left alone; the suggestion only ends when this turn is sent or the toggle is turned off (closer to Codex).',
       settingsOpenLabel: 'Predict when opening a session',
@@ -161,15 +161,15 @@ window.__ModuleLoader__.load({
 .dsh-ca-seg-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4d6bfe);outline-offset:2px}
 `
 
-    function IconSparkles() {
+    function IconAutocomplete() {
       return h('svg', {
         viewBox: '0 0 24 24', width: 17, height: 17, 'aria-hidden': true,
         fill: 'none', stroke: 'currentColor', strokeWidth: 1.7,
         strokeLinecap: 'round', strokeLinejoin: 'round', style: { display: 'block' },
       },
-        h('path', { d: 'M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z' }),
-        h('path', { d: 'M20 3v4' }), h('path', { d: 'M22 5h-4' }),
-        h('path', { d: 'M4 17v2' }), h('path', { d: 'M5 18H3' }),
+        h('path', { d: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z' }),
+        h('path', { d: 'M13 8H7' }),
+        h('path', { d: 'M17 12H7' }),
       )
     }
 
@@ -641,7 +641,7 @@ window.__ModuleLoader__.load({
             title,
             onClick: () => setEnabled(!enabled),
           },
-            h(IconSparkles),
+            h(IconAutocomplete),
             issue ? h('span', {
               key: 'issue-dot', className: 'dsh-ca-toggle-issue', 'aria-hidden': true,
               style: {

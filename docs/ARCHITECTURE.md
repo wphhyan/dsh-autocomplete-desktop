@@ -25,7 +25,7 @@
 
 ## 客户端
 
-- `conversation.input.left` 注册 ✨。`conversation.input.placeholder` 按会话匹配，按需注册和释放。`plugins.bundle.config` 与 `settings.section` 共用设置界面，统计每 5 秒刷新。
+- `conversation.input.left` 注册对话气泡开关。`conversation.input.placeholder` 按会话匹配，按需注册和释放。`plugins.bundle.config` 与 `settings.section` 共用设置界面，统计每 5 秒刷新。
 - 窗口保留 `dsh-composer-autocomplete:enabled`、`dsh-composer-autocomplete:prefs`，通过同源 `storage` 事件接收变化。宿主用 `settingsEpoch` 标识本次运行，`settingsRevision` 标识当前设置版本。轮询只接受当前有效的响应，不能把旧偏好写回宿主。
 - 焦点位于对应输入框且灰字有效时，`Tab` 通过 `inputActions.setDraft` 写入草稿。`Esc` 可按会话屏蔽当前建议 ID 并通知宿主，迟到的同一条不会闪回。客户端在轮询失败后清理旧建议，5 秒没刷新时拒绝采纳。正常轮询会延长有效期。
 

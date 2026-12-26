@@ -15,7 +15,7 @@ A Windows desktop plugin for DeepSeek Harness (DSH). After a reply, the empty co
 ## Getting started
 
 1. **Install** the ZIP in a permanent folder, register the plugin and fully restart DSH Desktop. See the instructions below. No npm dependencies are required.
-2. **Enable** predictions with ✨ in the composer or **Settings → Autocomplete**. The switch starts off. Predictions make additional model requests that may cost money.
+2. **Enable** predictions with the speech-bubble button in the composer or **Settings → Autocomplete**. The switch starts off. Predictions make additional model requests that may cost money.
 3. **Try it** after a completed reply. Leave the composer empty to see a suggestion when one is available.
 
 <kbd>Tab</kbd> Accept draft · <kbd>Esc</kbd> Dismiss · Type to hide the suggestion
