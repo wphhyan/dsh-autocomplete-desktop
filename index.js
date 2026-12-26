@@ -1,5 +1,5 @@
 /**
- * Host half of dsh-autocomplete.
+ * Host half of dsh-autocomplete-desktop.
  *
  * Watches committed session events. After a completed assistant turn in a
  * session whose composer is visible (recently polled by the Client half), asks

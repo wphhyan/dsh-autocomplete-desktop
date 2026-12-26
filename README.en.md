@@ -41,17 +41,17 @@ Check the version and existing links, then back up the profile. Verify the insta
 3. In the profile’s `package.json`, add the following entry to `dependencies`. Use your actual folder with forward slashes.
 
    ```text
-   "dsh-autocomplete": "link:D:/plugins/dsh-autocomplete"
+   "dsh-autocomplete-desktop": "link:D:/plugins/dsh-autocomplete-desktop"
    ```
 
-4. Add `"dsh-autocomplete"` once to the `dsh.profile.bundles` array.
+4. Add `"dsh-autocomplete-desktop"` once to the `dsh.profile.bundles` array.
 5. For a new install, create the directory junction in PowerShell. Use the same plugin folder as above and keep any existing junction until you have verified its target.
 
    ```powershell
-   $Plugin = "D:\plugins\dsh-autocomplete"
+   $Plugin = "D:\plugins\dsh-autocomplete-desktop"
    $Local = "$env:USERPROFILE\.dsh\profiles\desktop\node_modules"
    if (!(Test-Path -LiteralPath $Local)) { New-Item -ItemType Directory -Path $Local }
-   $Link = Join-Path $Local "dsh-autocomplete"
+   $Link = Join-Path $Local "dsh-autocomplete-desktop"
    New-Item -ItemType Junction -Path $Link -Target $Plugin
    ```
 
@@ -153,7 +153,7 @@ npm test
 
 Synthetic tests cover the host, client, stability, window synchronization, prediction boundaries and context. Prediction accuracy needs real-world evaluation.
 
-[Architecture (中文)](./docs/ARCHITECTURE.md) · [Experiments (中文)](./docs/EXPERIMENT.md) · [Report an issue](https://github.com/wphhyan/dsh-autocomplete/issues)
+[Architecture (中文)](./docs/ARCHITECTURE.md) · [Experiments (中文)](./docs/EXPERIMENT.md) · [Report an issue](https://github.com/wphhyan/dsh-autocomplete-desktop/issues)
 
 <sub>A ChatGPT text-prediction experiment and prompt review informed how this plugin handles uncertainty and distinguishes typed text from accepted suggestions.</sub>
 

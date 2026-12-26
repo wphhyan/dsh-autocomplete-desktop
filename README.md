@@ -128,7 +128,7 @@ npm test
 
 合成用例覆盖宿主、客户端、稳定性、多窗口同步、预测边界和上下文。实际预测效果需在日常使用中评估。
 
-[架构与接口](./docs/ARCHITECTURE.md) · [对照实验](./docs/EXPERIMENT.md) · [反馈问题](https://github.com/wphhyan/dsh-autocomplete/issues)
+[架构与接口](./docs/ARCHITECTURE.md) · [对照实验](./docs/EXPERIMENT.md) · [反馈问题](https://github.com/wphhyan/dsh-autocomplete-desktop/issues)
 
 <sub>关于何时留空、怎样区分手打内容与采纳建议的设计，参考了一次 ChatGPT 文本预测对照实验和提示词评审。</sub>
 
