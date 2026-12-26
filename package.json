@@ -1,18 +1,18 @@
 {
-  "name": "@local/dsh-codex-like-composer-autocomplete",
+  "name": "dsh-autocomplete",
   "version": "0.8.3",
   "private": false,
   "type": "module",
   "description": "像 Codex 那样的输入框自动补全。根据最近 3 轮问答和本会话再早 6 轮的短记忆预测用户下一句，拿不准时留空。Tab 填进草稿，Esc 忽略。",
   "license": "SEE LICENSE IN LICENSE",
   "author": "wphhyan",
-  "homepage": "https://github.com/wphhyan/dsh-codex-like-composer-autocomplete#readme",
+  "homepage": "https://github.com/wphhyan/dsh-autocomplete#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/wphhyan/dsh-codex-like-composer-autocomplete.git"
+    "url": "git+https://github.com/wphhyan/dsh-autocomplete.git"
   },
   "bugs": {
-    "url": "https://github.com/wphhyan/dsh-codex-like-composer-autocomplete/issues"
+    "url": "https://github.com/wphhyan/dsh-autocomplete/issues"
   },
   "keywords": [
     "dsh-plugin",

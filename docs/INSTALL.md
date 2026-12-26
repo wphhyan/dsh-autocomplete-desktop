@@ -15,39 +15,39 @@
 ## 1. 前提与环境
 
 - 目标：**Windows 版 DSH Desktop**（2026-12 构建，Web UI 上开发验证）。profile 目录通常是 `%USERPROFILE%\.dsh\profiles\desktop`。
-- 插件包名：`@local/dsh-codex-like-composer-autocomplete`，版本 `0.8.3`。
+- 插件包名：`dsh-autocomplete`，版本 `0.8.3`。
 - **零第三方依赖**：Host 只用 Node 内置模块，Client 只从浏览器模块表取 `react`。不需要 `npm install`，不需要构建步骤，不要修改 DSH 安装目录本身。
-- 可从 [仓库](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete) 或离线包获取文件。请核对实际包版本，发布页和工作树版本可能不同。
+- 可从 [仓库](https://github.com/wphhyan/dsh-autocomplete) 或离线包获取文件。请核对实际包版本，发布页和工作树版本可能不同。
 - 运行测试需要 Node.js 18+（可选）。
 
 ## 2. 安装步骤
 
-1. **放置插件目录**：把 zip 解压或把仓库克隆到一个**固定目录**，例如 `D:\plugins\dsh-codex-like-composer-autocomplete`（不要放临时目录，DSH 通过 `link:` 指向它）。解压后应直接看到 `package.json`、`index.js`、`client.js`、`cordis.patch.yml`。
+1. **放置插件目录**：把 zip 解压或把仓库克隆到一个**固定目录**，例如 `D:\plugins\dsh-autocomplete`（不要放临时目录，DSH 通过 `link:` 指向它）。解压后应直接看到 `package.json`、`index.js`、`client.js`、`cordis.patch.yml`。
 
 2. **备份 profile 文件**（在 `%USERPROFILE%\.dsh\profiles\desktop` 下）：`package.json`、`cordis.patch.yml`、`pnpm-lock.yaml`。
 
-3. **登记 bundle**（以 `D:\plugins\dsh-codex-like-composer-autocomplete` 为例，路径按实际替换，JSON 中使用正斜杠）：
+3. **登记 bundle**（以 `D:\plugins\dsh-autocomplete` 为例，路径按实际替换，JSON 中使用正斜杠）：
    - 在 profile 的 `package.json` → `dependencies` 中添加：
      ```json
-     "@local/dsh-codex-like-composer-autocomplete": "link:D:/plugins/dsh-codex-like-composer-autocomplete"
+     "dsh-autocomplete": "link:D:/plugins/dsh-autocomplete"
      ```
    - 在 profile 的 `package.json` → `dsh.profile.bundles` 数组末尾追加：
      ```json
-     "@local/dsh-codex-like-composer-autocomplete"
+     "dsh-autocomplete"
      ```
    - 如果该 DSH 提供 Creator 模式的 `plugin_manager`（`install_bundle`）或等价的 `dsh plugin add`，可用它安装解压后的本地 bundle 目录，效果等价，可跳过手动编辑。
 
-4. **建立目录联接**（PowerShell；先确认已有联接的目标，已有同名目录时不要直接覆盖。缺少 `@local` 时先创建）：
+4. **建立目录联接**（PowerShell；先确认已有联接的目标，已有同名目录时不要直接覆盖。缺少 `node_modules` 时先创建）：
 
    ```powershell
-   $Plugin = "D:\plugins\dsh-codex-like-composer-autocomplete"
-   $Link = "$env:USERPROFILE\.dsh\profiles\desktop\node_modules\@local\dsh-codex-like-composer-autocomplete"
+   $Plugin = "D:\plugins\dsh-autocomplete"
+   $Link = "$env:USERPROFILE\.dsh\profiles\desktop\node_modules\dsh-autocomplete"
    New-Item -ItemType Junction -Path $Link -Target $Plugin
    ```
 
 5. **完全退出并重新打开 DSH Desktop**（不是只刷新页面）。插件作为 bundle 在启动时加载。
 
-6. **如果用户以前装过旧名字**（`@local/dsh-composer-autocomplete`、`@local/codex-like-composer-autocomplete` 或旧目录联接），请先让用户确认，再把旧条目从 `dependencies`、`dsh.profile.bundles` 和 `node_modules\@local\` 中清理掉，避免重复或加载到旧代码。本地存储键没有改。
+6. **如果用户以前装过旧名字**（例如 `@local/dsh-codex-like-composer-autocomplete` 等旧包名或旧目录联接），请先让用户确认，再把旧条目从 `dependencies`、`dsh.profile.bundles` 和 `node_modules` 中清理掉，避免重复或加载到旧代码。本地存储键没有改。
 
 7. **验证**：
    - 左侧「插件」里出现 **像 Codex 那样的输入框自动补全**（English：Codex Like Composer Autocomplete），版本 `0.8.3`，状态运行中；
@@ -77,7 +77,7 @@
    ```yaml
    - insert:
        - id: composer-autocomplete
-         name: '@local/dsh-codex-like-composer-autocomplete'
+         name: 'dsh-autocomplete'
          config:
            provider: <你的 provider id>   # 改成具体值
            model: <你的 model id>         # 改成具体值
@@ -114,7 +114,7 @@
 | 开关打开但一直不出灰字 | 输入框必须是空草稿；助手上一轮要正常完成；看输入框是否有 `⚠` 提示，或查 `/composer-autocomplete/status` 的 `error`。默认 `auto` 会用当前会话模型；若手动指定了 `provider` / `model`，按第 4 节核对 id 并重启 |
 | 空输入框出现 `⚠ 自动补全暂不可用：…` / ✨ 有红点 | 可能是超时或候选模型调用失败。提示可能带有错误码和试过的模型；按 `Esc` 可收起。按第 4 节检查 provider/model、登录状态、额度；改完重启 DSH |
 | 出现灰字但不是想要的风格 | 让用户到插件详情页或设置里调整开关即可，无需改代码 |
-| 用户想彻底卸载 | 移除 profile `dependencies` 与 `dsh.profile.bundles` 里的 `@local/dsh-codex-like-composer-autocomplete`，删除 `node_modules\@local\` 下对应 Junction，重启；可选删除插件目录 |
+| 用户想彻底卸载 | 移除 profile `dependencies` 与 `dsh.profile.bundles` 里的 `dsh-autocomplete`，删除 `node_modules\dsh-autocomplete` 下对应 Junction，重启；可选删除插件目录 |
 
 ## 6. 更新插件后
 

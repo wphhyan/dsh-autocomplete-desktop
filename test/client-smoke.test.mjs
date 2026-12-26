@@ -49,7 +49,7 @@ globalThis.document = {
 }
 await import('../client.js')
 const def = globalThis.__captured
-assert.equal(def.id, '@local/dsh-codex-like-composer-autocomplete')
+assert.equal(def.id, 'dsh-autocomplete')
 const mod = def.factory((name) => { if (name === 'react') return fakeReact; throw new Error('unexpected require: ' + name) })
 assert.deepEqual(mod.inject, ['slots', 'locale'])
 
@@ -200,7 +200,7 @@ assert.equal(render(iconReg.component, { size: 16, active: true }).tree.type, 's
 injectors.get('plugins.bundle.config')()
 const bundleCfgReg = slotRegistrations.find((r) => r.options.name === 'plugins.bundle.config')
 assert.ok(bundleCfgReg, 'plugins.bundle.config registered')
-assert.equal(bundleCfgReg.options.key, '@local/dsh-codex-like-composer-autocomplete')
+assert.equal(bundleCfgReg.options.key, 'dsh-autocomplete')
 assert.equal(render(bundleCfgReg.component, { view: 'summary' }).tree, null, 'bundle config renders only for the page view')
 const bundleOut = render(bundleCfgReg.component, { view: 'page' })
 assert.equal(typeof bundleOut.tree.type, 'function', 'bundle config renders the settings component')
