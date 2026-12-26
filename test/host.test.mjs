@@ -1767,4 +1767,97 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   }
 }
 
+// ---------- v0.9.0: live runtime config (/models, /config) & persistence ----------
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ca-cfg-'))
+  const cfgFile = path.join(dir, 'config.json')
+  try {
+    const providers = [{ id: 'vendor', name: 'Vendor' }, { id: 'fast', name: 'Fast' }]
+    const models = {
+      vendor: [{ id: 'vendor-embed', name: 'Embedding' }, { id: 'vendor-pro', name: 'Vendor Pro' }],
+      fast: [{ id: 'fast-mini', name: 'Fast Mini' }],
+    }
+    const c1 = makeCtx({ replies: ['默认模型预测。', '新指定模型预测。'], providers, models })
+    const dispose1 = applyHost(c1.ctx, { statsFile: false, configFile: cfgFile, provider: 'vendor', model: 'vendor-pro', timeoutMs: 2000 })
+    const call1 = makeCaller(c1.routes)
+
+    // GET /models filters out embeddings and ranks light chat models first
+    let r = await call1('/composer-autocomplete/models')
+    assert.equal(r.code, 200)
+    assert.deepEqual(r.json.models.map((m) => m.provider + '/' + m.id), ['fast/fast-mini', 'vendor/vendor-pro'])
+
+    // Validation rejects invalid payloads
+    assert.equal((await call1('/composer-autocomplete/config', { method: 'POST', body: {} })).code, 400)
+    assert.equal((await call1('/composer-autocomplete/config', { method: 'POST', body: { priceInputPerM: -1 } })).code, 400)
+    assert.equal((await call1('/composer-autocomplete/config', { method: 'POST', body: { currency: '' } })).code, 400)
+
+    // First prediction uses initial cordis config
+    await call1('/composer-autocomplete/state', { method: 'POST', body: { enabled: true, predictOnOpen: true } })
+    await call1('/composer-autocomplete/suggestion', { query: { sessionId: 'cfg1' } })
+    let settled = await turn(call1, c1.handlers, 'cfg1', '第一问', '第一答')
+    assert.equal(settled.status, 'ready')
+    assert.equal(c1.calls[0].provider, 'vendor')
+    assert.equal(c1.calls[0].model, 'vendor-pro')
+
+    // Update model & pricing live via POST /config (no restart needed)
+    r = await call1('/composer-autocomplete/config', {
+      method: 'POST',
+      body: { provider: 'fast', model: 'fast-mini', priceInputPerM: 2, priceOutputPerM: 8, priceCacheReadPerM: 0.2, currency: '$' },
+    })
+    assert.equal(r.code, 200)
+    assert.equal(r.json.persisted, true)
+    assert.equal(r.json.config.provider, 'fast')
+    assert.equal(r.json.config.model, 'fast-mini')
+    assert.equal(r.json.config.currency, '$')
+
+    // Stats immediately reflect updated pricing & currency
+    const stats = (await call1('/composer-autocomplete/stats')).json
+    assert.equal(stats.currency, '$')
+    assert.equal(stats.pricing.configured, true)
+    assert.equal(stats.pricing.inputPerM, 2)
+    assert.equal(stats.pricing.outputPerM, 8)
+    assert.equal(stats.pricing.cacheReadPerM, 0.2)
+    assert.ok(stats.today.costPer1000 > 0)
+
+    // Next prediction uses the newly pinned model immediately
+    settled = await turn(call1, c1.handlers, 'cfg1', '第二问', '第二答')
+    assert.equal(settled.status, 'ready')
+    assert.equal(c1.calls[1].provider, 'fast')
+    assert.equal(c1.calls[1].model, 'fast-mini')
+    dispose1()
+
+    // Restarting Host reloads persisted user config over cordis defaults
+    const c2 = makeCtx({ providers, models })
+    const dispose2 = applyHost(c2.ctx, { statsFile: false, configFile: cfgFile, provider: 'vendor', model: 'vendor-pro' })
+    const call2 = makeCaller(c2.routes)
+    const loaded = (await call2('/composer-autocomplete/config')).json
+    assert.equal(loaded.config.provider, 'fast')
+    assert.equal(loaded.config.model, 'fast-mini')
+    assert.equal(loaded.config.currency, '$')
+    assert.equal(loaded.config.priceInputPerM, 2)
+
+    // Reset restores cordis defaults
+    const reset = await call2('/composer-autocomplete/config', { method: 'POST', body: { reset: true } })
+    assert.equal(reset.code, 200)
+    assert.equal(reset.json.config.provider, 'vendor')
+    assert.equal(reset.json.config.model, 'vendor-pro')
+    assert.equal(reset.json.config.priceInputPerM, 0)
+    dispose2()
+
+    // Unwritable config path rolls back in-memory state and returns 500
+    const blocker = path.join(dir, 'blocker')
+    fs.writeFileSync(blocker, 'file')
+    const c3 = makeCtx()
+    const dispose3 = applyHost(c3.ctx, { statsFile: false, configFile: path.join(blocker, 'config.json'), provider: 'auto', model: 'auto' })
+    const call3 = makeCaller(c3.routes)
+    const failed = await call3('/composer-autocomplete/config', { method: 'POST', body: { provider: 'fast', model: 'fast-mini' } })
+    assert.equal(failed.code, 500)
+    assert.equal(failed.json.persisted, false)
+    assert.equal(failed.json.config.provider, 'auto', 'failed persist rolls back in-memory config')
+    dispose3()
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 console.log('host tests passed ✔')

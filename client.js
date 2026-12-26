@@ -85,7 +85,21 @@ window.__ModuleLoader__.load({
       statsError: '统计读取失败：',
       statsSaveError: '统计写盘失败（仅保存在内存）：',
       statsCorruptRecovered: '统计文件曾损坏：旧文件已备份，统计已重新开始。',
-      statsCostHint: '成本按 token 用量估算；在 cordis.patch.yml 填 priceInputPerM / priceOutputPerM（每百万 token 单价）后生效，默认 0 表示未配置。',
+      statsCostHint: '成本按 token 用量估算；可在上方「模型与费用」直接设置单价并即时生效（也可在 cordis.patch.yml 设置默认单价），0 表示未配置。',
+      modelGroup: '模型与费用',
+      modelSelectLabel: '预测模型',
+      modelSelectDesc: '默认自动优先使用当前会话模型；也可固定指定更轻、更便宜的模型，保存后立即生效，无需重启 DSH，升级不覆盖。',
+      modelAutoOption: '自动（优先当前会话模型）',
+      modelRefresh: '刷新列表',
+      pricingLabel: '估算单价（每百万 token）',
+      pricingDesc: '仅用于下方「预测质量」卡片估算每千次预测成本，保存后立即生效。',
+      pricingCurrency: '货币',
+      pricingInput: '输入',
+      pricingOutput: '输出',
+      pricingCacheRead: '缓存读',
+      pricingSave: '保存单价',
+      configSaved: '已保存并即时生效',
+      configSaveError: '配置保存失败：',
       memoryOn: '短记忆开',
       memoryOff: '短记忆关',
       variantTurns: '轮数',
@@ -148,7 +162,21 @@ window.__ModuleLoader__.load({
       statsError: 'Could not read stats: ',
       statsSaveError: 'Could not save stats to disk (memory only): ',
       statsCorruptRecovered: 'The stats file was corrupt: it was backed up and statistics restarted.',
-      statsCostHint: 'Cost is estimated from reported token usage. Fill priceInputPerM / priceOutputPerM in cordis.patch.yml (per million tokens); 0 means not configured.',
+      statsCostHint: 'Cost is estimated from reported token usage. Set prices directly under "Model & Pricing" above (or defaults in cordis.patch.yml); 0 means not configured.',
+      modelGroup: 'Model & Pricing',
+      modelSelectLabel: 'Prediction model',
+      modelSelectDesc: 'Defaults to following the current session model. Pin a lighter or cheaper model here to apply immediately without restarting DSH; overrides survive upgrades.',
+      modelAutoOption: 'Auto (follow current session model)',
+      modelRefresh: 'Refresh',
+      pricingLabel: 'Pricing (per 1M tokens)',
+      pricingDesc: 'Used only to estimate cost per 1,000 predictions below; applies immediately.',
+      pricingCurrency: 'Currency',
+      pricingInput: 'Input',
+      pricingOutput: 'Output',
+      pricingCacheRead: 'Cache read',
+      pricingSave: 'Save pricing',
+      configSaved: 'Saved and applied',
+      configSaveError: 'Could not save config: ',
       memoryOn: 'memory on',
       memoryOff: 'memory off',
       variantTurns: 'rounds',
@@ -173,6 +201,8 @@ window.__ModuleLoader__.load({
 .dsh-ca-seg-btn:hover{filter:brightness(1.08)}
 .dsh-ca-seg-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4d6bfe);outline-offset:2px}
 .dsh-ca-stats-reset[data-armed="1"]{border-color:var(--dsw-alias-state-error-primary,#c0392b)!important;color:var(--dsw-alias-state-error-primary,#c0392b)!important;font-weight:600}
+.dsh-ca-input:focus-visible,.dsh-ca-select:focus-visible,.dsh-ca-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4d6bfe);outline-offset:1px}
+.dsh-ca-btn:hover{filter:brightness(1.08)}
 `
     const STYLE_ID = 'dsh-ca-style'
     function mountSharedStyle() {
@@ -257,10 +287,27 @@ window.__ModuleLoader__.load({
     const prefsListeners = new Set()
     const statsListeners = new Set()
     const statsUiListeners = new Set()
+    const configUiListeners = new Set()
     let statsSnapshot = { data: null, error: '' }
     let statsUi = { scope: 'today', resetArmed: false }
+    let configUi = {
+      loaded: false,
+      models: [],
+      provider: 'auto',
+      model: 'auto',
+      currency: '¥',
+      priceInputPerM: '0',
+      priceOutputPerM: '0',
+      priceCacheReadPerM: '0',
+      saving: false,
+      savedMessage: '',
+      error: '',
+    }
     let resetArmTimer = null
+    let configSavedTimer = null
     let statsRequest = 0
+    let configRequest = 0
+    let modelsRequest = 0
     const suggestions = new Map()      // sessionId -> { id, text, expiresAt }
     const generatingSessions = new Set() // sessionIds currently generating on Host
     const issues = new Map()           // sessionId -> { message } (last prediction failure)
@@ -276,16 +323,94 @@ window.__ModuleLoader__.load({
     function subscribePrefs(fn) { prefsListeners.add(fn); return () => prefsListeners.delete(fn) }
     function subscribeStats(fn) { statsListeners.add(fn); return () => statsListeners.delete(fn) }
     function subscribeStatsUi(fn) { statsUiListeners.add(fn); return () => statsUiListeners.delete(fn) }
+    function subscribeConfigUi(fn) { configUiListeners.add(fn); return () => configUiListeners.delete(fn) }
     function notifyEnabled() { for (const fn of [...enabledListeners]) { try { fn() } catch { /* ignore */ } } }
     function notifySug() { sugRevision += 1; for (const fn of [...sugListeners]) { try { fn() } catch { /* ignore */ } } }
     function notifyPrefs() { for (const fn of [...prefsListeners]) { try { fn() } catch { /* ignore */ } } }
     function notifyStats() { for (const fn of [...statsListeners]) { try { fn() } catch { /* ignore */ } } }
     function notifyStatsUi() { for (const fn of [...statsUiListeners]) { try { fn() } catch { /* ignore */ } } }
+    function notifyConfigUi() { for (const fn of [...configUiListeners]) { try { fn() } catch { /* ignore */ } } }
     function useEnabled() { return useSyncExternalStore(subscribeEnabled, () => enabled) }
     function useSugRevision() { return useSyncExternalStore(subscribeSug, () => sugRevision) }
     function usePrefs() { return useSyncExternalStore(subscribePrefs, () => prefs) }
     function useStats() { return useSyncExternalStore(subscribeStats, () => statsSnapshot) }
     function useStatsUi() { return useSyncExternalStore(subscribeStatsUi, () => statsUi) }
+    function useConfigUi() { return useSyncExternalStore(subscribeConfigUi, () => configUi) }
+
+    function patchConfigUi(patch) {
+      configUi = { ...configUi, ...patch }
+      notifyConfigUi()
+    }
+    function clearConfigSavedTimer() {
+      if (configSavedTimer) { clearTimeout(configSavedTimer); configSavedTimer = null }
+    }
+    async function loadConfigView() {
+      const request = ++configRequest
+      try {
+        const res = await fetch(API + '/config', { cache: 'no-store' })
+        if (!res.ok) return
+        const j = await res.json()
+        if (request !== configRequest || !j?.ok || !j.config) return
+        const c = j.config
+        patchConfigUi({
+          loaded: true,
+          provider: String(c.provider || 'auto'),
+          model: String(c.model || 'auto'),
+          currency: String(c.currency || '¥'),
+          priceInputPerM: String(c.priceInputPerM ?? 0),
+          priceOutputPerM: String(c.priceOutputPerM ?? 0),
+          priceCacheReadPerM: String(c.priceCacheReadPerM ?? 0),
+          error: '',
+        })
+      } catch { /* keep current form state */ }
+    }
+    async function loadModelsView(refresh = false) {
+      const request = ++modelsRequest
+      try {
+        const res = await fetch(API + '/models' + (refresh ? '?refresh=1' : ''), { cache: 'no-store' })
+        if (!res.ok) return
+        const j = await res.json()
+        if (request !== modelsRequest || !j?.ok || !Array.isArray(j.models)) return
+        patchConfigUi({ models: j.models })
+      } catch { /* catalog unavailable */ }
+    }
+    async function saveRuntimeConfig(patch) {
+      clearConfigSavedTimer()
+      patchConfigUi({ saving: true, savedMessage: '', error: '' })
+      try {
+        const res = await fetch(API + '/config', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(patch),
+        })
+        const j = await res.json().catch(() => null)
+        if (!res.ok || !j?.ok) throw new Error(String(j?.error || ('HTTP ' + res.status)))
+        const c = j.config || {}
+        const tr = runtime.t
+        patchConfigUi({
+          loaded: true,
+          saving: false,
+          provider: String(c.provider || 'auto'),
+          model: String(c.model || 'auto'),
+          currency: String(c.currency || '¥'),
+          priceInputPerM: String(c.priceInputPerM ?? 0),
+          priceOutputPerM: String(c.priceOutputPerM ?? 0),
+          priceCacheReadPerM: String(c.priceCacheReadPerM ?? 0),
+          savedMessage: tr ? tr('configSaved') : 'Saved',
+          error: '',
+        })
+        if (patch.provider !== undefined || patch.model !== undefined) {
+          receiveSettings(j)
+          clearLocalSuggestions()
+        }
+        configSavedTimer = setTimeout(() => {
+          configSavedTimer = null
+          if (configUi.savedMessage) patchConfigUi({ savedMessage: '' })
+        }, 2500)
+        void loadStatsView()
+      } catch (error) {
+        patchConfigUi({ saving: false, savedMessage: '', error: String(error?.message || error) })
+      }
+    }
 
     function setStatsScope(scope) {
       const next = scope === 'totals' ? 'totals' : 'today'
@@ -825,6 +950,7 @@ window.__ModuleLoader__.load({
         const on = useEnabled()
         const current = usePrefs()
         const ui = useStatsUi()
+        const cfgUi = useConfigUi()
         const { data: liveStats, error: statsErrorText } = useStats()
         // Refresh while the settings/detail page is open; the Host keeps the
         // counters, this only reads them. In-flight polls stop after unmount.
@@ -832,6 +958,8 @@ window.__ModuleLoader__.load({
           let stopped = false
           const refresh = () => { if (!stopped) loadStatsView() }
           refresh()
+          void loadConfigView()
+          void loadModelsView(false)
           const timer = setInterval(refresh, 5000)
           return () => { stopped = true; clearInterval(timer) }
         }, [])
@@ -1011,6 +1139,98 @@ window.__ModuleLoader__.load({
           ...(statsNotes.length ? [h('p', { key: 'stats-notes', className: 'dsh-ca-note', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-state-error-primary, #c0392b)' } }, statsNotes.join(' · '))] : []),
           h('p', { className: 'dsh-ca-note', style: SETTINGS_STYLE.note }, t('statsHint')),
         )
+        const inputStyle = {
+          height: '28px', padding: '0 8px',
+          border: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.35))',
+          borderRadius: '8px',
+          background: 'var(--dsw-alias-bg-layer-2, transparent)',
+          color: 'var(--dsw-alias-label-primary, inherit)',
+          font: 'inherit', fontSize: '12px', lineHeight: '28px',
+        }
+        const btnStyle = {
+          flex: 'none', height: '28px', padding: '0 10px',
+          border: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.35))',
+          borderRadius: '8px', background: 'transparent',
+          color: 'var(--dsw-alias-label-primary, inherit)',
+          font: 'inherit', fontSize: '12px', lineHeight: '26px', cursor: 'pointer',
+        }
+        const selectedModelValue = (cfgUi.provider === 'auto' && cfgUi.model === 'auto')
+          ? 'auto'
+          : (cfgUi.provider + '\u0000' + cfgUi.model)
+        const modelOptions = [
+          { value: 'auto', label: t('modelAutoOption') },
+          ...cfgUi.models.map((m) => ({
+            value: m.provider + '\u0000' + m.id,
+            label: (m.name && m.name !== m.id ? m.name + ' (' + m.provider + '/' + m.id + ')' : m.provider + '/' + m.id),
+          })),
+        ]
+        if (selectedModelValue !== 'auto' && !modelOptions.some((o) => o.value === selectedModelValue)) {
+          modelOptions.push({ value: selectedModelValue, label: cfgUi.provider + '/' + cfgUi.model })
+        }
+        const modelControl = h('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px', flex: 'none', maxWidth: '320px' } },
+          h('select', {
+            className: 'dsh-ca-select dsh-ca-model-select',
+            'aria-label': t('modelSelectLabel'),
+            value: selectedModelValue,
+            disabled: cfgUi.saving,
+            onChange: (ev) => {
+              const val = String(ev?.target?.value ?? 'auto')
+              if (val === 'auto') { void saveRuntimeConfig({ provider: 'auto', model: 'auto' }); return }
+              const sep = val.indexOf('\u0000')
+              if (sep > 0) void saveRuntimeConfig({ provider: val.slice(0, sep), model: val.slice(sep + 1) })
+            },
+            style: { ...inputStyle, minWidth: '180px', maxWidth: '240px', cursor: 'pointer' },
+          }, modelOptions.map((opt) => h('option', { key: opt.value, value: opt.value }, opt.label))),
+          h('button', {
+            type: 'button', className: 'dsh-ca-btn dsh-ca-models-refresh',
+            onClick: () => { void loadModelsView(true) },
+            style: btnStyle,
+          }, t('modelRefresh')),
+        )
+        const priceField = (key, label, value, width, onChange, isText = false) => h('label', {
+          key, style: { display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary, inherit)' },
+        },
+          h('span', null, label),
+          h('input', {
+            type: isText ? 'text' : 'number',
+            step: isText ? undefined : 'any',
+            min: isText ? undefined : '0',
+            maxLength: isText ? 8 : undefined,
+            className: 'dsh-ca-input dsh-ca-price-' + key,
+            'aria-label': label,
+            value,
+            onChange: (ev) => onChange(String(ev?.target?.value ?? '')),
+            style: { ...inputStyle, width, textAlign: isText ? 'center' : 'right' },
+          }),
+        )
+        const pricingControl = h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' } },
+          priceField('currency', t('pricingCurrency'), cfgUi.currency, '42px', (v) => patchConfigUi({ currency: v }), true),
+          priceField('input', t('pricingInput'), cfgUi.priceInputPerM, '64px', (v) => patchConfigUi({ priceInputPerM: v })),
+          priceField('output', t('pricingOutput'), cfgUi.priceOutputPerM, '64px', (v) => patchConfigUi({ priceOutputPerM: v })),
+          priceField('cache', t('pricingCacheRead'), cfgUi.priceCacheReadPerM, '64px', (v) => patchConfigUi({ priceCacheReadPerM: v })),
+          h('button', {
+            type: 'button', className: 'dsh-ca-btn dsh-ca-pricing-save',
+            disabled: cfgUi.saving,
+            onClick: () => {
+              void saveRuntimeConfig({
+                currency: cfgUi.currency.trim() || '¥',
+                priceInputPerM: Number(cfgUi.priceInputPerM) || 0,
+                priceOutputPerM: Number(cfgUi.priceOutputPerM) || 0,
+                priceCacheReadPerM: Number(cfgUi.priceCacheReadPerM) || 0,
+              })
+            },
+            style: { ...btnStyle, background: 'var(--dsw-alias-brand-primary, #111827)', color: 'var(--dsw-alias-bg-layer-1, #ffffff)', border: 0, fontWeight: 500 },
+          }, t('pricingSave')),
+        )
+        const modelSection = h('section', { className: 'dsh-ca-group dsh-ca-model-group', style: SETTINGS_STYLE.group },
+          h('h3', { className: 'dsh-ca-group-title', style: SETTINGS_STYLE.groupTitle }, t('modelGroup')),
+          h('div', { className: 'dsh-ca-card', style: SETTINGS_STYLE.card },
+            row(t('modelSelectLabel'), t('modelSelectDesc'), modelControl, true),
+            row(t('pricingLabel'), t('pricingDesc'), pricingControl, false),
+          ),
+          ...(cfgUi.savedMessage ? [h('p', { key: 'cfg-saved', className: 'dsh-ca-note dsh-ca-cfg-saved', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-brand-primary, #4d6bfe)' } }, cfgUi.savedMessage)] : []),
+          ...(cfgUi.error ? [h('p', { key: 'cfg-err', className: 'dsh-ca-note dsh-ca-cfg-error', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-state-error-primary, #c0392b)' } }, t('configSaveError') + cfgUi.error)] : []),
+        )
         return h('div', { className: 'dsh-ca-page', style: SETTINGS_STYLE.page },
           h('h2', { className: 'dsh-ca-title', style: SETTINGS_STYLE.title }, t('settingsTitle')),
           h('section', { className: 'dsh-ca-group', style: SETTINGS_STYLE.group },
@@ -1023,6 +1243,7 @@ window.__ModuleLoader__.load({
               row(t('settingsMemoryLabel'), t('settingsMemoryDesc'), switchButton(current.memory === true, t('settingsMemoryLabel'), () => setPref('memory', prefs.memory !== true)), false),
             ),
           ),
+          modelSection,
           statsSection,
           h('p', { className: 'dsh-ca-note', style: SETTINGS_STYLE.note }, t('settingsNote')),
         )
@@ -1036,9 +1257,9 @@ window.__ModuleLoader__.load({
         fill: 'none', stroke: 'currentColor', strokeWidth: 1.7,
         strokeLinecap: 'round', strokeLinejoin: 'round', style: { display: 'block' },
       },
-        h('path', { d: 'M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z' }),
-        h('path', { d: 'M20 3v4' }), h('path', { d: 'M22 5h-4' }),
-        h('path', { d: 'M4 17v2' }), h('path', { d: 'M5 18H3' }),
+        h('path', { d: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z' }),
+        h('path', { d: 'M13 8H7' }),
+        h('path', { d: 'M17 12H7' }),
       )
     }
 
@@ -1065,6 +1286,7 @@ window.__ModuleLoader__.load({
           return () => {
             unmountStyle()
             disarmStatsReset()
+            clearConfigSavedTimer()
             window.removeEventListener('storage', onStorage)
             settingsGeneration += 1
             settingsRevision = -1

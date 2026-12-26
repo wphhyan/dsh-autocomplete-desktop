@@ -1,4 +1,4 @@
-# 架构与接口说明 · 0.8.4
+# 架构与接口说明 · 0.9.0
 
 `index.js` 在 DSH 宿主内跟踪会话、调用 `ctx.llm` 和提供同源 HTTP 接口。`client.js` 通过 DSH 模块表使用 React，负责设置、占位文字和键盘交互。使用方法见 [README](../README.md)。
 
@@ -39,6 +39,8 @@
 | `GET /suggestion` | `?sessionId=…` | 返回设置快照及 `status`、`suggestion`、`error`、`abstained`、`outcome`。可能按规则触发打开会话预测 |
 | `POST /provenance` | `{sessionId, kind:"accept", suggestionId, text}` | 匹配当前建议并保存采纳快照。迟到或不匹配时返回 `ignored:true` |
 | `POST /dismiss` | `{sessionId,id}` | 撤下匹配建议。清理错误提示可不传 ID |
+| `GET /models` | 可选 `?refresh=1` | 返回过滤非文本模型并按轻量优先排序的候选模型目录与当前生效的 `provider`/`model` |
+| `GET / POST /config` | `GET` 无参；`POST` 传 `{provider, model, priceInputPerM, priceOutputPerM, priceCacheReadPerM, currency}` 或 `{"reset":true}` | 读写 `~/.dsh/composer-autocomplete-config.json`（覆盖 `cordis.patch.yml` 默认值），实时生效免重启；切换模型时清除旧建议 |
 | `GET /status` | 无 | 返回设置、`promptVersion`、`config`、`present` 及 `sessions`。包含会话标识、模型和错误诊断，避免对外公开 |
 | `GET /stats` | 无 | 按 `today`、`totals`、`variants` 展示计数和比率，含 `pricing`、`storage` 和持久化状态 |
 | `POST /stats/reset` | `{"action":"reset"}` | 清空全部数字统计。未开启持久化时 `persisted:false`，写盘失败返回 HTTP 500 |

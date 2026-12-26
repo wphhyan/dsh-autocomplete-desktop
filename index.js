@@ -628,10 +628,32 @@ export const apply = (ctx, rawConfig = {}) => {
   const MAX_STORED_EXCHANGES = 40
   // Price list for the optional cost estimate (per million tokens). Zero means
   // "not configured": tokens are still counted but no money figure is invented.
-  const priceInputPerM = Math.max(0, Number(cfg.priceInputPerM) || 0)
-  const priceOutputPerM = Math.max(0, Number(cfg.priceOutputPerM) || 0)
-  const priceCacheReadPerM = Math.max(0, Number(cfg.priceCacheReadPerM) || 0)
-  const currency = typeof cfg.currency === 'string' && cfg.currency.trim() ? cfg.currency.trim() : DEFAULTS.currency
+  const normalizeConfigId = (value) => {
+    const s = String(value ?? '').trim()
+    return !s || s.toLowerCase() === 'auto' ? 'auto' : s
+  }
+  const normalizePrice = (value, fallback = 0) => {
+    const n = Number(value)
+    return Number.isFinite(n) && n >= 0 && n <= 1e6 ? n : fallback
+  }
+  const normalizeCurrency = (value, fallback = DEFAULTS.currency) => {
+    const s = typeof value === 'string' ? value.trim() : ''
+    return s && Array.from(s).length <= 8 ? s : fallback
+  }
+  const baseConfig = {
+    provider: normalizeConfigId(cfg.provider),
+    model: normalizeConfigId(cfg.model),
+    priceInputPerM: normalizePrice(cfg.priceInputPerM, 0),
+    priceOutputPerM: normalizePrice(cfg.priceOutputPerM, 0),
+    priceCacheReadPerM: normalizePrice(cfg.priceCacheReadPerM, 0),
+    currency: normalizeCurrency(cfg.currency, DEFAULTS.currency),
+  }
+  let activeProvider = baseConfig.provider
+  let activeModel = baseConfig.model
+  let priceInputPerM = baseConfig.priceInputPerM
+  let priceOutputPerM = baseConfig.priceOutputPerM
+  let priceCacheReadPerM = baseConfig.priceCacheReadPerM
+  let currency = baseConfig.currency
   // '' / false / null -> keep stats in memory only. Leave unset for the default
   // file under ~/.dsh so daily figures survive a DSH restart.
   const statsPath = cfg.statsFile === false || cfg.statsFile === '' || cfg.statsFile === null
@@ -639,6 +661,14 @@ export const apply = (ctx, rawConfig = {}) => {
     : (typeof cfg.statsFile === 'string' && cfg.statsFile.trim()
       ? cfg.statsFile.trim()
       : path.join(os.homedir(), '.dsh', 'composer-autocomplete-stats.json'))
+  // User-editable runtime overrides (model & pricing) live outside the plugin
+  // package directory so upgrades never overwrite them and changes apply live.
+  // When tests set statsFile: false without specifying configFile, stay in-memory.
+  const configPath = cfg.configFile === false || cfg.configFile === '' || cfg.configFile === null
+    ? ''
+    : (typeof cfg.configFile === 'string' && cfg.configFile.trim()
+      ? cfg.configFile.trim()
+      : (cfg.statsFile === false ? '' : path.join(os.homedir(), '.dsh', 'composer-autocomplete-config.json')))
 
   let disposed = false
   let enabled = false
@@ -674,6 +704,62 @@ export const apply = (ctx, rawConfig = {}) => {
   }
   const log = (message, detail) => report('info', message, detail)
   const warn = (message, detail) => report('warn', message, detail)
+
+  // ---- persistent user overrides (model & pricing, live without restart) ----
+  let configSaveSeq = 0
+  let configLastSaveError = null
+  function runtimeConfigSnapshot() {
+    return {
+      provider: activeProvider,
+      model: activeModel,
+      priceInputPerM,
+      priceOutputPerM,
+      priceCacheReadPerM,
+      currency,
+    }
+  }
+  function loadUserConfig() {
+    if (!configPath) return
+    let raw
+    try {
+      if (!fs.existsSync(configPath)) return
+      raw = fs.readFileSync(configPath, 'utf8')
+    } catch (err) {
+      warn('user config unreadable; using cordis defaults', { code: err?.code || 'READ_FAILED' })
+      return
+    }
+    let parsed
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      warn('user config is not valid JSON; using cordis defaults', { code: 'INVALID_JSON' })
+      return
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return
+    if (typeof parsed.provider === 'string') activeProvider = normalizeConfigId(parsed.provider)
+    if (typeof parsed.model === 'string') activeModel = normalizeConfigId(parsed.model)
+    if (parsed.priceInputPerM !== undefined) priceInputPerM = normalizePrice(parsed.priceInputPerM, priceInputPerM)
+    if (parsed.priceOutputPerM !== undefined) priceOutputPerM = normalizePrice(parsed.priceOutputPerM, priceOutputPerM)
+    if (parsed.priceCacheReadPerM !== undefined) priceCacheReadPerM = normalizePrice(parsed.priceCacheReadPerM, priceCacheReadPerM)
+    if (typeof parsed.currency === 'string') currency = normalizeCurrency(parsed.currency, currency)
+  }
+  function saveUserConfigNow() {
+    if (!configPath) return { ok: true, persistent: false }
+    const tmp = configPath + '.tmp-' + process.pid + '-' + (++configSaveSeq)
+    try {
+      fs.mkdirSync(path.dirname(configPath), { recursive: true })
+      fs.writeFileSync(tmp, JSON.stringify({ version: 1, updatedAt: Date.now(), ...runtimeConfigSnapshot() }, null, 2))
+      fs.renameSync(tmp, configPath)
+      configLastSaveError = null
+      return { ok: true, persistent: true }
+    } catch (err) {
+      try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp) } catch { /* ignore */ }
+      configLastSaveError = String(err?.message || err)
+      warn('user config save failed', { code: err?.code || 'WRITE_FAILED' })
+      return { ok: false, persistent: true, error: configLastSaveError }
+    }
+  }
+  loadUserConfig()
 
   // ---- prediction quality statistics -----------------------------------------
   // Only numeric counters are stored (no prompts, suggestions, message text or
@@ -1304,9 +1390,9 @@ export const apply = (ctx, rawConfig = {}) => {
   // `deadline` is the prediction's timeout instant; catalog lookups race
   // against both that deadline and the request AbortSignal, so a slow catalog
   // can never hold a prediction open past its budget.
-  async function loadModelCatalog(deadline = Date.now() + 1500, signal = null) {
+  async function loadModelCatalog(deadline = Date.now() + 1500, signal = null, forceRefresh = false) {
     const ttl = catalogCache.items.length ? 60000 : 15000
-    if (catalogCache.at && Date.now() - catalogCache.at < ttl) return catalogCache.items
+    if (!forceRefresh && catalogCache.at && Date.now() - catalogCache.at < ttl) return catalogCache.items
     const items = []
     let transient = false
     const llm = ctx.llm
@@ -1365,8 +1451,8 @@ export const apply = (ctx, rawConfig = {}) => {
    * Each candidate is tried in order until one returns text.
    */
   function buildKnownCandidates(st) {
-    const autoP = isAutoValue(cfg.provider)
-    const autoM = isAutoValue(cfg.model)
+    const autoP = isAutoValue(activeProvider)
+    const autoM = isAutoValue(activeModel)
     const explicit = !autoP && !autoM
     const out = []
     const seen = new Set()
@@ -1377,11 +1463,11 @@ export const apply = (ctx, rawConfig = {}) => {
       seen.add(k)
       out.push({ provider, model, source })
     }
-    if (explicit) add(cfg.provider, cfg.model, 'config')
+    if (explicit) add(activeProvider, activeModel, 'config')
     // A partial configuration must still respect the specified provider or model.
     const sm = st.sessionModel
     if (sm) {
-      const fits = (autoP || sm.provider === cfg.provider) && (autoM || sm.model === cfg.model)
+      const fits = (autoP || sm.provider === activeProvider) && (autoM || sm.model === activeModel)
       if (fits || explicit) add(sm.provider, sm.model, 'session')
     }
     return out
@@ -1393,12 +1479,12 @@ export const apply = (ctx, rawConfig = {}) => {
    * catalog therefore cannot delay or starve an already usable session model.
    */
   async function loadFallbackCandidates(st, existing, deadline, signal) {
-    const autoP = isAutoValue(cfg.provider)
-    const autoM = isAutoValue(cfg.model)
+    const autoP = isAutoValue(activeProvider)
+    const autoM = isAutoValue(activeModel)
     const seen = new Set(existing.map((c) => c.provider + '\u0000' + c.model))
     const catalog = await loadModelCatalog(deadline, signal)
     const ranked = catalog
-      .filter((m) => (autoP || m.provider === cfg.provider) && (autoM || m.id === cfg.model))
+      .filter((m) => (autoP || m.provider === activeProvider) && (autoM || m.id === activeModel))
       .filter((m) => catalogScore(m) > -1000)
       .sort((a, b) => catalogScore(b) - catalogScore(a))
     const out = []
@@ -1769,16 +1855,18 @@ export const apply = (ctx, rawConfig = {}) => {
       return
     }
     const route = (method, path, fn) => {
+      const allowed = Array.isArray(method) ? method : [method]
       disposers.push(webServer.register({
         kind: 'exact',
         path,
         async handler(req, res) {
           try {
-            if (String(req.method || '').toUpperCase() !== method) {
+            const m = String(req.method || '').toUpperCase()
+            if (!allowed.includes(m)) {
               sendJson(res, 405, { ok: false, error: 'method not allowed' })
               return
             }
-            await fn(req, res)
+            await fn(req, res, m)
           } catch (e) {
             sendJson(res, 500, { ok: false, error: String(e?.message || e) })
           }
@@ -1935,6 +2023,109 @@ export const apply = (ctx, rawConfig = {}) => {
       sendJson(res, 200, { ok: true, persisted: Boolean(saved?.persistent), ...statsSummary() })
     })
 
+    route('GET', '/composer-autocomplete/models', async (req, res) => {
+      const url = new URL(req.url || '/', 'http://localhost')
+      const refresh = url.searchParams.get('refresh') === '1'
+      const catalog = await loadModelCatalog(Date.now() + 5000, null, refresh)
+      const models = catalog
+        .filter((m) => catalogScore(m) > -1000)
+        .sort((a, b) => catalogScore(b) - catalogScore(a))
+        .map((m) => ({ provider: m.provider, id: m.id, name: m.name }))
+      sendJson(res, 200, {
+        ok: true,
+        provider: activeProvider,
+        model: activeModel,
+        models,
+      })
+    })
+
+    route(['GET', 'POST'], '/composer-autocomplete/config', async (req, res, method) => {
+      if (method === 'GET') {
+        sendJson(res, 200, {
+          ok: true,
+          persistent: Boolean(configPath),
+          lastSaveError: configLastSaveError,
+          config: runtimeConfigSnapshot(),
+        })
+        return
+      }
+      const body = await readJsonBody(req)
+      const invalid = (error) => sendJson(res, 400, { ok: false, error })
+      if (!body || typeof body !== 'object' || Array.isArray(body)) return invalid('config object required')
+      let nextProvider = activeProvider
+      let nextModel = activeModel
+      let nextIn = priceInputPerM
+      let nextOut = priceOutputPerM
+      let nextCache = priceCacheReadPerM
+      let nextCurrency = currency
+      if (body.reset === true) {
+        nextProvider = baseConfig.provider
+        nextModel = baseConfig.model
+        nextIn = baseConfig.priceInputPerM
+        nextOut = baseConfig.priceOutputPerM
+        nextCache = baseConfig.priceCacheReadPerM
+        nextCurrency = baseConfig.currency
+      } else {
+        const keys = ['provider', 'model', 'priceInputPerM', 'priceOutputPerM', 'priceCacheReadPerM', 'currency']
+        if (!keys.some((k) => body[k] !== undefined)) return invalid('no config fields provided')
+        if (body.provider !== undefined) {
+          if (typeof body.provider !== 'string' || body.provider.trim().length > 120) return invalid('provider must be a string (<= 120 chars)')
+          nextProvider = normalizeConfigId(body.provider)
+        }
+        if (body.model !== undefined) {
+          if (typeof body.model !== 'string' || body.model.trim().length > 120) return invalid('model must be a string (<= 120 chars)')
+          nextModel = normalizeConfigId(body.model)
+        }
+        for (const [field, setter] of [
+          ['priceInputPerM', (v) => { nextIn = v }],
+          ['priceOutputPerM', (v) => { nextOut = v }],
+          ['priceCacheReadPerM', (v) => { nextCache = v }],
+        ]) {
+          if (body[field] !== undefined) {
+            const n = Number(body[field])
+            if (!Number.isFinite(n) || n < 0 || n > 1e6) return invalid(field + ' must be a number between 0 and 1000000')
+            setter(n)
+          }
+        }
+        if (body.currency !== undefined) {
+          if (typeof body.currency !== 'string' || !body.currency.trim() || Array.from(body.currency.trim()).length > 8) {
+            return invalid('currency must be a non-empty string (<= 8 chars)')
+          }
+          nextCurrency = body.currency.trim()
+        }
+      }
+      const modelChanged = nextProvider !== activeProvider || nextModel !== activeModel
+      const prev = runtimeConfigSnapshot()
+      activeProvider = nextProvider
+      activeModel = nextModel
+      priceInputPerM = nextIn
+      priceOutputPerM = nextOut
+      priceCacheReadPerM = nextCache
+      currency = nextCurrency
+      const saved = saveUserConfigNow()
+      if (configPath && (!saved || !saved.ok)) {
+        activeProvider = prev.provider
+        activeModel = prev.model
+        priceInputPerM = prev.priceInputPerM
+        priceOutputPerM = prev.priceOutputPerM
+        priceCacheReadPerM = prev.priceCacheReadPerM
+        currency = prev.currency
+        sendJson(res, 500, { ok: false, persisted: false, error: 'failed to persist config: ' + (saved?.error || 'unknown error'), config: runtimeConfigSnapshot() })
+        return
+      }
+      if (modelChanged) {
+        clearAll()
+        settingsRevision += 1
+      }
+      log('runtime config updated', { provider: activeProvider, model: activeModel })
+      sendJson(res, 200, {
+        ok: true,
+        persisted: Boolean(saved?.persistent),
+        config: runtimeConfigSnapshot(),
+        ...settings(),
+      })
+    })
+
     route('GET', '/composer-autocomplete/status', async (_req, res) => {
       const now = Date.now()
       const present = []
@@ -1957,7 +2148,7 @@ export const apply = (ctx, rawConfig = {}) => {
       }
       sendJson(res, 200, {
         ok: true, ...settings(), promptVersion: PROMPT_VERSION,
-        config: { provider: cfg.provider, model: cfg.model, maxOutputTokens, maxSuggestionChars, maxInputChars, contextTurns, memory: memoryEnabled, memoryChars, memoryRounds, timeoutMs, priceInputPerM, priceOutputPerM, priceCacheReadPerM, currency, statsPersistent: Boolean(statsPath) },
+        config: { provider: activeProvider, model: activeModel, maxOutputTokens, maxSuggestionChars, maxInputChars, contextTurns, memory: memoryEnabled, memoryChars, memoryRounds, timeoutMs, priceInputPerM, priceOutputPerM, priceCacheReadPerM, currency, statsPersistent: Boolean(statsPath), configPersistent: Boolean(configPath) },
         present, sessions,
       })
     })

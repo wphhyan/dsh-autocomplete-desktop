@@ -1,6 +1,6 @@
 # Third-party notices
 
-The SVG paths in `IconAutocomplete` (the composer toggle) in [client.js](../client.js) match the [MessageSquareText icon from Lucide 0.468.0](https://github.com/lucide-icons/lucide/blob/0.468.0/icons/message-square-text.svg). The SVG paths in `SettingsIcon` match the [Sparkles icon from Lucide 0.468.0](https://github.com/lucide-icons/lucide/blob/0.468.0/icons/sparkles.svg). These paths remain subject to the [Lucide license](https://github.com/lucide-icons/lucide/blob/0.468.0/LICENSE) reproduced below.
+The SVG paths in `IconAutocomplete` (the composer toggle) and `SettingsIcon` (the Settings sidebar icon) in [client.js](../client.js) match the [MessageSquareText icon from Lucide 0.468.0](https://github.com/lucide-icons/lucide/blob/0.468.0/icons/message-square-text.svg). These paths remain subject to the [Lucide license](https://github.com/lucide-icons/lucide/blob/0.468.0/LICENSE) reproduced below.
 
 ```text
 ISC License

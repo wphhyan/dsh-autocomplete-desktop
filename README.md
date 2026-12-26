@@ -1,7 +1,5 @@
 <div align="center">
 
-<img src="./icon.svg" width="68" height="68" alt="dsh-autocomplete-desktop icon" />
-
 # 💬 像 Codex 那样的输入框自动补全
 
 **`dsh-autocomplete-desktop`** — DeepSeek Harness（DSH）桌面/网页客户端灰字自动补全插件  
@@ -30,7 +28,7 @@
 >
 > 由衷感谢原作者在上下文预算分配、输入来源追踪（`⟦…⟧`）、防自模仿机制、主动留空（`NO_PREDICTION`）与高覆盖测试上的扎实工作！
 >
-> - 🎨 图标致谢：[Lucide](https://lucide.dev/)（`MessageSquareText` 与 `Sparkles`，遵循 [ISC 许可](./docs/THIRD-PARTY.md)）
+> - 🎨 图标致谢：[Lucide](https://lucide.dev/)（`MessageSquareText`，遵循 [ISC 许可](./docs/THIRD-PARTY.md)）
 > - 🧩 生态致谢：[DeepSeek Harness (DSH)](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin) 插件体系与社区
 > - 💡 灵感注记：关于何时留空、如何区分手打内容与采纳建议的设计，参考了原项目的一次 ChatGPT 文本预测对照实验与提示词评审
 
@@ -64,7 +62,7 @@ dsh plugin add dsh-autocomplete-desktop
 ```
 
 安装完成后，**完全退出并重新打开 DSH Desktop** 即可生效。  
-<sub>💡 提示：也可在 DSH 插件市场搜索 `dsh-autocomplete-desktop` 安装；若刚发新版本遇到 npm/pnpm 冷却期，可在包名后附加明确版本号（如 `@0.8.4`）。</sub>
+<sub>💡 提示：也可在 DSH 插件市场搜索 `dsh-autocomplete-desktop` 安装；若刚发新版本遇到 npm/pnpm 冷却期，可在包名后附加明确版本号（如 `@0.9.0`）。</sub>
 
 ### 方式二：让 DSH 帮你自动安装
 
@@ -127,6 +125,8 @@ https://github.com/wphhyan/dsh-autocomplete-desktop
 | 📂 **打开会话时自动补全** | 开 | 首次打开已有已完成问答的会话（含重启后）时自动预测一次 |
 | 🔢 **上下文轮数** | `3 轮` | 可选 `1–5` 轮，共用 `maxInputChars` 字符上限 |
 | 🗂️ **短记忆（本会话早期摘要）** | 开 | 关闭后只发送选定的近期问答，减少输入 token |
+| 🤖 **预测模型（免重启）** | 自动 | 默认跟随当前会话模型，也可在设置页下拉固定更轻更便宜的模型，保存至 `~/.dsh/composer-autocomplete-config.json`，升级不覆盖 |
+| 💰 **估算单价（免重启）** | `0`（未配置） | 在设置页直接填写货币符号及每百万输入 / 输出 / 缓存读单价，即时刷新成本估算 |
 
 ---
 
@@ -202,4 +202,4 @@ npm test
 上游项目：[xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)（MITNC-1.0）。
 
 - 第 2 条不向 Anthropic、其关联方及条款列明的其他主体授予许可。独立用户为自己使用项目时，仍可自行选择工具（包括 Claude），但这不授予 Anthropic 保留代码、训练模型或进行评测的权利。再分发与衍生作品请保留版权、许可声明及第 2 条。
-- 内嵌的 Lucide 图标（`MessageSquareText` 与 `Sparkles`）沿用上游 **ISC** 许可，详见 [docs/THIRD-PARTY.md](./docs/THIRD-PARTY.md)。
+- 内嵌的 Lucide 图标（`MessageSquareText`）沿用上游 **ISC** 许可，详见 [docs/THIRD-PARTY.md](./docs/THIRD-PARTY.md)。

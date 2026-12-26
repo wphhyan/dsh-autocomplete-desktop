@@ -551,6 +551,81 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   fetchImpl = baseFetch
 }
 
+// ---- v0.9.0: settings model selector & live pricing form ----
+{
+  const baseFetch = fetchImpl
+  let savedConfigPosts = []
+  let modelsRefreshed = false
+  let mockCfg = { provider: 'auto', model: 'auto', priceInputPerM: 0, priceOutputPerM: 0, priceCacheReadPerM: 0, currency: '¥' }
+  fetchImpl = async (url, init = {}) => {
+    const u = String(url)
+    if (u.startsWith('/composer-autocomplete/models')) {
+      if (u.includes('refresh=1')) modelsRefreshed = true
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          provider: mockCfg.provider,
+          model: mockCfg.model,
+          models: [
+            { provider: 'deepseek-account', id: 'deepseek-chat', name: 'DeepSeek Chat' },
+            { provider: 'local', id: 'qwen-mini', name: 'Qwen Mini' },
+          ],
+        }),
+      }
+    }
+    if (u === '/composer-autocomplete/config') {
+      if ((init.method || 'GET') === 'POST') {
+        const patch = JSON.parse(init.body)
+        savedConfigPosts.push(patch)
+        mockCfg = { ...mockCfg, ...patch }
+        return { ok: true, json: async () => ({ ok: true, persisted: true, config: mockCfg, ...state }) }
+      }
+      return { ok: true, json: async () => ({ ok: true, persistent: true, config: mockCfg }) }
+    }
+    return baseFetch(url, init)
+  }
+  let view = render(settingsReg.component, {})
+  const stopCfg = view.effects[0].fn()
+  effectCleanups.push(stopCfg)
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  view = render(settingsReg.component, {})
+  const select = findNodes(view.tree, (n) => n.type === 'select' && n.props?.className?.includes('dsh-ca-model-select'))[0]
+  assert.ok(select, 'model select dropdown present')
+  assert.equal(select.props.value, 'auto')
+  const options = findNodes(select, (n) => n.type === 'option')
+  assert.equal(options.length, 3, 'auto + 2 catalog models')
+  // Select a specific model -> immediately posts to /config
+  select.props.onChange({ target: { value: 'local\u0000qwen-mini' } })
+  await new Promise((resolve) => setTimeout(resolve, 25))
+  assert.deepEqual(savedConfigPosts[0], { provider: 'local', model: 'qwen-mini' })
+  // Refresh models button calls /models?refresh=1
+  const refreshBtn = findNodes(view.tree, (n) => n.type === 'button' && n.props?.className?.includes('dsh-ca-models-refresh'))[0]
+  assert.ok(refreshBtn)
+  refreshBtn.props.onClick()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(modelsRefreshed, true)
+  // Edit pricing fields and save
+  view = render(settingsReg.component, {})
+  const curInput = findNodes(view.tree, (n) => n.type === 'input' && n.props?.className?.includes('dsh-ca-price-currency'))[0]
+  const inInput = findNodes(view.tree, (n) => n.type === 'input' && n.props?.className?.includes('dsh-ca-price-input'))[0]
+  const outInput = findNodes(view.tree, (n) => n.type === 'input' && n.props?.className?.includes('dsh-ca-price-output'))[0]
+  const cacheInput = findNodes(view.tree, (n) => n.type === 'input' && n.props?.className?.includes('dsh-ca-price-cache'))[0]
+  curInput.props.onChange({ target: { value: '$' } })
+  inInput.props.onChange({ target: { value: '1.5' } })
+  outInput.props.onChange({ target: { value: '6' } })
+  cacheInput.props.onChange({ target: { value: '0.15' } })
+  view = render(settingsReg.component, {})
+  const savePriceBtn = findNodes(view.tree, (n) => n.type === 'button' && n.props?.className?.includes('dsh-ca-pricing-save'))[0]
+  savePriceBtn.props.onClick()
+  await new Promise((resolve) => setTimeout(resolve, 25))
+  assert.deepEqual(savedConfigPosts[1], { currency: '$', priceInputPerM: 1.5, priceOutputPerM: 6, priceCacheReadPerM: 0.15 })
+  view = render(settingsReg.component, {})
+  assert.ok(flatText(view.tree).includes(':configSaved'), 'shows saved feedback after updating pricing')
+  stopCfg()
+  fetchImpl = baseFetch
+}
+
 // ---- v0.8.1 P3-4: dynamic placeholders follow the placeholder declaration lifetime ----
 {
   const baseFetch = fetchImpl

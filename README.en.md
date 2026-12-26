@@ -1,7 +1,5 @@
 <div align="center">
 
-<img src="./icon.svg" width="68" height="68" alt="dsh-autocomplete-desktop icon" />
-
 # 💬 Codex Like Composer Autocomplete
 
 **`dsh-autocomplete-desktop`** — Ghost-text next-message autocomplete plugin for DeepSeek Harness (DSH)  
@@ -30,7 +28,7 @@ After a completed reply, the empty composer suggests your next message in subtle
 >
 > Huge thanks to the original author for the careful design of context budgeting, input provenance tracking (`⟦…⟧`), anti-self-imitation safeguards, explicit abstention (`NO_PREDICTION`), and thorough test coverage!
 >
-> - 🎨 Icons: [Lucide](https://lucide.dev/) (`MessageSquareText` and `Sparkles`, [ISC License](./docs/THIRD-PARTY.md))
+> - 🎨 Icons: [Lucide](https://lucide.dev/) (`MessageSquareText`, [ISC License](./docs/THIRD-PARTY.md))
 > - 🧩 Ecosystem: [DeepSeek Harness (DSH)](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin) plugin platform and community
 > - 💡 Design note: Handling uncertainty and separating typed text from accepted predictions drew from a ChatGPT text-prediction experiment and prompt review in the upstream project
 
@@ -64,7 +62,7 @@ dsh plugin add dsh-autocomplete-desktop
 ```
 
 Then **fully quit and reopen DSH Desktop**.  
-<sub>💡 Tip: You can also search for `dsh-autocomplete-desktop` in the DSH Plugin Market. Append an explicit version (e.g. `@0.8.4`) if hitting pnpm’s cooldown window within 24h of a new npm release.</sub>
+<sub>💡 Tip: You can also search for `dsh-autocomplete-desktop` in the DSH Plugin Market. Append an explicit version (e.g. `@0.9.0`) if hitting pnpm’s cooldown window within 24h of a new npm release.</sub>
 
 ### Option 2: Ask DSH to Install It
 
@@ -147,6 +145,8 @@ Adjust live in **Settings → Autocomplete** or on the plugin detail page. Upgra
 | 📂 **Predict on open** | On | Opening a session with completed exchanges (including after restart) triggers one prediction |
 | 🔢 **Context rounds** | `3` | Choose `1–5` recent exchanges sharing `maxInputChars` |
 | 🗂️ **Short-term memory** | On | Turn off to send only the selected recent exchanges |
+| 🤖 **Prediction model (live)** | Auto | Follows the current session model by default, or pin any catalog model directly in Settings (persisted to `~/.dsh/composer-autocomplete-config.json`, survives upgrades, no restart) |
+| 💰 **Pricing per 1M tokens (live)** | `0` (unset) | Set currency and input/output/cache-read prices directly in Settings for instant cost estimates |
 
 ---
 
@@ -220,4 +220,4 @@ This project is licensed under the **[MIT + NO CLAUDE License (MITNC-1.0)](./LIC
 Upstream project: [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete) (MITNC-1.0).
 
 - Section 2 excludes Anthropic, its affiliates, and other defined Excluded Parties. Independent users may still choose their own tools (including Claude) for personal non-Anthropic use, without granting Anthropic rights to retain, train on, or evaluate with the Work. Preserve copyright notices, license text, and Section 2 in all redistributions and derivatives.
-- Embedded Lucide icons (`MessageSquareText` and `Sparkles`) remain under the upstream **ISC** license; see [docs/THIRD-PARTY.md](./docs/THIRD-PARTY.md).
+- Embedded Lucide icon (`MessageSquareText`) remains under the upstream **ISC** license; see [docs/THIRD-PARTY.md](./docs/THIRD-PARTY.md).
