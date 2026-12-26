@@ -60,11 +60,11 @@
 在终端运行：
 
 ```bash
-dsh plugin add dsh-autocomplete-desktop@0.8.3
+dsh plugin add dsh-autocomplete-desktop
 ```
 
 安装完成后，**完全退出并重新打开 DSH Desktop** 即可生效。  
-<sub>💡 提示：也可在 DSH 插件市场搜索 `dsh-autocomplete-desktop` 安装；若刚发新版本遇到 npm/pnpm 冷却期，带明确版本号（如 `@0.8.3`）即可。</sub>
+<sub>💡 提示：也可在 DSH 插件市场搜索 `dsh-autocomplete-desktop` 安装；若刚发新版本遇到 npm/pnpm 冷却期，可在包名后附加明确版本号（如 `@0.8.4`）。</sub>
 
 ### 方式二：让 DSH 帮你自动安装
 

@@ -193,7 +193,7 @@ for (const action of ['dismiss', 'accept before reset', 'accept after reset', 's
   })
 }
 
-test('host logger receives events without echoing chat or suggestion text', async t => {
+test('host logger receives structured metadata without echoing chat or suggestion text', async t => {
   for (const fail of [false, true]) {
     const { state, poll, logs } = fixture(t, { fail })
     await state({ init: true, enabled: true, predictOnOpen: true })
@@ -201,6 +201,8 @@ test('host logger receives events without echoing chat or suggestion text', asyn
     await tick()
     assert.equal((await poll()).status, fail ? 'error' : 'ready')
     assert.ok(logs.some(([level]) => level === (fail ? 'warn' : 'info')))
+    assert.ok(logs.some(([, , meta]) => meta?.provider === 'fake' && meta?.model === 'chat'), 'structured provider/model metadata is logged')
+    if (fail) assert.ok(logs.some(([level, , meta]) => level === 'warn' && typeof meta?.code === 'string'), 'structured error code is logged on failure')
     for (const secret of [user, assistant, suggestion]) assert.ok(!JSON.stringify(logs).includes(secret))
   }
 })

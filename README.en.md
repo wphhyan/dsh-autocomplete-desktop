@@ -60,11 +60,11 @@ After a completed reply, the empty composer suggests your next message in subtle
 Run in your terminal:
 
 ```bash
-dsh plugin add dsh-autocomplete-desktop@0.8.3
+dsh plugin add dsh-autocomplete-desktop
 ```
 
 Then **fully quit and reopen DSH Desktop**.  
-<sub>💡 Tip: You can also search for `dsh-autocomplete-desktop` in the DSH Plugin Market. Pinning `@0.8.3` avoids pnpm cooldown delays within 24h of a new npm release.</sub>
+<sub>💡 Tip: You can also search for `dsh-autocomplete-desktop` in the DSH Plugin Market. Append an explicit version (e.g. `@0.8.4`) if hitting pnpm’s cooldown window within 24h of a new npm release.</sub>
 
 ### Option 2: Ask DSH to Install It
 

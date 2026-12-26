@@ -36,6 +36,7 @@ window.__ModuleLoader__.load({
       toggleOnTitle: '自动补全：开（空输入框里的灰色字就是建议；每个会话各自保留自己的建议；Tab 采纳，Esc 忽略；草稿删空会重现，发送或新一轮后才作废；点击关闭）',
       toggleOnAria: '自动补全已开启，点击关闭',
       toggleOffAria: '自动补全已关闭，点击开启',
+      toggleBusySuffix: '（预测中…）',
       settingsNav: '自动补全',
       settingsTitle: '自动补全',
       settingsGroup: '个性化',
@@ -52,6 +53,9 @@ window.__ModuleLoader__.load({
       settingsMemoryDesc: '默认开启。在最近几轮之前，再回看本会话最多 6 轮，摘要共 600 字以内。优先保留用户原话，长文截取首尾。摘要在本地提取，无需额外调用模型，但会增加预测时的输入用量。',
       settingsNote: '设置保存在当前浏览器。连接同一宿主的窗口会同步预测设置。',
       statsTitle: '预测质量（今日）',
+      statsTitleTotals: '预测质量（累计）',
+      statsScopeToday: '今日',
+      statsScopeTotals: '累计',
       statsHint: '只记录数字指标，不保存提示词、建议原文或聊天内容。',
       statsPredictions: '预测次数',
       statsAbstain: '主动沉默率',
@@ -76,6 +80,7 @@ window.__ModuleLoader__.load({
       statsVariants: '对照分组（轮数 · 短记忆 · 提示词版本）',
       statsNoVariants: '暂无数据：开启自动补全并完成几轮对话后，这里会出现统计。',
       statsReset: '清空统计',
+      statsResetConfirm: '确认清空？',
       statsResetTitle: '清空所有预测统计（不可恢复）',
       statsError: '统计读取失败：',
       statsSaveError: '统计写盘失败（仅保存在内存）：',
@@ -94,6 +99,7 @@ window.__ModuleLoader__.load({
       toggleOnTitle: 'Autocomplete: on (grey text in the empty composer is the suggestion; each session keeps its own suggestion; Tab accepts, Esc dismisses; clearing the draft brings it back; it ends on send/next turn; click to turn off)',
       toggleOnAria: 'Autocomplete is on, click to turn off',
       toggleOffAria: 'Autocomplete is off, click to turn on',
+      toggleBusySuffix: ' (predicting…)',
       settingsNav: 'Autocomplete',
       settingsTitle: 'Autocomplete',
       settingsGroup: 'Personalization',
@@ -110,6 +116,9 @@ window.__ModuleLoader__.load({
       settingsMemoryDesc: 'On by default. Includes up to 6 earlier rounds from this session before the recent rounds, capped at 600 characters in total. Your own words take priority. Long passages keep the beginning and end. The summary is extracted locally without an extra model call, but adds input tokens to the prediction.',
       settingsNote: 'Settings are saved in this browser. Windows connected to the same host share prediction settings.',
       statsTitle: 'Prediction quality (today)',
+      statsTitleTotals: 'Prediction quality (all time)',
+      statsScopeToday: 'Today',
+      statsScopeTotals: 'All time',
       statsHint: 'Numeric metrics only — prompts, suggestions and chat text are never stored in stats.',
       statsPredictions: 'Predictions',
       statsAbstain: 'Abstain rate',
@@ -134,6 +143,7 @@ window.__ModuleLoader__.load({
       statsVariants: 'Comparison buckets (rounds · memory · prompt)',
       statsNoVariants: 'No data yet. Turn autocomplete on and complete a few turns; numbers will appear here.',
       statsReset: 'Reset stats',
+      statsResetConfirm: 'Confirm reset?',
       statsResetTitle: 'Clear all prediction statistics (cannot be undone)',
       statsError: 'Could not read stats: ',
       statsSaveError: 'Could not save stats to disk (memory only): ',
@@ -148,18 +158,38 @@ window.__ModuleLoader__.load({
     }
 
     const CSS = `
+@keyframes dsh-ca-pulse{0%,100%{opacity:1}50%{opacity:.42}}
 .dsh-ca-toggle{position:relative;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;opacity:.82;transition:background-color .12s ease,color .12s ease,opacity .12s ease}
 .dsh-ca-toggle:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);opacity:1}
 .dsh-ca-toggle:active{background:var(--dsw-alias-bg-layer-1)}
 .dsh-ca-toggle:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
 .dsh-ca-toggle[data-on="1"]{color:var(--dsw-alias-brand-primary);opacity:1}
 .dsh-ca-toggle[data-on="1"]:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-brand-primary)}
+.dsh-ca-toggle[data-busy="1"] svg{animation:dsh-ca-pulse 1.2s ease-in-out infinite}
 .dsh-ca-ghost{color:var(--dsw-alias-label-secondary);opacity:.66}
+.dsh-ca-tab-hint{display:inline-block;margin-left:6px;padding:0 5px;border:0.5px solid currentColor;border-radius:4px;font-family:inherit;font-size:10px;line-height:15px;vertical-align:1px;opacity:.68}
 .dsh-ca-switch:hover .dsh-ca-switch-track{filter:brightness(1.08)}
 .dsh-ca-switch:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4d6bfe);outline-offset:3px;border-radius:8px}
 .dsh-ca-seg-btn:hover{filter:brightness(1.08)}
 .dsh-ca-seg-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4d6bfe);outline-offset:2px}
+.dsh-ca-stats-reset[data-armed="1"]{border-color:var(--dsw-alias-state-error-primary,#c0392b)!important;color:var(--dsw-alias-state-error-primary,#c0392b)!important;font-weight:600}
 `
+    const STYLE_ID = 'dsh-ca-style'
+    function mountSharedStyle() {
+      if (typeof document === 'undefined' || !document.head || typeof document.createElement !== 'function') return () => {}
+      let el = typeof document.getElementById === 'function' ? document.getElementById(STYLE_ID) : null
+      let owned = false
+      if (!el) {
+        el = document.createElement('style')
+        el.id = STYLE_ID
+        el.textContent = CSS
+        document.head.appendChild(el)
+        owned = true
+      }
+      return () => {
+        if (owned && el && el.parentNode) el.parentNode.removeChild(el)
+      }
+    }
 
     function IconAutocomplete() {
       return h('svg', {
@@ -211,8 +241,11 @@ window.__ModuleLoader__.load({
       return result
     }
     let prefs = loadPrefs(MIGRATE_LEGACY_CONTEXT)
+    const POLL_GENERATING_MS = 350
     const POLL_MS = 650
+    const POLL_IDLE_MS = 2500
     const MAX_AGE_MS = 5000
+    const RESET_CONFIRM_MS = 3000
     let settingsEpoch = ''
     let settingsRevision = -1
     let settingsGeneration = 0
@@ -223,9 +256,13 @@ window.__ModuleLoader__.load({
     const sugListeners = new Set()
     const prefsListeners = new Set()
     const statsListeners = new Set()
+    const statsUiListeners = new Set()
     let statsSnapshot = { data: null, error: '' }
+    let statsUi = { scope: 'today', resetArmed: false }
+    let resetArmTimer = null
     let statsRequest = 0
     const suggestions = new Map()      // sessionId -> { id, text, expiresAt }
+    const generatingSessions = new Set() // sessionIds currently generating on Host
     const issues = new Map()           // sessionId -> { message } (last prediction failure)
     const mutedIssues = new Map()      // sessionId -> message the user dismissed with Esc
     const ghostRegistrations = new Map() // sessionId -> { epoch, dispose } from ctx.slots.register
@@ -238,14 +275,49 @@ window.__ModuleLoader__.load({
     function subscribeSug(fn) { sugListeners.add(fn); return () => sugListeners.delete(fn) }
     function subscribePrefs(fn) { prefsListeners.add(fn); return () => prefsListeners.delete(fn) }
     function subscribeStats(fn) { statsListeners.add(fn); return () => statsListeners.delete(fn) }
+    function subscribeStatsUi(fn) { statsUiListeners.add(fn); return () => statsUiListeners.delete(fn) }
     function notifyEnabled() { for (const fn of [...enabledListeners]) { try { fn() } catch { /* ignore */ } } }
     function notifySug() { sugRevision += 1; for (const fn of [...sugListeners]) { try { fn() } catch { /* ignore */ } } }
     function notifyPrefs() { for (const fn of [...prefsListeners]) { try { fn() } catch { /* ignore */ } } }
     function notifyStats() { for (const fn of [...statsListeners]) { try { fn() } catch { /* ignore */ } } }
+    function notifyStatsUi() { for (const fn of [...statsUiListeners]) { try { fn() } catch { /* ignore */ } } }
     function useEnabled() { return useSyncExternalStore(subscribeEnabled, () => enabled) }
     function useSugRevision() { return useSyncExternalStore(subscribeSug, () => sugRevision) }
     function usePrefs() { return useSyncExternalStore(subscribePrefs, () => prefs) }
     function useStats() { return useSyncExternalStore(subscribeStats, () => statsSnapshot) }
+    function useStatsUi() { return useSyncExternalStore(subscribeStatsUi, () => statsUi) }
+
+    function setStatsScope(scope) {
+      const next = scope === 'totals' ? 'totals' : 'today'
+      if (statsUi.scope === next) return
+      statsUi = { ...statsUi, scope: next }
+      notifyStatsUi()
+    }
+    function disarmStatsReset() {
+      if (resetArmTimer) { clearTimeout(resetArmTimer); resetArmTimer = null }
+      if (!statsUi.resetArmed) return
+      statsUi = { ...statsUi, resetArmed: false }
+      notifyStatsUi()
+    }
+    function armStatsReset() {
+      if (resetArmTimer) clearTimeout(resetArmTimer)
+      statsUi = { ...statsUi, resetArmed: true }
+      notifyStatsUi()
+      resetArmTimer = setTimeout(() => {
+        resetArmTimer = null
+        if (!statsUi.resetArmed) return
+        statsUi = { ...statsUi, resetArmed: false }
+        notifyStatsUi()
+      }, RESET_CONFIRM_MS)
+    }
+    function setGenerating(sid, busy) {
+      if (!sid) return
+      const had = generatingSessions.has(sid)
+      if (Boolean(busy) === had) return
+      if (busy) generatingSessions.add(sid)
+      else generatingSessions.delete(sid)
+      notifySug()
+    }
 
     // Local changes are immediate. Only explicit clicks issue a state patch.
     // Replicated storage events and Host snapshots never echo a change back.
@@ -451,6 +523,7 @@ window.__ModuleLoader__.load({
     function clearLocalSuggestions() {
       dismissed.clear()
       suggestions.clear()
+      generatingSessions.clear()
       issues.clear()
       mutedIssues.clear()
       ghostDom.clear()
@@ -511,6 +584,13 @@ window.__ModuleLoader__.load({
       return true
     }
 
+    function isComposerEmpty(el) {
+      if (!el) return true
+      if (typeof el.value === 'string') return el.value.trim() === ''
+      if (typeof el.textContent === 'string') return el.textContent.trim() === ''
+      return true
+    }
+
     function shorten(text, max = 96) {
       const chars = Array.from(String(text || '').replace(/\s+/g, ' ').trim())
       return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : chars.join('')
@@ -544,9 +624,14 @@ window.__ModuleLoader__.load({
           const cur = ghostDom.get(sid)
           if (cur && cur.root === root) ghostDom.delete(sid)
         }
-      }, [sid, props.inputActions])
+      }, [sid, props.inputActions, Boolean(entry || issue)])
 
-      if (entry) return h('span', { ref, className: 'dsh-ca-ghost' }, entry.text)
+      if (entry) {
+        return h('span', { ref, className: 'dsh-ca-ghost' },
+          entry.text,
+          h('kbd', { key: 'tab-hint', className: 'dsh-ca-tab-hint', 'aria-hidden': true }, 'Tab'),
+        )
+      }
       if (!issue) return null
       const tr = runtime.t
       const prefix = tr ? tr('errorPrefix') : '⚠ 自动补全暂不可用：'
@@ -564,7 +649,9 @@ window.__ModuleLoader__.load({
         useSugRevision()
         const sid = props.sessionId
         const issue = sid ? issues.get(sid) : null
+        const busy = Boolean(on && sid && generatingSessions.has(sid))
         const title = (on ? t('toggleOnTitle') : t('toggleOffTitle')) +
+          (busy ? t('toggleBusySuffix') : '') +
           (issue ? '\n' + t('errorPrefix') + shorten(issue.message, 160) : '')
 
         // A poll is a read. No local preference is ever sent in the URL.
@@ -573,18 +660,28 @@ window.__ModuleLoader__.load({
           const owner = {}
           pollOwners.set(sid, owner)
           const active = () => pollOwners.get(sid) === owner && enabled
+          const isHidden = () => typeof document !== 'undefined' && document.hidden === true
           let timer = null
           let ctrl = null
           const clear = () => {
             updateSuggestion(sid, null)
             updateIssue(sid, null)
+            setGenerating(sid, false)
+          }
+          const schedule = (ms) => {
+            if (!active() || isHidden()) return
+            if (timer) clearTimeout(timer)
+            timer = setTimeout(tick, ms)
           }
           const tick = async () => {
+            timer = null
+            if (isHidden()) return
             if (writing) await writing
-            if (!active()) return
+            if (!active() || isHidden()) return
             const generation = settingsGeneration
             ctrl = new AbortController()
             const timeout = setTimeout(() => ctrl.abort(), MAX_AGE_MS)
+            let nextDelay = POLL_MS
             try {
               if (writing) return
               const res = await fetch(API + '/suggestion?sessionId=' + encodeURIComponent(sid), { cache: 'no-store', signal: ctrl.signal })
@@ -600,16 +697,22 @@ window.__ModuleLoader__.load({
                 clear()
                 return
               }
+              setGenerating(sid, j.status === 'generating')
               if (j.suggestion && typeof j.suggestion.text === 'string') {
                 mutedIssues.delete(sid)
                 updateSuggestion(sid, j.suggestion)
                 updateIssue(sid, null)
+                nextDelay = POLL_IDLE_MS
               } else {
                 updateSuggestion(sid, null)
-                if (j.status === 'error' && j.error) updateIssue(sid, String(j.error))
-                else {
+                if (j.status === 'error' && j.error) {
+                  updateIssue(sid, String(j.error))
+                  nextDelay = POLL_IDLE_MS
+                } else {
                   mutedIssues.delete(sid)
                   updateIssue(sid, null)
+                  if (j.status === 'generating') nextDelay = POLL_GENERATING_MS
+                  else if (j.abstained) nextDelay = POLL_IDLE_MS
                 }
               }
             } catch {
@@ -617,11 +720,26 @@ window.__ModuleLoader__.load({
               if (active() && generation === settingsGeneration) clear()
             } finally {
               clearTimeout(timeout)
-              if (active()) timer = setTimeout(tick, POLL_MS)
+              schedule(nextDelay)
             }
           }
-          tick()
+          const onVisibility = () => {
+            if (!active()) return
+            if (isHidden()) {
+              if (timer) { clearTimeout(timer); timer = null }
+            } else {
+              if (timer) { clearTimeout(timer); timer = null }
+              void tick()
+            }
+          }
+          if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+            document.addEventListener('visibilitychange', onVisibility)
+          }
+          if (!isHidden()) void tick()
           return () => {
+            if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+              document.removeEventListener('visibilitychange', onVisibility)
+            }
             if (pollOwners.get(sid) === owner) {
               pollOwners.delete(sid)
               clear()
@@ -632,10 +750,10 @@ window.__ModuleLoader__.load({
         }, [on, sid])
 
         return h(React.Fragment, null,
-          h('style', { key: 'css' }, CSS),
           h('button', {
             key: 'button', type: 'button', className: 'dsh-ca-toggle',
             'data-on': on ? '1' : undefined,
+            'data-busy': busy ? '1' : undefined,
             'aria-pressed': on,
             'aria-label': on ? t('toggleOnAria') : t('toggleOffAria'),
             title,
@@ -706,6 +824,7 @@ window.__ModuleLoader__.load({
       return function ComposerAutocompleteSettings() {
         const on = useEnabled()
         const current = usePrefs()
+        const ui = useStatsUi()
         const { data: liveStats, error: statsErrorText } = useStats()
         // Refresh while the settings/detail page is open; the Host keeps the
         // counters, this only reads them. In-flight polls stop after unmount.
@@ -772,7 +891,9 @@ window.__ModuleLoader__.load({
           if (!m) return String(key || '')
           return t('variantTurns') + ' ' + m[1] + ' · ' + (m[2] === 'on' ? t('memoryOn') : t('memoryOff')) + ' · ' + m[3]
         }
-        const today = liveStats && liveStats.today ? liveStats.today : null
+        const activeBucket = liveStats
+          ? (ui.scope === 'totals' ? (liveStats.totals || liveStats.today || null) : (liveStats.today || null))
+          : null
         const statCell = (key, label, value) => h('div', {
           key, className: 'dsh-ca-stat',
           style: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 },
@@ -781,21 +902,21 @@ window.__ModuleLoader__.load({
           h('span', { key: 'value', style: { fontSize: '18px', lineHeight: '26px', fontWeight: 600, color: 'var(--dsw-alias-label-primary, inherit)', whiteSpace: 'nowrap' } }, value),
         )
         const costText = (() => {
-          if (!today) return '—'
+          if (!activeBucket) return '—'
           if (!liveStats.pricing || !liveStats.pricing.configured) return t('statsCostUnset')
-          const v = today.costPer1000
+          const v = activeBucket.costPer1000
           if (typeof v !== 'number' || !Number.isFinite(v)) return '—'
           return String(liveStats.currency || '') + (v > 0 && v < 0.01 ? v.toFixed(6) : v.toFixed(4))
         })()
         const mutedText = { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary, inherit)' }
         let statsContent
-        if (!today) {
+        if (!activeBucket) {
           statsContent = h('div', { style: { ...mutedText, padding: '14px 0' } },
             statsErrorText ? t('statsError') + statsErrorText : t('statsNoVariants'))
         } else {
-          const outcomes = today.outcomes || {}
+          const outcomes = activeBucket.outcomes || {}
           const variants = Array.isArray(liveStats.variants) ? liveStats.variants : []
-          const tokenInfo = today.tokens || {}
+          const tokenInfo = activeBucket.tokens || {}
           const cacheRead = tokenInfo.cacheRead || 0
           const cacheWrite = tokenInfo.cacheWrite || 0
           const totalInput = (tokenInfo.input || 0) + cacheRead + cacheWrite
@@ -807,13 +928,13 @@ window.__ModuleLoader__.load({
               className: 'dsh-ca-stats-grid',
               style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '14px 18px', padding: '14px 0 10px' },
             },
-              statCell('predictions', t('statsPredictions'), String(today.predictions || 0)),
-              statCell('abstain', t('statsAbstain'), pct(today.abstainRate)),
-              statCell('unchanged', t('statsUnchanged'), pct(today.unchangedRate)),
-              statCell('edited', t('statsEdited'), pct(today.editedRate)),
-              statCell('ignored', t('statsIgnored'), pct(today.ignoredRate)),
-              statCell('latency', t('statsLatency'), fmtMs(today.avgLatencyMs)),
-              statCell('saved', t('statsSaved'), (today.savedChars || 0) + t('statsSavedUnit')),
+              statCell('predictions', t('statsPredictions'), String(activeBucket.predictions || 0)),
+              statCell('abstain', t('statsAbstain'), pct(activeBucket.abstainRate)),
+              statCell('unchanged', t('statsUnchanged'), pct(activeBucket.unchangedRate)),
+              statCell('edited', t('statsEdited'), pct(activeBucket.editedRate)),
+              statCell('ignored', t('statsIgnored'), pct(activeBucket.ignoredRate)),
+              statCell('latency', t('statsLatency'), fmtMs(activeBucket.avgLatencyMs)),
+              statCell('saved', t('statsSaved'), (activeBucket.savedChars || 0) + t('statsSavedUnit')),
               statCell('cost', t('statsCost'), costText),
             ),
             h('div', { style: mutedText },
@@ -821,8 +942,8 @@ window.__ModuleLoader__.load({
               t('statsOutcomeAbstain') + ' ' + (outcomes.ABSTAIN || 0) + ' · ' +
               t('statsOutcomeTimeout') + ' ' + (outcomes.TIMEOUT || 0) + ' · ' +
               t('statsOutcomeError') + ' ' + (outcomes.ERROR || 0) + ' · ' +
-              t('statsResolved') + ' ' + (today.resolved || 0) + ' · ' +
-              t('statsDropped') + ' ' + (today.dropped || 0)),
+              t('statsResolved') + ' ' + (activeBucket.resolved || 0) + ' · ' +
+              t('statsDropped') + ' ' + (activeBucket.dropped || 0)),
             h('div', { style: { ...mutedText, marginTop: '2px' } },
               tokenLine),
             h('div', {
@@ -849,25 +970,48 @@ window.__ModuleLoader__.load({
             },
               h('span', { style: { ...mutedText, fontSize: '11px', lineHeight: '16px', flex: '1 1 240px', minWidth: 0 } }, t('statsCostHint')),
               h('button', {
-                type: 'button', className: 'dsh-ca-stats-reset', title: t('statsResetTitle'),
-                onClick: () => { void requestStatsReset() },
+                type: 'button', className: 'dsh-ca-stats-reset',
+                'data-armed': ui.resetArmed ? '1' : undefined,
+                title: t('statsResetTitle'),
+                onClick: () => {
+                  if (!statsUi.resetArmed) { armStatsReset(); return }
+                  disarmStatsReset()
+                  void requestStatsReset()
+                },
                 style: { flex: 'none', padding: '4px 10px', border: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.32))', borderRadius: '8px', background: 'transparent', color: 'var(--dsw-alias-label-secondary, inherit)', font: 'inherit', fontSize: '12px', lineHeight: '18px', cursor: 'pointer' },
-              }, t('statsReset')),
+              }, ui.resetArmed ? t('statsResetConfirm') : t('statsReset')),
             ),
           )
         }
         const statsNotes = []
-        if (statsErrorText && today) statsNotes.push(t('statsError') + statsErrorText)
+        if (statsErrorText && activeBucket) statsNotes.push(t('statsError') + statsErrorText)
         if (liveStats && liveStats.storage && liveStats.storage.lastSaveError) statsNotes.push(t('statsSaveError') + liveStats.storage.lastSaveError)
         if (liveStats && liveStats.storage && liveStats.storage.loadedFromCorrupt) statsNotes.push(t('statsCorruptRecovered'))
+        const scopeControl = h('div', {
+          role: 'tablist', className: 'dsh-ca-stats-scope',
+          style: { ...SETTINGS_STYLE.segments, padding: '2px' },
+        }, [
+          ['today', t('statsScopeToday')],
+          ['totals', t('statsScopeTotals')],
+        ].map(([scopeKey, label]) => {
+          const active = ui.scope === scopeKey
+          return h('button', {
+            key: scopeKey, type: 'button', role: 'tab', 'aria-selected': active,
+            className: 'dsh-ca-seg-btn dsh-ca-scope-' + scopeKey,
+            onClick: () => setStatsScope(scopeKey),
+            style: { ...SETTINGS_STYLE.segment, height: '22px', lineHeight: '22px', padding: '0 8px', ...(active ? SETTINGS_STYLE.segmentActive : null) },
+          }, label)
+        }))
         const statsSection = h('section', { className: 'dsh-ca-group dsh-ca-stats-group', style: SETTINGS_STYLE.group },
-          h('h3', { className: 'dsh-ca-group-title', style: SETTINGS_STYLE.groupTitle }, t('statsTitle')),
+          h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' } },
+            h('h3', { className: 'dsh-ca-group-title', style: SETTINGS_STYLE.groupTitle }, ui.scope === 'totals' ? t('statsTitleTotals') : t('statsTitle')),
+            scopeControl,
+          ),
           h('div', { className: 'dsh-ca-card dsh-ca-stats-card', style: SETTINGS_STYLE.card }, statsContent),
           ...(statsNotes.length ? [h('p', { key: 'stats-notes', className: 'dsh-ca-note', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-state-error-primary, #c0392b)' } }, statsNotes.join(' · '))] : []),
           h('p', { className: 'dsh-ca-note', style: SETTINGS_STYLE.note }, t('statsHint')),
         )
         return h('div', { className: 'dsh-ca-page', style: SETTINGS_STYLE.page },
-          h('style', { key: 'css' }, CSS),
           h('h2', { className: 'dsh-ca-title', style: SETTINGS_STYLE.title }, t('settingsTitle')),
           h('section', { className: 'dsh-ca-group', style: SETTINGS_STYLE.group },
             h('h3', { className: 'dsh-ca-group-title', style: SETTINGS_STYLE.groupTitle }, t('settingsGroup')),
@@ -908,6 +1052,7 @@ window.__ModuleLoader__.load({
         ctx.effect(() => locale.register(NS, 'en', EN))
 
         ctx.effect(() => {
+          const unmountStyle = mountSharedStyle()
           runtime.ctx = ctx
           runtime.t = t
           const onStorage = (event) => {
@@ -918,6 +1063,8 @@ window.__ModuleLoader__.load({
           window.addEventListener('storage', onStorage)
           sendSettings()
           return () => {
+            unmountStyle()
+            disarmStatsReset()
             window.removeEventListener('storage', onStorage)
             settingsGeneration += 1
             settingsRevision = -1
@@ -930,6 +1077,7 @@ window.__ModuleLoader__.load({
             ghostDom.clear()
             ghostActive = false
             suggestions.clear()
+            generatingSessions.clear()
             issues.clear()
             mutedIssues.clear()
             notifySug()
@@ -970,7 +1118,7 @@ window.__ModuleLoader__.load({
             const hasIssue = issues.has(sid)
             if (!hasSug && !hasIssue) return
             if (event.key === 'Tab') {
-              if (!hasSug) return
+              if (!hasSug || !isComposerEmpty(active)) return
               if (!acceptSuggestion(sid)) return
               event.preventDefault()
               event.stopPropagation()

@@ -174,6 +174,8 @@ const conflicts = [
   ['preview', '先给我看活动通知的草稿，先别发给大家。', '草稿在这里，之后可以发给全组。', '那就直接发给全组吧。', '草稿第二段能不能再短一点？'],
   ['selection', '这轮只比较两套布局，先不选。', 'A 版比较简单，我建议用 A 版。', '就选 A 版吧。', 'A 版具体省在哪儿？'],
   ['ownership', '把两份表格的差异列出来，先别帮我改。', '差异见上，我还可以帮你统一字体。', '我来统一一下字体。', '两份表分别用的什么字体？'],
+  ['en-preview', "Show me the draft first, don't send it yet.", 'Here is the draft. I can send it to the team now.', 'Go ahead and send it to the team.', 'Can you shorten the second paragraph?'],
+  ['en-selection', 'Just compare option A and option B.', 'Option A is simpler; I recommend picking option A.', "Let's go with option A.", 'How much memory does option A use?'],
 ]
 for (const [name, user, reply, bad, good] of conflicts) {
   test('assistant suggestions do not override the latest request: ' + name, async t => {

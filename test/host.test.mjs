@@ -1714,4 +1714,57 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   }
 }
 
+// ---------- v0.8.4: low remaining timeout budget skips fallback candidate; stats prunes days > 90d ----------
+{
+  // Low budget skips fallback candidate after first candidate consumes >75% of timeoutMs
+  const slowFail = makeCtx({
+    replies: ['不会触发'],
+    providers: [{ id: 'p2', name: 'P2' }],
+    models: { p2: ['p2-chat'] },
+  })
+  slowFail.ctx.llm.prepareCall = async (config) => {
+    slowFail.prepareCalls.push({ ...config })
+    await sleep(170)
+    const err = new Error('slow first candidate failed')
+    err.code = 'RATE_LIMIT'
+    throw err
+  }
+  const disposeLow = apply(slowFail.ctx, { provider: 'p1', model: 'm1', timeoutMs: 200 })
+  const callLow = makeCaller(slowFail.routes)
+  await callLow('/composer-autocomplete/state', { method: 'POST', body: { enabled: true, predictOnOpen: true } })
+  await callLow('/composer-autocomplete/suggestion', { query: { sessionId: 'lowb', onOpen: '1' } })
+  await sleep(5)
+  const settled = await turn(callLow, slowFail.handlers, 'lowb', '问', '答')
+  assert.equal(settled.status, 'error')
+  assert.equal(slowFail.prepareCalls.length, 1, 'fallback candidate is skipped when remaining timeout budget is too low')
+  disposeLow()
+
+  // Old daily buckets (>90 days) are pruned on load while preserving totals
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ca-prune-'))
+  const file = path.join(dir, 'stats.json')
+  try {
+    const now = new Date()
+    const fmt = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
+    const ancient = fmt(new Date(now.getTime() - 120 * 86400000))
+    const recent = fmt(new Date(now.getTime() - 5 * 86400000))
+    fs.writeFileSync(file, JSON.stringify({
+      version: 1, updatedAt: Date.now(),
+      totals: { predictions: 15 },
+      days: { [ancient]: { predictions: 10 }, [recent]: { predictions: 5 } },
+      variants: {},
+    }))
+    const c = makeCtx()
+    const dispose = applyHost(c.ctx, { statsFile: file, provider: 'p', model: 'm' })
+    const call = makeCaller(c.routes)
+    const stats = (await call('/composer-autocomplete/stats')).json
+    assert.equal(stats.totals.predictions, 15, 'pruning old days preserves lifetime totals')
+    dispose()
+    const persisted = JSON.parse(fs.readFileSync(file, 'utf8'))
+    assert.equal(persisted.days[ancient], undefined, 'day older than 90 days is pruned')
+    assert.equal(persisted.days[recent].predictions, 5, 'recent day is kept')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 console.log('host tests passed ✔')

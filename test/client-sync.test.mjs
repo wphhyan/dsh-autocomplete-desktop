@@ -96,7 +96,7 @@ function openWindow(sid, source = code) {
   }
   vm.runInNewContext(source, {
     window, document, fetch, AbortController, Date: { now: () => now }, console,
-    setTimeout(fn, ms) { if (ms === 650) nextPoll = fn; return fn },
+    setTimeout(fn, ms) { if (ms === 350 || ms === 650 || ms === 2500) nextPoll = fn; return fn },
     clearTimeout(fn) { if (nextPoll === fn) nextPoll = null },
     setInterval(fn) { refresh = fn; return fn },
     clearInterval() { refresh = null },

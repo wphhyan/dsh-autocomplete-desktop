@@ -127,11 +127,13 @@ const ghostOut = render(ghostReg.component, { matched: { sessionId: 's1' }, sess
 assert.equal(ghostOut.tree.type, 'span')
 assert.equal(ghostOut.tree.props.className, 'dsh-ca-ghost')
 assert.equal(ghostOut.tree.children[0], '继续测试 B。')
+assert.equal(ghostOut.tree.children[1]?.type, 'kbd', 'ghost renders a subtle Tab keycap hint')
+assert.equal(ghostOut.tree.children[1]?.props?.className, 'dsh-ca-tab-hint')
 
 // Tab accept path: fake the DOM root and active element, then fire the registered keydown listener.
 let drafted = null
 const root = { contains: (el) => el === fakeActive }
-const fakeActive = { isContentEditable: true }
+const fakeActive = { isContentEditable: true, textContent: '' }
 // ghostDom is populated by GhostText's useEffect; without a real DOM ref it stays empty.
 // So drive the component's ref manually: attach a fake element and run its effect.
 const ghostInstanceRefsStart = refs.length
@@ -146,6 +148,15 @@ refs[1].current = { parentElement: root, querySelector: () => null }
 root.querySelector = () => ({})
 pendingEffects[0].fn()
 document.activeElement = fakeActive
+
+// Non-empty composer must NOT be overwritten by Tab even if GhostText is still mounted.
+fakeActive.textContent = '用户正在打字'
+let nonEmptyPrevented = false
+listeners.window.keydown({ defaultPrevented: false, isComposing: false, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, key: 'Tab', preventDefault() { nonEmptyPrevented = true }, stopPropagation() {} })
+assert.equal(drafted, null, 'Tab does not overwrite a non-empty composer')
+assert.equal(nonEmptyPrevented, false)
+fakeActive.textContent = ''
+
 let prevented = false
 listeners.window.keydown({ defaultPrevented: false, isComposing: false, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, key: 'Tab', preventDefault() { prevented = true }, stopPropagation() {} })
 assert.equal(drafted, '继续测试 B。', 'Tab accepts the suggestion into the draft')
@@ -428,11 +439,14 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
     unchangedRate: 0.5, editedRate: 0.25, ignoredRate: 0.25, savedChars: 37, avgLatencyMs: 842.4,
     tokens: { input: 1234, output: 234, cacheRead: 100, cacheWrite: 50, callsWithUsage: 12 }, estimatedCost: 0.004, costPer1000: 0.3333,
   }
+  const sampleTotals = {
+    ...sampleToday, predictions: 99, savedChars: 420,
+  }
   const sampleStats = {
     ok: true, currency: '¥', persistent: true, promptVersion: 'V2.2',
     storage: { persistent: true, lastSavedAt: 123, lastSaveError: 'disk full', loadedFromCorrupt: true },
     pricing: { configured: true, inputPerM: 2, outputPerM: 8, cacheReadPerM: 2 },
-    today: sampleToday, totals: sampleToday,
+    today: sampleToday, totals: sampleTotals,
     variants: [
       { key: 'turns=1;memory=off;prompt=V2.2', ...sampleToday, predictions: 9 },
       { key: 'turns=3;memory=on;prompt=V2.2', ...sampleToday, predictions: 3, avgLatencyMs: 900 },
@@ -473,12 +487,67 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   assert.ok(text.includes(':statsCorruptRecovered'), 'recovery from a corrupt stats file is visible')
   assert.ok(text.includes(':variantTurns') && text.includes(':memoryOff') && text.includes(':memoryOn') && text.includes('V2.2'), 'variant buckets show rounds, memory flag and prompt version')
   assert.equal(findSwitches(view.tree).length, 4, 'stats panel adds no extra switches')
+  // Today / All-time scope toggle
+  const totalsTab = findNodes(view.tree, (n) => n.type === 'button' && n.props?.className?.includes('dsh-ca-scope-totals'))[0]
+  assert.ok(totalsTab, 'totals scope tab present')
+  totalsTab.props.onClick()
+  view = render(settingsReg.component, {})
+  const totalsText = flatText(view.tree)
+  assert.ok(totalsText.includes(':statsTitleTotals') && totalsText.includes('99') && totalsText.includes('420'), 'switching scope displays all-time totals')
+  const todayTab = findNodes(view.tree, (n) => n.type === 'button' && n.props?.className?.includes('dsh-ca-scope-today'))[0]
+  todayTab.props.onClick()
+  view = render(settingsReg.component, {})
+  // Two-step reset confirmation prevents accidental wipes
   const resetBtn = findNodes(view.tree, (n) => n.type === 'button' && n.props?.className === 'dsh-ca-stats-reset')[0]
   assert.ok(resetBtn, 'reset stats button present')
+  assert.equal(resetBtn.props['data-armed'], undefined)
   resetBtn.props.onClick()
   await new Promise((resolve) => setTimeout(resolve, 15))
-  assert.equal(resetRequested, true, 'clicking reset posts to the host')
+  assert.equal(resetRequested, false, 'first click arms confirmation without wiping stats yet')
+  view = render(settingsReg.component, {})
+  const armedBtn = findNodes(view.tree, (n) => n.type === 'button' && n.props?.className === 'dsh-ca-stats-reset')[0]
+  assert.equal(armedBtn.props['data-armed'], '1', 'reset button enters armed state')
+  assert.ok(flatText(armedBtn).includes(':statsResetConfirm'), 'armed reset button asks for confirmation')
+  armedBtn.props.onClick()
+  await new Promise((resolve) => setTimeout(resolve, 15))
+  assert.equal(resetRequested, true, 'second click posts reset to the host')
   assert.ok(fetchLog.some((f) => f.url === '/composer-autocomplete/stats/reset' && f.method === 'POST' && JSON.parse(f.body).action === 'reset'), 'reset request carries action=reset')
+  fetchImpl = baseFetch
+}
+
+// ---- v0.8.4: generating indicator on toolbar toggle + visibility pause ----
+{
+  const baseFetch = fetchImpl
+  const busySid = 'busy1'
+  let busyPolls = 0
+  fetchImpl = async (url, init = {}) => {
+    const u = String(url)
+    if (u.includes('/suggestion?sessionId=' + busySid)) {
+      busyPolls += 1
+      fetchLog.push({ url: u, method: init.method || 'GET', body: init.body })
+      return { ok: true, json: async () => ({ ok: true, ...state, status: 'generating', suggestion: null, error: null }) }
+    }
+    return baseFetch(url, init)
+  }
+  const busyOut = render(toggleReg.component, { sessionId: busySid, inputActions: {} })
+  const stopBusy = busyOut.effects[0].fn()
+  effectCleanups.push(stopBusy)
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  const busyBtn = render(toggleReg.component, { sessionId: busySid, inputActions: {} }).tree.children.find((c) => c && c.type === 'button')
+  assert.equal(busyBtn.props['data-busy'], '1', 'toolbar button marks data-busy while generating')
+  assert.ok(busyBtn.props.title.includes(':toggleBusySuffix'), 'toolbar title notes generating state')
+
+  // Hidden document pauses polling; becoming visible triggers an immediate refresh.
+  document.hidden = true
+  listeners.document.visibilitychange?.()
+  const pollsWhenHidden = busyPolls
+  await new Promise((resolve) => setTimeout(resolve, 420))
+  assert.equal(busyPolls, pollsWhenHidden, 'polling stays paused while document is hidden')
+  document.hidden = false
+  listeners.document.visibilitychange?.()
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  assert.ok(busyPolls > pollsWhenHidden, 'becoming visible resumes polling immediately')
+  stopBusy()
   fetchImpl = baseFetch
 }
 

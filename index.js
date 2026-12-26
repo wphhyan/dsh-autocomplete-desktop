@@ -385,7 +385,7 @@ export function parsePrediction(raw, maxChars = 120) {
   if (/^(?:助手|用户|assistant|user|AI|分析|解释|候选\s*\d*)\s*[:：]|[⟦⟧]|^用户\[(?:手打|采纳未改|采纳后修改|来源未知)\]/iu.test(decoded)) return silent
   if (/^(?:作为(?:一个)?(?:AI|助手)|我(?:来|可以|已经|已|会)(?:帮你|为你|替你|为您)|我建议你|I (?:can|will|have) (?:help you|do that for you))/iu.test(decoded)) return silent
   if (/^(?:好[的啊]?[，, ]*)?(?:我)?(?:同意授权|授权(?:你|执行|访问)|批准(?:你|执行|操作)|确认(?:删除|付款|支付|购买|发布|上传)|I (?:authorize|give you permission|approve)\b)/iu.test(decoded)) return silent
-  if (/^(?:\d+[.)、]|[-*]\s|[A-Z][.)、])\s*.+(?:\d+[.)、]|[A-Z][.)、])\s*.+/u.test(decoded)) return silent
+  if (/^(?:\d+[.)、]|[-*]\s|[A-Z][.)、])\s*\S.*?(?:\s|[;；])(?:\d+(?:[)）、]|\.(?!\d))|[A-Z](?:[)）、]|\.(?=\s)))\s*\S/u.test(decoded)) return silent
   if (speaksForPredictor(decoded) || rewritesConsent(decoded)) return silent
   return { text: decoded, abstained: false }
 }
@@ -444,21 +444,45 @@ const deferredActions = [
   [/执行|运行|安装|开始|操作|实施/, /执行|运行|安装|开始|操作|实施/],
 ]
 
+const deferredActionsEn = [
+  [/\b(?:send(?:ing)?|publish(?:ing)?|post(?:ing)?|push(?:ing)?|upload(?:ing)?|shar(?:e|ing)|email(?:ing)?)\b/i, /\b(?:send|publish|post|push|upload|share|email)\b/i],
+  [/\b(?:choos(?:e|ing)|pick(?:ing)?|select(?:ing)?|decid(?:e|ing)|finaliz(?:e|ing)|recommend(?:ing)?|us(?:e|ing)|go(?:ing)? with)\b/i, /\b(?:choose|pick|select|decide|finalize|go with|use)\b/i],
+  [/\b(?:edit(?:ing)?|chang(?:e|ing)|modif(?:y|ying)|writ(?:e|ing)|appl(?:y|ying)|updat(?:e|ing)|fix(?:ing)?|touch(?:ing)?)\b/i, /\b(?:edit|change|modify|write|apply|update|fix)\b/i],
+  [/\b(?:delet(?:e|ing)|remov(?:e|ing)|clear(?:ing)?|drop(?:ping)?|wip(?:e|ing))\b/i, /\b(?:delete|remove|clear|drop|wipe)\b/i],
+  [/\b(?:run(?:ning)?|execut(?:e|ing)|install(?:ing)?|start(?:ing)?|deploy(?:ing)?)\b/i, /\b(?:run|execute|install|start|deploy)\b/i],
+]
+
 function conflictsWithIntent(candidate, latest) {
   const request = latest.user
   const clauses = request.split(/[，,。！!?？；;\n]/u)
-  const paused = clauses.filter(c => /先别|暂时别|先不|暂不|暂时不|不要|不用|不许|禁止|别急着|别帮我|不着急/.test(c))
-  if (!paused.length && !/只(?:看|比较|对比|检查|分析|讨论|预览|列出)/.test(request)) return false
+  const pausedZh = clauses.filter(c => /先别|暂时别|先不|暂不|暂时不|不要|不用|不许|禁止|别急着|别帮我|不着急/.test(c))
+  const pausedEn = clauses.filter(c => /\b(?:don['’]t|do not|not yet|hold off|wait before|no need to|skip|avoid)\b/i.test(c))
+  const readOnlyZh = /只(?:看|比较|对比|检查|分析|讨论|预览|列出)/.test(request)
+  const readOnlyEn = /\b(?:just|only)\s+(?:show|view|list|compare|check|preview|explain|analyze|review|diff)\b/i.test(request)
+  if (!pausedZh.length && !pausedEn.length && !readOnlyZh && !readOnlyEn) return false
   if (/^(?:为什么|怎么|如何|如果|假如|能否解释|请解释)|(?:不[要用必能许]|先不|暂不|先别|别急|别再|等一等|先等|等等|别动|别发|别改|别删)|[?？]$/.test(candidate)) return false
-  const directive = /^(?:那就|就|还是|可以|请|帮我|直接|现在|马上|立刻|动手|我来|我会|按|把|给|好[,，的]|选|采用)|[吧啦][。！!]*$/u.test(candidate)
-  if (!directive) return false
-  for (const [action, proposed] of deferredActions) {
-    if (paused.some(c => action.test(c)) && proposed.test(candidate)) return true
+  if (/^(?:why|how|what|could you explain|can you explain)\b|\b(?:don['’]t|do not|not yet|hold off|wait)\b/i.test(candidate)) return false
+  const directiveZh = /^(?:那就|就|还是|可以|请|帮我|直接|现在|马上|立刻|动手|我来|我会|按|把|给|好[,，的]|选|采用)|[吧啦][。！!]*$/u.test(candidate)
+  const directiveEn = /^(?:go ahead|please|just|let['’]s|ok(?:ay)?[,\s]+(?:send|do|run|edit|apply|delete|pick|use|choose|go)|yes[,\s]+(?:send|do|run|edit|apply|delete|pick|use|choose)|send|publish|push|upload|apply|edit|modify|delete|remove|run|execute|install|pick|choose|use)\b/i.test(candidate)
+  if (!directiveZh && !directiveEn) return false
+  if (directiveZh) {
+    for (const [action, proposed] of deferredActions) {
+      if (pausedZh.some(c => action.test(c)) && proposed.test(candidate)) return true
+    }
+    // No inferred consent to the assistant's next step after a read-only request.
+    if (readOnlyZh
+      && deferredActions.some(([, verb]) => verb.test(latest.assistant) && verb.test(candidate))
+      && !/只看|对比|比较|分析|解释|列出|看看|预览|区别|差异/.test(candidate)) return true
   }
-  // No inferred consent to the assistant's next step after a read-only request.
-  return /只(?:看|比较|对比|检查|分析|讨论|预览|列出)/.test(request)
-    && deferredActions.some(([,verb]) => verb.test(latest.assistant) && verb.test(candidate))
-    && !/只看|对比|比较|分析|解释|列出|看看|预览|区别|差异/.test(candidate)
+  if (directiveEn) {
+    for (const [action, proposed] of deferredActionsEn) {
+      if (pausedEn.some(c => action.test(c)) && proposed.test(candidate)) return true
+    }
+    if (readOnlyEn
+      && deferredActionsEn.some(([action, proposed]) => action.test(latest.assistant) && proposed.test(candidate))
+      && !/\b(?:just|only|show|compare|check|preview|explain|list|diff|difference)\b/i.test(candidate)) return true
+  }
+  return false
 }
 
 // A bare "yes" can become an authorization when it follows a confirmation
@@ -642,7 +666,7 @@ export const apply = (ctx, rawConfig = {}) => {
       const logger = ctx.logger
       const write = logger?.[level] ?? logger?.debug
       const safe = {}
-      for (const key of ['outcome', 'modelCalls', 'latencyMs', 'variant', 'chars', 'source', 'contextTurns']) {
+      for (const key of ['outcome', 'modelCalls', 'latencyMs', 'variant', 'chars', 'source', 'contextTurns', 'provider', 'model', 'code']) {
         if (detail[key] != null) safe[key] = detail[key]
       }
       write?.call(logger, '[composer-autocomplete] ' + message, safe)
@@ -713,6 +737,14 @@ export const apply = (ctx, rawConfig = {}) => {
     }
   }
 
+  const MAX_STATS_DAYS = 90
+  function pruneOldDays(days, keepDays = MAX_STATS_DAYS) {
+    const cutoff = localDayKey(Date.now() - keepDays * 86400000)
+    for (const day of Object.keys(days)) {
+      if (day < cutoff) delete days[day]
+    }
+  }
+
   function loadStats() {
     const fresh = emptyStats()
     if (!statsPath) return fresh
@@ -722,7 +754,7 @@ export const apply = (ctx, rawConfig = {}) => {
       raw = fs.readFileSync(statsPath, 'utf8')
     } catch (err) {
       statsLoadError = String(err?.message || err)
-      warn('stats file unreadable; starting with empty statistics', { error: statsLoadError })
+      warn('stats file unreadable; starting with empty statistics', { code: err?.code || 'READ_FAILED' })
       return fresh
     }
     let parsed
@@ -742,6 +774,7 @@ export const apply = (ctx, rawConfig = {}) => {
       for (const [day, c] of Object.entries(parsed.days)) {
         if (/^\d{4}-\d{2}-\d{2}$/.test(day)) fresh.days[day] = normalizeCounters(c)
       }
+      pruneOldDays(fresh.days)
     }
     if (parsed.variants && typeof parsed.variants === 'object') {
       for (const [key, c] of Object.entries(parsed.variants)) {
@@ -759,8 +792,14 @@ export const apply = (ctx, rawConfig = {}) => {
   let statsWarned = false
   let statsLastSaveError = null
   let statsLastSavedAt = 0
+  let statsVersion = 0
+  let statsSaveSeq = 0
+  let statsSaveQueue = Promise.resolve()
+
   function saveStatsNow() {
     if (!statsPath) return { ok: true, persistent: false }
+    const writeVersion = ++statsVersion
+    const tmp = statsPath + '.tmp-' + process.pid + '-' + (++statsSaveSeq)
     try {
       fs.mkdirSync(path.dirname(statsPath), { recursive: true })
       if (statsCorruptBackupPending) {
@@ -769,28 +808,66 @@ export const apply = (ctx, rawConfig = {}) => {
         statsCorruptBackup = backup
         statsCorruptBackupPending = false
       }
-      const tmp = statsPath + '.tmp-' + process.pid
       fs.writeFileSync(tmp, JSON.stringify(statsData))
       fs.renameSync(tmp, statsPath)
-      statsLastSavedAt = Date.now()
-      statsLastSaveError = null
-      statsWarned = false
+      if (writeVersion === statsVersion) {
+        statsLastSavedAt = Date.now()
+        statsLastSaveError = null
+        statsWarned = false
+      }
       return { ok: true, persistent: true, savedAt: statsLastSavedAt }
     } catch (err) {
+      try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp) } catch { /* ignore */ }
       statsLastSaveError = String(err?.message || err)
       if (!statsWarned) {
         statsWarned = true
-        warn('stats save failed; statistics stay in memory', { error: statsLastSaveError })
+        warn('stats save failed; statistics stay in memory', { code: err?.code || 'WRITE_FAILED' })
       }
       return { ok: false, persistent: true, error: statsLastSaveError }
     }
   }
+
+  function saveStatsAsync() {
+    if (!statsPath || disposed) return
+    const expectedVersion = ++statsVersion
+    const payload = JSON.stringify(statsData)
+    const tmp = statsPath + '.tmp-' + process.pid + '-' + (++statsSaveSeq)
+    statsSaveQueue = statsSaveQueue.then(async () => {
+      if (disposed || expectedVersion !== statsVersion) return
+      try {
+        await fs.promises.mkdir(path.dirname(statsPath), { recursive: true })
+        if (statsCorruptBackupPending) {
+          const backup = statsPath + '.corrupt-' + Date.now()
+          await fs.promises.rename(statsPath, backup)
+          statsCorruptBackup = backup
+          statsCorruptBackupPending = false
+        }
+        await fs.promises.writeFile(tmp, payload)
+        if (disposed || expectedVersion !== statsVersion) {
+          try { await fs.promises.unlink(tmp) } catch { /* ignore */ }
+          return
+        }
+        await fs.promises.rename(tmp, statsPath)
+        statsLastSavedAt = Date.now()
+        statsLastSaveError = null
+        statsWarned = false
+      } catch (err) {
+        try { await fs.promises.unlink(tmp) } catch { /* ignore */ }
+        statsLastSaveError = String(err?.message || err)
+        if (!statsWarned) {
+          statsWarned = true
+          warn('stats save failed; statistics stay in memory', { code: err?.code || 'WRITE_FAILED' })
+        }
+      }
+    })
+  }
+
   function touchStats() {
     statsData.updatedAt = Date.now()
     if (!statsPath || statsSaveTimer) return
     statsSaveTimer = setTimeout(() => {
       statsSaveTimer = null
-      saveStatsNow()
+      saveStatsAsync()
     }, 150)
     if (typeof statsSaveTimer.unref === 'function') statsSaveTimer.unref()
   }
@@ -812,7 +889,10 @@ export const apply = (ctx, rawConfig = {}) => {
 
   function statBuckets(variant, dayOrAt = Date.now()) {
     const day = typeof dayOrAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dayOrAt) ? dayOrAt : localDayKey(dayOrAt)
-    if (!statsData.days[day]) statsData.days[day] = emptyCounters()
+    if (!statsData.days[day]) {
+      statsData.days[day] = emptyCounters()
+      pruneOldDays(statsData.days)
+    }
     if (!statsData.variants[variant]) statsData.variants[variant] = emptyCounters()
     return [statsData.totals, statsData.days[day], statsData.variants[variant]]
   }
@@ -1187,7 +1267,7 @@ export const apply = (ctx, rawConfig = {}) => {
       .catch((err) => {
         if (disposed || st.epoch !== epoch || states.get(sid) !== st || !enabled || !predictOnOpen) return
         st.initialized = true
-        warn('history read failed', { sessionId: sid, error: String(err?.message || err) })
+        warn('history read failed', { code: err?.code || 'READ_FAILED' })
       })
       .finally(() => { st.historyLoading = false })
   }
@@ -1419,8 +1499,15 @@ export const apply = (ctx, rawConfig = {}) => {
       }
       const candidates = buildKnownCandidates(st)
       let catalogLoaded = false
+      const minFallbackMs = timeoutMs >= 3000 ? 2500 : Math.floor(timeoutMs * 0.25)
       for (let ci = 0; ; ci += 1) {
         if (!isCurrent()) return
+        // Avoid firing an extra paid fallback candidate when almost no budget
+        // remains before the hard timeout.
+        if (ci > 0 && deadline - Date.now() < minFallbackMs) {
+          warn('skipping fallback candidate due to low remaining timeout budget', { outcome: 'TIMEOUT', modelCalls })
+          break
+        }
         if (ci >= candidates.length) {
           // Known candidates (explicit config / current session model) are
           // tried first. Only when none exist or all have failed do we pay for
@@ -1499,7 +1586,7 @@ export const apply = (ctx, rawConfig = {}) => {
           if (!isCurrent()) return
           const info = describeError(err)
           failures.push({ cand, ...info })
-          warn('helper candidate failed', { sessionId: sid, provider: cand.provider, model: cand.model, error: info.text })
+          warn('helper candidate failed', { provider: cand.provider, model: cand.model, code: info.code || 'ERROR' })
           continue
         }
       }
@@ -1510,14 +1597,14 @@ export const apply = (ctx, rawConfig = {}) => {
         st.status = 'error'
         st.error = `${failures[0].text} (tried ${tried})`
         settle(failures.some((f) => f.code === 'TIMEOUT') ? 'TIMEOUT' : 'ERROR')
-        warn('prediction failed', { sessionId: sid, outcome: st.outcome, error: st.error })
+        warn('prediction failed', { outcome: st.outcome, code: failures[0].code || 'ERROR', modelCalls })
         return
       }
       if (!candidates.length) {
         st.status = 'error'
         st.error = 'NO_MODEL: no usable model found; configure provider/model in cordis.patch.yml'
         settle('ERROR')
-        warn('prediction failed', { sessionId: sid, outcome: st.outcome, error: st.error })
+        warn('prediction failed', { outcome: st.outcome, code: 'NO_MODEL', modelCalls })
         return
       }
       st.status = 'idle'
@@ -1525,15 +1612,16 @@ export const apply = (ctx, rawConfig = {}) => {
         st.status = 'error'
         st.error = 'prediction produced no result'
         settle('ERROR')
-        warn('prediction failed', { sessionId: sid, outcome: st.outcome, error: st.error })
+        warn('prediction failed', { outcome: st.outcome, code: 'NO_RESULT', modelCalls })
       }
     } catch (err) {
       if (!isCurrent()) return
       st.token = null
       st.status = 'error'
-      st.error = describeError(err).text
+      const info = describeError(err)
+      st.error = info.text
       settle(err?.code === 'TIMEOUT' ? 'TIMEOUT' : 'ERROR')
-      warn('prediction failed', { sessionId: sid, outcome: st.outcome, error: st.error })
+      warn('prediction failed', { outcome: st.outcome, code: info.code || 'ERROR', modelCalls })
     } finally {
       clearTimeout(timer)
       if (st.timer === timer) st.timer = null
