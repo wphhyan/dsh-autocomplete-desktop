@@ -14,7 +14,7 @@
 import { randomUUID } from 'node:crypto'
 import { createConfigStore, DEFAULTS } from './src/config.js'
 import { createEventHub } from './src/events.js'
-import { createModelResolver } from './src/models.js'
+import { createModelResolver, foldedRoute, sessionRoute } from './src/models.js'
 import {
   buildPredictionInput,
   cleanSuggestion,
@@ -160,11 +160,37 @@ export const apply = (ctx, rawConfig = {}) => {
   const statsStore = createStatsStore(cfg, {
     promptVersion: PROMPT_VERSION,
     getPricing: () => configStore.current,
+    configUnreadable: () => Boolean(configStore.readError),
     getDefaultVariant: () => variantKeyFor(),
     isDisposed: () => disposed,
     warn,
   })
   const modelResolver = createModelResolver(ctx, () => configStore.current)
+
+  // One Host owns all windows. Keep the last write to each logical field,
+  // not a history of values. A provider and its model form one route.
+  let configRevision = 0
+  let lastReplace = 0
+  const configWrites = new Map()
+  function configKeys(body) {
+    return Object.keys(body).filter(key => key === 'modelRate' ||
+      (key !== 'rates' && Object.hasOwn(configStore.current, key)))
+      .map(key => key === 'provider' || key === 'model' ? 'route' : key)
+  }
+  function recordConfigWrite(body) {
+    configRevision += 1
+    if (body.reset === true) {
+      lastReplace = configRevision
+      configWrites.clear()
+    } else {
+      for (const key of configKeys(body)) configWrites.set(key, configRevision)
+    }
+  }
+  const configView = () => ({
+    settingsEpoch, configRevision, readError: configStore.readError,
+    persistent: configStore.persistent, lastSaveError: configStore.lastSaveError,
+    config: configStore.snapshot(),
+  })
 
   function touchPresence(sid) {
     if (!enabled || !sid) return
@@ -230,7 +256,7 @@ export const apply = (ctx, rawConfig = {}) => {
       lastEvent: '', lastEventAt: 0,
       firstUntil: 0, firstTurn: false,
       completed: false, initialized: false, historyLoading: false, epoch: 0,
-      sessionModel: null, resolved: null,
+      sessionModel: null, foldedModel: null, resolved: null,
       suggestion: null, status: 'idle', error: null,
       token: null, abort: null, timer: null, key: '', triedKey: '',
     }
@@ -303,12 +329,12 @@ export const apply = (ctx, rawConfig = {}) => {
     const live = sessions && typeof sessions.get === 'function' ? sessions.get(sid) : undefined
     if (live && typeof live.readEvents === 'function') {
       const events = await live.readEvents()
-      return Array.isArray(events) ? events : []
+      return { events: Array.isArray(events) ? events : [], route: foldedRoute(live) }
     }
     const query = lookup('sessionQuery')
     if (query && typeof query.readSession === 'function') {
       const snapshot = await query.readSession(sid)
-      return snapshot && Array.isArray(snapshot.events) ? snapshot.events : []
+      return { events: Array.isArray(snapshot?.events) ? snapshot.events : [], route: foldedRoute(live) }
     }
     return null
   }
@@ -319,10 +345,11 @@ export const apply = (ctx, rawConfig = {}) => {
     const epoch = st.epoch
     Promise.resolve()
       .then(() => readSessionEvents(sid))
-      .then((events) => {
+      .then((history) => {
         if (disposed || st.epoch !== epoch || states.get(sid) !== st || !enabled || !predictOnOpen) return
         st.initialized = true
-        if (events) {
+        if (history) {
+          const { events, route } = history
           const hx = pickLastExchange(events)
           const recent = pickRecentExchanges(events, MAX_STORED_EXCHANGES)
           st.exchanges = recent
@@ -331,6 +358,7 @@ export const apply = (ctx, rawConfig = {}) => {
           st.completed = Boolean(hx.completed && hx.user && hx.assistant && recent.length)
           const recordedModel = pickSessionModel(events)
           if (recordedModel && !st.sessionModel) st.sessionModel = recordedModel
+          st.foldedModel = route
           if (recent.length) {
             st.lastEvent = 'history'
             st.lastEventAt = Date.now()
@@ -425,6 +453,10 @@ export const apply = (ctx, rawConfig = {}) => {
       notifySession(sid)
     }
     try {
+      if (configStore.readError) return fail(configStore.readError)
+      if (statsStore.readError && (configStore.current.dailyCalls || configStore.current.dailyBudget)) {
+        return fail(statsStore.readError)
+      }
       const latest = st.exchanges.at(-1)
       if (latest.provenance === 'reaction' || handsFloorToPredictor(latest.assistant)) return abstain()
       const { input, lang } = buildPredictionInput(st.exchanges, {
@@ -433,7 +465,10 @@ export const apply = (ctx, rawConfig = {}) => {
       if (!ctx.llm || typeof ctx.llm.prepareCall !== 'function') {
         return fail('LLM_UNAVAILABLE')
       }
-      const candidates = modelResolver.buildKnownCandidates(st)
+      const sessionModel = st.sessionModel ?? st.foldedModel
+      const { provider, fallback } = configStore.current
+      if (!sessionModel && provider === 'auto' && fallback !== 'any') return fail('NO_SESSION_MODEL')
+      const candidates = modelResolver.buildKnownCandidates(sessionModel)
       let catalogLoaded = false
       const minFallbackMs = timeoutMs >= 3000 ? 2500 : Math.floor(timeoutMs * 0.25)
       for (let ci = 0; ci < maxCandidates; ci += 1) {
@@ -446,7 +481,7 @@ export const apply = (ctx, rawConfig = {}) => {
           if (catalogLoaded) break
           catalogLoaded = true
           currentCandidate = null
-          const more = await modelResolver.loadFallbackCandidates(candidates, deadline, signal)
+          const more = await modelResolver.loadFallbackCandidates(candidates, deadline, signal, sessionModel)
           if (!isCurrent()) return
           for (const cand of more) if (candidates.length < 4) candidates.push(cand)
           if (ci >= candidates.length) break
@@ -587,16 +622,9 @@ export const apply = (ctx, rawConfig = {}) => {
     }
     st.lastEvent = event.type
     st.lastEventAt = Date.now()
-    if (event.type === 'model/selection') {
-      const d = event.data
-      if (d && typeof d.provider === 'string' && d.provider && typeof d.model === 'string' && d.model) {
-        st.sessionModel = { provider: d.provider, model: d.model }
-      }
-    } else if (event.type === 'request/header') {
-      const c = event.data?.header?.config
-      if (c && typeof c.provider === 'string' && c.provider && typeof c.model === 'string' && c.model) {
-        st.sessionModel = { provider: c.provider, model: c.model }
-      }
+    if (event.type === 'model/selection' || event.type === 'request/header') {
+      st.sessionModel = sessionRoute(event.type === 'model/selection' ? event.data : event.data?.header?.config)
+      st.foldedModel = null
     }
 
     switch (event.type) {
@@ -643,6 +671,9 @@ export const apply = (ctx, rawConfig = {}) => {
       }
       case 'turn/end': {
         if (event.data?.reason?.kind === 'completed' && st.currentUser && st.currentAssistant) {
+          // A hot-loaded plugin may have missed the only header event. Never
+          // let an older folded header override a newer explicit selection.
+          st.foldedModel = st.sessionModel ? null : foldedRoute(session)
           const detail = st.currentProvenanceDetail
           const assistant = st.currentProvenance === 'reaction' ? '（略）' : st.currentAssistant
           const exchange = { user: st.currentUser, assistant, provenance: st.currentProvenance }
@@ -833,11 +864,44 @@ export const apply = (ctx, rawConfig = {}) => {
       sendJson(res, 200, { ok: true, ...statsStore.summary() })
     })
 
+    route('POST', '/composer-autocomplete/storage/retry', async (req, res) => {
+      const body = await readJsonBody(req)
+      const recoveringConfig = Boolean(configStore.readError)
+      const recoveringStats = Boolean(statsStore.readError)
+      if (body?.action === 'backup-reset' && body.target === 'config') {
+        if (!configStore.backupAndReset().ok) {
+          return sendJson(res, 503, { ok: false, error: 'CONFIG_RECOVERY_FAILED' })
+        }
+      } else if (body?.action === 'retry') {
+        configStore.retryRead()
+        statsStore.retryRead()
+      } else {
+        return sendJson(res, 400, { ok: false, error: 'INVALID_RECOVERY_ACTION' })
+      }
+      if (recoveringConfig && !configStore.readError) recordConfigWrite({ reset: true })
+      // No re-dispatch on a storage operation. A new turn will use the
+      // restored settings. Only retire warnings that have actually cleared.
+      for (const [sid, st] of states) {
+        const code = st.error?.code
+        if ((code === 'CONFIG_READ_FAILED' && recoveringConfig && !configStore.readError) ||
+            (code === 'STATS_READ_FAILED' && recoveringStats && !statsStore.readError)) {
+          st.status = 'idle'
+          st.error = null
+          notifySession(sid)
+        }
+      }
+      const error = configStore.readError || (body.action === 'retry' && statsStore.readError)
+      sendJson(res, error ? 503 : 200, error ? { ok: false, error } : { ok: true })
+    })
+
     route('POST', '/composer-autocomplete/stats/reset', async (req, res) => {
       const body = await readJsonBody(req)
       if (body?.action !== 'reset') {
         sendJson(res, 400, { ok: false, error: 'action must be "reset"' })
         return
+      }
+      if (statsStore.readError) {
+        return sendJson(res, 503, { ok: false, error: statsStore.readError, persisted: false, ...statsStore.summary() })
       }
       const saved = statsStore.reset()
       // Do not let an outstanding prepareCall or fallback reserve a fresh
@@ -868,15 +932,23 @@ export const apply = (ctx, rawConfig = {}) => {
 
     route(['GET', 'POST'], '/composer-autocomplete/config', async (req, res, method) => {
       if (method === 'GET') {
-        sendJson(res, 200, {
-          ok: true,
-          persistent: configStore.persistent,
-          lastSaveError: configStore.lastSaveError,
-          config: configStore.snapshot(),
-        })
+        sendJson(res, 200, { ok: true, ...configView() })
         return
       }
       const body = await readJsonBody(req)
+      // Keep legacy single-window clients working. New clients send both
+      // values from the snapshot that the user actually edited.
+      if (body?.baseRevision !== undefined || body?.baseEpoch !== undefined) {
+        const { baseRevision, baseEpoch } = body
+        if (!Number.isSafeInteger(baseRevision) || baseRevision < 0 || typeof baseEpoch !== 'string') {
+          return sendJson(res, 400, { ok: false, error: 'INVALID_CONFIG_REVISION' })
+        }
+        if (baseEpoch !== settingsEpoch || baseRevision > configRevision || baseRevision < lastReplace ||
+            (body.reset === true && baseRevision !== configRevision) ||
+            configKeys(body).some(key => configWrites.get(key) > baseRevision)) {
+          return sendJson(res, 409, { ok: false, error: 'CONFIG_CONFLICT', ...configView() })
+        }
+      }
       const result = configStore.applyPatch(body)
       if (result.status !== 200) {
         sendJson(res, result.status, {
@@ -887,6 +959,7 @@ export const apply = (ctx, rawConfig = {}) => {
         })
         return
       }
+      recordConfigWrite(body)
       if (result.modelChanged) {
         clearAll()
         settingsRevision += 1
@@ -895,6 +968,7 @@ export const apply = (ctx, rawConfig = {}) => {
       log('runtime config updated', { provider: result.config.provider, model: result.config.model })
       sendJson(res, 200, {
         ok: true,
+        configRevision,
         persisted: result.persisted,
         config: result.config,
         ...settings(),
@@ -917,7 +991,7 @@ export const apply = (ctx, rawConfig = {}) => {
           outcome: st.outcome || null,
           latencyMs: st.lastLatencyMs == null ? null : st.lastLatencyMs,
           outcomeAt: st.outcomeAt || null,
-          sessionModel: st.sessionModel || null, resolved: st.resolved || null,
+          sessionModel: st.sessionModel ?? st.foldedModel, resolved: st.resolved || null,
           present: present.includes(sid),
         })
       }

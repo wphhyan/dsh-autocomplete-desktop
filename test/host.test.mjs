@@ -713,12 +713,12 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   disposeC()
 }
 
-// ---------- auto model: no session model yet → cheap text model from catalog ----------
+// ---------- auto model: explicit cross-provider opt-in without a session model → catalog ----------
 {
   const providers = [{ id: 'vendor', name: 'Vendor' }]
   const models = { vendor: [{ id: 'vendor-embed', name: 'Text Embedding' }, { id: 'vendor-reasoner', name: 'Deep Reasoner' }, { id: 'vendor-mini-fast', name: 'Mini Fast Chat' }] }
   const c = makeCtx({ replies: ['目录里最轻的模型的预测。'], providers, models })
-  const disposeC = apply(c.ctx, { timeoutMs: 2000 })
+  const disposeC = apply(c.ctx, { fallback: 'any', timeoutMs: 2000 })
   const callC = makeCaller(c.routes)
   await callC('/composer-autocomplete/state', { method: 'POST', body: { enabled: true, predictOnOpen: true } })
   await callC('/composer-autocomplete/suggestion', { query: { sessionId: 'cat1' } })
@@ -814,7 +814,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
     models: { p1: ['p1-chat'] },
     streamFail: { p1: { code: 'AUTH', message: 'invalid api key' } },
   })
-  const disposeC = apply(c.ctx, { timeoutMs: 2000 })
+  const disposeC = apply(c.ctx, { fallback: 'any', timeoutMs: 2000 })
   const callC = makeCaller(c.routes)
   await callC('/composer-autocomplete/state', { method: 'POST', body: { enabled: true, predictOnOpen: true } })
   await callC('/composer-autocomplete/suggestion', { query: { sessionId: 'bad' } })
@@ -1006,7 +1006,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   const providers = [{ id: 'p1', name: 'P1' }]
   const models = { p1: ['p1-chat', 'p1-reasoner'] }
   const c = makeCtx({ replies: ['NO_PREDICTION', '不应该被调用'], providers, models })
-  const disposeC = apply(c.ctx, { timeoutMs: 2000 })
+  const disposeC = apply(c.ctx, { fallback: 'any', timeoutMs: 2000 })
   const callC = makeCaller(c.routes)
   await callC('/composer-autocomplete/state', { method: 'POST', body: { enabled: true, predictOnOpen: true } })
   await callC('/composer-autocomplete/suggestion', { query: { sessionId: 'abstain' } })
@@ -1557,7 +1557,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   const c2 = makeCtx({})
   c2.ctx.llm.listProviders = async () => [{ id: 'p', name: 'P' }]
   c2.ctx.llm.listModels = () => new Promise(() => {})
-  const disposeC2 = apply(c2.ctx, { provider: 'auto', model: 'auto', timeoutMs: 100 })
+  const disposeC2 = apply(c2.ctx, { provider: 'auto', model: 'auto', fallback: 'any', timeoutMs: 100 })
   const callC2 = makeCaller(c2.routes)
   await callC2('/composer-autocomplete/state', { method: 'POST', body: { enabled: true, predictOnOpen: true } })
   await callC2('/composer-autocomplete/suggestion', { query: { sessionId: 'hang', onOpen: '1' } })
@@ -1787,10 +1787,10 @@ for (const stage of ['prepare', 'fallback', 'stream']) {
 
     // unwritable path: reset must report failure (non-2xx, ok:false, persisted:false) and /stats exposes lastSaveError
     const blocker = path.join(dir, 'blocker')
-    fs.writeFileSync(blocker, 'not a directory')
     const badFile = path.join(blocker, 'stats.json')
     const c2 = makeCtx({ replies: ['好的。'] })
     const dispose2 = applyHost(c2.ctx, { configFile: false, statsFile: badFile, provider: 'p', model: 'm', timeoutMs: 2000 })
+    fs.writeFileSync(blocker, 'not a directory')
     const call2 = makeCaller(c2.routes)
     await call2('/composer-autocomplete/state', { method: 'POST', body: { enabled: true, predictOnOpen: true } })
     await call2('/composer-autocomplete/suggestion', { query: { sessionId: 'bad', onOpen: '1' } })
@@ -2003,9 +2003,9 @@ for (const stage of ['prepare', 'fallback', 'stream']) {
 
     // Unwritable config path rolls back in-memory state and returns 500
     const blocker = path.join(dir, 'blocker')
-    fs.writeFileSync(blocker, 'file')
     const c3 = makeCtx()
     const dispose3 = applyHost(c3.ctx, { statsFile: false, configFile: path.join(blocker, 'config.json'), provider: 'auto', model: 'auto' })
+    fs.writeFileSync(blocker, 'file')
     const call3 = makeCaller(c3.routes)
     const failed = await call3('/composer-autocomplete/config', { method: 'POST', body: { provider: 'fast', model: 'fast-mini' } })
     assert.equal(failed.code, 500)
@@ -2143,6 +2143,151 @@ for (const fallback of [undefined, 'same', 'any']) {
     assert.equal((await send('fourth')).status, 'ready')
     assert.equal(c.calls.length, 2)
   } finally { Date.now = original; dispose() }
+}
+
+// v1.1.4 — the route folded by a live session can exist without any new
+// request/header event. Reading it must not require history or a model scan.
+{
+  const pinned = { provider: 'pinned', model: 'chosen' }
+  const live = { provider: 'local', model: 'private-heavy' }
+  const selected = { provider: 'new', model: 'selected' }
+  for (const { cfg, selection, header, expected } of [
+    { cfg: {}, header: live, expected: live },
+    { cfg: {}, header: live, selection: selected, expected: selected },
+    { cfg: pinned, header: live, expected: pinned },
+    { cfg: {}, header: null },
+    { cfg: { fallback: 'same' }, header: null },
+    { cfg: { model: 'remote-fast' }, header: null },
+    { cfg: {}, header: { provider: '   ', model: 'unknown' } },
+    { cfg: {}, header: { provider: 'auto', model: 'auto' } },
+    { cfg: {}, header: 'throws' },
+  ]) {
+    const c = makeCtx({ providers: [{ id: 'remote' }], models: { remote: ['remote-fast'] } })
+    let scans = 0
+    const list = c.ctx.llm.listProviders
+    c.ctx.llm.listProviders = () => { scans++; return list() }
+    const stop = apply(c.ctx, cfg)
+    try {
+      const call = makeCaller(c.routes)
+      const s = { id: 'folded' }
+      if (header) s.requestHeader = () => {
+        if (header === 'throws') throw new Error('fixture header unavailable')
+        return { config: header }
+      }
+      await call('/composer-autocomplete/state', { method: 'POST', body: { enabled: true, predictOnOpen: false } })
+      await call('/composer-autocomplete/suggestion', { query: { sessionId: s.id } })
+      const emit = event => c.handlers.get('session/event')(s, event)
+      if (selection) emit({ type: 'model/selection', data: selection })
+      makeEvents([{ user: '只看本地', assistant: '已完成' }]).forEach(emit)
+      const result = await waitSettled(call, s.id)
+      assert.deepEqual(c.calls.map(({provider, model}) => ({provider, model})), expected ? [expected] : [])
+      if (!expected) {
+        assert.equal(result.error, 'NO_SESSION_MODEL')
+        assert.equal(c.prepareCalls.length, 0)
+      }
+      assert.equal(scans, 0)
+      assert.equal(c.historyReads.length + c.liveReads.length, 0)
+    } finally { stop() }
+  }
+}
+
+// v1.1.4 — cross-window writes may merge unrelated edits, never overwrite
+// another edit to the same field silently, even across a Host restart.
+{
+  const c = makeCtx()
+  const stop = apply(c.ctx)
+  try {
+    const call = makeCaller(c.routes)
+    const url = '/composer-autocomplete/config'
+    const post = body => call(url, { method: 'POST', body })
+    const initial = (await call(url)).json
+    const base = { baseRevision: initial.configRevision, baseEpoch: initial.settingsEpoch }
+    assert.equal(base.baseRevision, 0)
+    assert.ok(base.baseEpoch)
+    assert.equal((await post({ ...base, dailyCalls: 20, dailyBudget: 1 })).code, 200)
+    const second = await post({ ...base, timeoutMs: 5000 })
+    assert.equal(second.code, 200)
+    assert.equal(second.json.config.dailyCalls, 20)
+    assert.equal(second.json.config.dailyBudget, 1)
+    assert.equal(second.json.config.timeoutMs, 5000)
+    for (const stale of [
+      { ...base, dailyCalls: 0 }, { ...base, reset: true },
+      { ...base, timeoutMs: 6000, baseEpoch: 'previous' },
+    ]) {
+      const conflict = await post(stale)
+      assert.equal(conflict.code, 409)
+      assert.equal(conflict.json.error, 'CONFIG_CONFLICT')
+      assert.equal(conflict.json.configRevision, second.json.configRevision)
+      assert.deepEqual(conflict.json.config, second.json.config)
+    }
+    assert.equal((await post({ ...base, baseRevision: '0', dailyCalls: 0 })).code, 400)
+    assert.equal((await post({ ...base, baseRevision: second.json.configRevision, dailyCalls: 5 })).code, 200)
+    const after = (await call(url)).json
+    assert.equal(after.config.dailyCalls, 5)
+    assert.equal((await post({ provider: 'a', model: 'b' })).code, 200)
+    assert.equal((await post({ ...base, baseRevision: after.configRevision, model: 'c' })).code, 409)
+  } finally { stop() }
+}
+
+// Failed reads pause dispatch before preparing a model. Recovering requires an
+// explicit action and never replays the blocked exchange or a stale form.
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-read-retry-'))
+  const configFile = path.join(dir, 'config.json')
+  const statsFile = path.join(dir, 'stats.json')
+  const opts = { configFile, statsFile }
+  const config = JSON.stringify({ provider: 'chosen', model: 'private', dailyCalls: 2 })
+  fs.writeFileSync(configFile, config)
+  fs.writeFileSync(statsFile, '{broken')
+  const c = makeCtx({ providers: [{id:'other'}], models: {other:['fast']} })
+  const read = fs.readFileSync
+  let stop
+  try {
+    fs.readFileSync = function(file, ...args) {
+      if (file === configFile) throw Object.assign(new Error(file), { code: 'EACCES' })
+      return read.call(fs, file, ...args)
+    }
+    try { stop = applyHost(c.ctx, opts) } finally { fs.readFileSync = read }
+    const call = makeCaller(c.routes)
+    const post = (url, body) => call('/composer-autocomplete/' + url, { method: 'POST', body })
+    const retry = () => post('storage/retry', { action:'retry' })
+    const send = question => turn(call, c.handlers, 'recovery', question, '已完成')
+    await post('state', { enabled:true, predictOnOpen:false })
+    await call('/composer-autocomplete/suggestion', { query: {sessionId:'recovery'} })
+    const locked = (await call('/composer-autocomplete/config')).json
+    assert.equal(locked.readError, 'CONFIG_READ_FAILED')
+    assert.equal((await send('配置读取失败')).error, 'CONFIG_READ_FAILED')
+    assert.equal((await post('config', { timeoutMs:5000 })).code, 503)
+    assert.equal((await post('storage/retry', {})).code, 400)
+    assert.equal((await post('storage/retry', {action:'backup-reset',target:'config'})).code, 503)
+    assert.equal(fs.readFileSync(configFile, 'utf8'), config)
+    const partial = await retry()
+    assert.equal(partial.code, 503)
+    assert.equal(partial.json.error, 'STATS_READ_FAILED')
+    assert.equal((await post('stats/reset', {action:'reset'})).code, 503)
+    assert.equal((await send('受限额保护')).error, 'STATS_READ_FAILED')
+    assert.equal(c.prepareCalls.length, 0)
+    assert.equal(fs.readFileSync(statsFile,'utf8'), '{broken')
+    fs.writeFileSync(statsFile, JSON.stringify({ totals: { dispatched:1 } }))
+    assert.equal((await retry()).code, 200)
+    assert.equal(c.prepareCalls.length, 0)
+    assert.equal((await post('config', { baseRevision:locked.configRevision, baseEpoch:locked.settingsEpoch, dailyCalls:0 })).code, 409)
+    assert.equal((await send('重读后提问')).status, 'ready')
+    assert.equal(c.calls[0].provider, 'chosen')
+    assert.equal(c.calls[0].model, 'private')
+    assert.equal((await call('/composer-autocomplete/stats')).json.totals.dispatched, 2)
+    stop()
+    fs.writeFileSync(configFile, '{"dailyCalls":"damaged"}')
+    stop = applyHost(c.ctx, opts)
+    assert.equal((await retry()).code, 503)
+    assert.equal((await post('storage/retry', {action:'backup-reset',target:'config'})).code, 200)
+    assert.equal((await call('/composer-autocomplete/config')).json.readError, null)
+    assert.ok(fs.readdirSync(dir).some(name => name.startsWith('config.json.corrupt-')))
+  } finally {
+    fs.readFileSync = read
+    stop?.()
+    fs.rmSync(dir, {recursive:true, force:true})
+  }
 }
 
 console.log('host tests passed ✔')

@@ -3,6 +3,8 @@
  * exchange extraction. Pure JS with zero external dependencies.
  */
 
+import { sessionRoute } from './models.js'
+
 export function countChars(text) {
   return Array.from(String(text ?? '')).length
 }
@@ -300,18 +302,8 @@ export function pickRecentExchanges(events, maxTurns = 5) {
 export function pickSessionModel(events) {
   let model = null
   for (const ev of Array.isArray(events) ? events : []) {
-    if (!ev || typeof ev.type !== 'string') continue
-    if (ev.type === 'model/selection') {
-      const d = ev.data
-      if (d && typeof d.provider === 'string' && d.provider && typeof d.model === 'string' && d.model) {
-        model = { provider: d.provider, model: d.model }
-      }
-    } else if (ev.type === 'request/header') {
-      const c = ev.data?.header?.config
-      if (c && typeof c.provider === 'string' && c.provider && typeof c.model === 'string' && c.model) {
-        model = { provider: c.provider, model: c.model }
-      }
-    }
+    if (ev?.type === 'model/selection') model = sessionRoute(ev.data)
+    if (ev?.type === 'request/header') model = sessionRoute(ev.data?.header?.config)
   }
   return model
 }

@@ -2,11 +2,19 @@
 
 本项目基于 [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)（`v0.8.3`，MITNC-1.0）维护演进。
 
-## [1.1.3] - 未发布
+## [1.1.4](https://github.com/wphhyan/dsh-autocomplete-desktop/releases/tag/v1.1.4) - 2026-12-28
+
+- 自动预测可从宿主读取当前会话模型。无法确定服务商时默认暂停，只有明确允许跨服务商才会从全目录选择。
+- 分别跟踪偏好的写入与失败状态，关闭预测失败时保留提示和重试入口。
+- 多窗口只保存编辑过的字段，同时修改同一项会提示冲突。修改超时不会覆盖另一窗口设好的调用额度。
+- 读取配置或统计失败时保护原文件，提供重读和恢复操作。配置未知时暂停预测，统计未知时暂停受每日限额约束的调用。
+- 修正 Desktop 安装说明，在 CI 中解包检查 npm 产物、名称、图标、宿主与客户端入口及 DSH 版本范围。
+
+## [1.1.3](https://github.com/wphhyan/dsh-autocomplete-desktop/releases/tag/v1.1.3) - 2026-12-27
 
 - 修复 DSH Desktop 0.4.0-rc.1 将「对话预测」标记为不兼容并拒绝加载的问题。
 
-## [1.1.2] - 未发布
+## [1.1.2](https://github.com/wphhyan/dsh-autocomplete-desktop/releases/tag/v1.1.2) - 2026-12-27
 
 - DSH 插件页面使用「对话预测」作为中文名称，并通过安装包提供专属对话气泡图标。
 

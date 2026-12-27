@@ -22,19 +22,23 @@
 
 ## 2. 安装步骤
 
-### 方式 A：通过 DSH CLI 从 npm 安装（推荐）
+### 方式 A　从 npm 安装到 Desktop
+
+打开一次 DSH Desktop，让应用初始化桌面配置。可以在「插件 → 添加插件」中按 npm 包名 `dsh-autocomplete-desktop` 安装。若已通过本地链接安装，请先核对代码来源，避免重复安装。
+
+如用命令行，先在 Desktop 中安装其自带的 `dsh` 命令，**完全退出 Desktop 后**再运行以下命令。通过 npm 单独安装的 `dsh` 无权修改 Desktop 配置。若有多个同名命令，可用 macOS / Linux 的 `type -a dsh` 或 PowerShell 的 `Get-Command dsh -All` 检查实际路径。详见 [DSH Desktop 官方说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop/README.md)。
 
 ```bash
-dsh plugin add dsh-autocomplete-desktop
+dsh plugin --profile desktop add dsh-autocomplete-desktop
 ```
 
-安装后**完全退出并重新打开 DSH Desktop**，跳至第 7 步验证。若想从市场界面安装，请先查看 [DSH 插件市场收录申请](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/26843) 的状态。
+重新打开 Desktop，在「插件 → 我的」确认「对话预测」、蓝色气泡、版本和运行状态。若需要特定版本，请在包名后追加 `@版本号`，使用 [已发布的版本](https://www.npmjs.com/package/dsh-autocomplete-desktop?activeTab=versions)。
 
 ### 方式 B：本地源码链接安装（适合开发或离线环境）
 
 1. **放置插件目录**：把仓库克隆或解压到一个**固定目录**，例如 `~/plugins/dsh-autocomplete-desktop`（Windows 如 `D:\plugins\dsh-autocomplete-desktop`，不要放临时目录，DSH 通过 `link:` 指向它）。目录内应直接看到 `package.json`、`index.js`、`client.js`、`cordis.patch.yml`。
 
-2. **备份 profile 文件**（在 `~/.dsh/profiles/desktop` 或 `%USERPROFILE%\.dsh\profiles\desktop` 下）：`package.json`、`cordis.patch.yml`、`pnpm-lock.yaml`。
+2. 完全退出 Desktop，再**备份 profile 文件**（在 `~/.dsh/profiles/desktop` 或 `%USERPROFILE%\.dsh\profiles\desktop` 下）：`package.json`、`cordis.patch.yml`、`pnpm-lock.yaml`。
 
 3. **登记 bundle**（路径按实际替换，JSON 中使用正斜杠）：
    - 在 profile 的 `package.json` → `dependencies` 中添加：
@@ -68,9 +72,9 @@ dsh plugin add dsh-autocomplete-desktop
 6. **如果用户以前装过旧名字**（例如 `@local/dsh-codex-like-composer-autocomplete` 等旧包名或旧目录联接），请先让用户确认，再把旧条目从 `dependencies`、`dsh.profile.bundles` 和 `node_modules` 中清理掉，避免重复或加载到旧代码。本地存储键没有改。
 
 7. **验证**：
-   - 左侧「插件」里出现 **像 Codex 那样的输入框自动补全**（Codex Like Composer Autocomplete），版本与安装目标一致，状态运行中；
+   - 左侧「插件」里出现 **对话预测**（Next Message Autocomplete）和蓝色气泡图标，版本与安装目标一致，状态运行中；
    - 插件详情页的简短说明下方、包含的组件上方，直接有 **启用自动补全 / 按 Esc 忽略建议 / 打开会话时自动补全 / 短记忆（本会话早期摘要）** 四个开关、`1–5 轮` 上下文选择器，以及下方「预测质量（今日）」统计面板；
-   - 输入框左侧工具行有对话气泡按钮。
+   - 输入框左侧工具行有对话气泡按钮。经用户同意开启后，用测试会话检查首轮灰字、Tab 填入可编辑草稿和 Esc 忽略。模型可能主动留空。
    - 可选自检：有测试目录的源码包可运行 `npm run check` 和 `npm test`。
 
 ## 3. 装好后说明默认值和费用
@@ -135,6 +139,13 @@ dsh plugin add dsh-autocomplete-desktop
 | 空输入框出现 `⚠ 自动补全暂不可用：…` / 对话气泡按钮有红点 | 查看提示并按第 4 节检查模型、登录状态和额度。按 `Esc` 可收起 |
 | 出现灰字但不是想要的风格 | 让用户到插件详情页或设置里调整开关即可，无需改代码 |
 | 用户想彻底卸载 | 移除 profile `dependencies` 与 `dsh.profile.bundles` 里的 `dsh-autocomplete-desktop`，删除 `node_modules\dsh-autocomplete-desktop` 下对应 Junction，重启；可选删除插件目录 |
+
+### 故障恢复
+
+- 提示未确认停用时，本窗口会撤下灰字。请恢复连接并点击重试，直到宿主确认。其他窗口仍可能发起调用。
+- `NO_SESSION_MODEL` 表示无法确认会话服务商。请等待下一轮或手动指定可信模型。除非允许对话内容发给其他服务商，否则保持「仅首选模型」或「同一服务商」。
+- 配置读取失败时暂停预测并保护原文件。检查 `~/.dsh/composer-autocomplete-config.json` 的权限和内容，再点「重新读取配置和统计」。确认原件损坏且无法修复时，可两次确认备份并恢复默认配置。请重新核对模型和限额后再使用。
+- 统计读取失败时暂停写盘，设有每日调用或预算限制时也暂停调用。修复或还原 `~/.dsh/composer-autocomplete-stats.json` 后再重读。未设置限额时本次运行仍可预测，恢复后合并这段时间的内存计数。文件仍不可读时不要清空统计。
 
 ## 6. 更新插件后
 

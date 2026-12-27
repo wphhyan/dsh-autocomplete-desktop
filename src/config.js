@@ -76,29 +76,45 @@ export function createConfigStore(cfg, { warn }) {
   let overrides = {}
   let saveSeq = 0
   let lastSaveError = null
+  let readError = null
 
   function snapshot() {
     return { ...current }
   }
 
+  function parseConfig(raw) {
+    try {
+      const parsed = JSON.parse(raw)
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+      // Missing fields are normal on upgrade. A broken route or limit must
+      // not silently opt the user into automatic routing or unlimited calls.
+      for (const key of ['provider', 'model']) {
+        if (key in parsed && (typeof parsed[key] !== 'string' || !parsed[key].trim())) return null
+      }
+      if ('fallback' in parsed && !policies.includes(parsed.fallback)) return null
+      for (const key of ['dailyCalls', 'dailyBudget']) {
+        if (key in parsed && !validLimit(key, parsed[key])) return null
+      }
+      return parsed
+    } catch { /* preserve malformed files until explicit recovery */ }
+    return null
+  }
+
   function load() {
     if (!configPath) return
-    let raw
-    try {
-      if (!fs.existsSync(configPath)) return
-      raw = fs.readFileSync(configPath, 'utf8')
-    } catch {
-      warn('user config unreadable; using cordis defaults', { code: 'CONFIG_READ_FAILED' })
-      return
-    }
+    readError = null
+    lastSaveError = null
     let parsed
     try {
-      parsed = JSON.parse(raw)
-    } catch {
-      warn('user config is not valid JSON; using cordis defaults', { code: 'INVALID_JSON' })
+      parsed = parseConfig(fs.readFileSync(configPath, 'utf8'))
+    } catch (err) {
+      if (err.code === 'ENOENT') return
+    }
+    if (!parsed) {
+      readError = 'CONFIG_READ_FAILED'
+      warn('user config unreadable; changes paused until recovery', { code: readError })
       return
     }
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return
     for (const key of Object.keys(limits)) if (validLimit(key, parsed[key])) current[key] = parsed[key]
     if (parsed.rates && typeof parsed.rates === 'object') {
       for (const [id, rates] of Object.entries(parsed.rates)) {
@@ -116,12 +132,33 @@ export function createConfigStore(cfg, { warn }) {
     for (const key of Object.keys(base)) if (key in parsed) overrides[key] = current[key]
   }
 
-  function saveNow() {
+  function retryRead() {
+    if (readError) load()
+    return !readError
+  }
+
+  function backupAndReset() {
+    const failed = { ok: false, error: 'CONFIG_READ_FAILED' }
+    if (!readError) return failed
+    let raw
+    try { raw = fs.readFileSync(configPath) } catch { return failed }
+    // A transient failure may already have cleared. Let retryRead recover that file.
+    if (parseConfig(raw)) return failed
+    const saved = saveNow(raw)
+    if (saved.ok) readError = null
+    return saved
+  }
+
+  function saveNow(corrupt) {
     if (!configPath) return { ok: true, persistent: false }
     const tmp = configPath + '.tmp-' + process.pid + '-' + (++saveSeq)
     try {
       fs.mkdirSync(path.dirname(configPath), { recursive: true })
       fs.writeFileSync(tmp, JSON.stringify({ version: 1, updatedAt: Date.now(), ...overrides }, null, 2))
+      if (corrupt) {
+        fs.writeFileSync(configPath + '.corrupt-' + Date.now(), corrupt, { flag: 'wx', mode: 0o600 })
+        if (!fs.readFileSync(configPath).equals(corrupt)) throw new Error('config changed during recovery')
+      }
       fs.renameSync(tmp, configPath)
       lastSaveError = null
       return { ok: true, persistent: true }
@@ -134,6 +171,7 @@ export function createConfigStore(cfg, { warn }) {
   }
 
   function applyPatch(body) {
+    if (readError) return { status: 503, persisted: false, error: readError, config: snapshot() }
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return { status: 400, error: 'config object required' }
     }
@@ -225,7 +263,10 @@ export function createConfigStore(cfg, { warn }) {
   return {
     get persistent() { return Boolean(configPath) },
     get lastSaveError() { return lastSaveError },
+    get readError() { return readError },
     get current() { return current },
+    retryRead,
+    backupAndReset,
     snapshot,
     applyPatch,
   }

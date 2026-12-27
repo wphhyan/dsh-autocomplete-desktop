@@ -25,7 +25,7 @@ const server = createServer((req, res) => {
   const handler = routes.get(req.url.split('?')[0])
   if (handler) return handler(req, res)
   res.setHeader('Content-Type', 'text/html')
-  res.end('<div id="toggle"></div><div><textarea></textarea><div id="ghost"></div></div>')
+  res.end('<div id="toggle"></div><div><textarea></textarea><div id="ghost"></div></div><div id="settings"></div>')
 })
 server.listen(0, '127.0.0.1')
 await once(server, 'listening')
@@ -66,7 +66,7 @@ try {
       localStorage.setItem('dsh-composer-autocomplete:enabled', '1')
       const messages = {}
       window.__ModuleLoader__ = { load(def) {
-        const roots = { 'conversation.input.left': 'toggle', 'conversation.input.placeholder': 'ghost' }
+        const roots = { 'conversation.input.left': 'toggle', 'conversation.input.placeholder': 'ghost', 'settings.section': 'settings' }
         const editor = document.querySelector('textarea')
         const props = {
           sessionId: 'one',
@@ -182,14 +182,46 @@ try {
   assert.equal((await stats()).ignored, 0)
   console.log('Localized errors and stale dismissal passed.')
 
-  // A lost disable request must be retried even after the stream closes.
+  // Two mounted forms share a Host. An unrelated edit must preserve a limit,
+  // and a conflicting draft needs an explicit second save.
+  const edit = (page, field, value) => page.locator('.dsh-ca-price-' + field).fill(String(value))
+  const save = async (page, name, status) => {
+    const response = page.waitForResponse(r => r.url().endsWith('/config') && r.request().method() === 'POST')
+    await page.getByRole('button', { name, exact: true }).click()
+    const r = await response
+    assert.equal(r.status(), status)
+    return r.request().postDataJSON()
+  }
+  await edit(b, 'timeoutMs', 5000)
+  await edit(a, 'dailyCalls', 20)
+  await save(a, '保存限制', 200)
+  const patch = await save(b, 'Save limits', 200)
+  assert.equal(patch.timeoutMs, 5000)
+  assert.ok(!('dailyCalls' in patch))
+  assert.equal((await (await request('config')).json()).config.dailyCalls, 20)
+  await edit(b, 'dailyCalls', 40)
+  await edit(a, 'dailyCalls', 10)
+  await save(a, '保存限制', 200)
+  await save(b, 'Save limits', 409)
+  await b.getByText('Another window changed', { exact: false }).waitFor()
+  assert.equal(await b.locator('.dsh-ca-price-dailyCalls').inputValue(), '40')
+  await save(b, 'Save limits', 200)
+  assert.equal((await (await request('config')).json()).config.dailyCalls, 40)
+  assert.equal(calls, 3)
+  console.log('Independent and conflicting settings edits passed.')
+
+  // A lost disable request must be retried after an unrelated preference succeeds.
   let attempts = 0
   await a.route('**/composer-autocomplete/state', route => {
+    if (route.request().postDataJSON().enabled !== false) return route.continue()
     attempts++
     return attempts === 1 ? route.abort() : route.continue()
   })
-  await a.locator('.dsh-ca-toggle').click()
-  const disabled = await waitForStatus(s => s.enabled === false)
+  await a.evaluate(() => {
+    document.querySelector('.dsh-ca-toggle').click()
+    document.querySelector('[role="switch"][aria-label^="短记忆"]').click()
+  })
+  const disabled = await waitForStatus(s => s.enabled === false && s.memory === true)
   assert.equal(attempts, 2)
   assert.equal(disabled.sessions.some(s => s.exchanges), false)
 } finally {

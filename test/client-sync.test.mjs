@@ -36,17 +36,22 @@ function startHost() {
     },
   }, { provider: 'fake', model: 'test', configFile: false, statsFile: false })
 }
-async function route(url, init = {}) {
+async function dispatch(url, init = {}) {
   const path = url.split('?')[0]
   const req = Readable.from(init.body ? [Buffer.from(init.body)] : [])
   Object.assign(req, { method: init.method || 'GET', url })
   if (path === api + '/state') writes.push(JSON.parse(init.body))
   if (path === api + '/suggestion') assert.match(url, /\?sessionId=[ab]$/)
-  let data
+  let data, status
   await routes.get(path)(req, {
-    writeHead(code) { assert.equal(code, 200) },
+    writeHead(code) { status = code },
     end(body) { data = JSON.parse(body) },
   })
+  return { data, status }
+}
+async function route(url, init) {
+  const { data, status } = await dispatch(url, init)
+  assert.equal(status, 200)
   return data
 }
 
@@ -60,6 +65,8 @@ function openWindow(sid, source = code) {
   const events = new Map()
   const drafts = []
   const errors = new Set()
+  const retries = new Set()
+  const posts = []
   const document = { activeElement: {} }
   const window = {
     __ModuleLoader__: { load(def) { mod = def.factory(() => react) } },
@@ -85,19 +92,24 @@ function openWindow(sid, source = code) {
   }
   async function fetch(url, init) {
     const endpoint = url.split('?')[0].slice(api.length)
+    if (init?.method === 'POST') posts.push({ endpoint, body: JSON.parse(init.body) })
     if (errors.has(endpoint)) return { ok: false, status: 503 }
-    const data = await route(url, init)
+    const { data, status } = await dispatch(url, init)
     if (hold?.endpoint === endpoint) {
       const pending = hold
       hold = null
       await pending.promise
     }
-    return { ok: true, json: async () => data }
+    return { ok: status === 200, status, json: async () => data }
   }
   vm.runInNewContext(source, {
     window, document, fetch, AbortController, Date: { now: () => now }, console,
-    setTimeout(fn, ms) { if (ms === 350 || ms === 650 || ms === 2500) nextPoll = fn; return fn },
-    clearTimeout(fn) { if (nextPoll === fn) nextPoll = null },
+    setTimeout(fn, ms) {
+      if (ms === 500) retries.add(fn)
+      if (ms === 350 || ms === 650 || ms === 2500) nextPoll = fn
+      return fn
+    },
+    clearTimeout(fn) { retries.delete(fn); if (nextPoll === fn) nextPoll = null },
     setInterval(fn) { refresh = fn; return fn },
     clearInterval() { refresh = null },
   })
@@ -122,18 +134,24 @@ function openWindow(sid, source = code) {
     return reg.component({ sessionId: sid, inputActions: { setDraft: t => drafts.push(t) } })
   }
   const button = () => render(slot('conversation.input.left')).children.find(node => node?.type === 'button')
-  function control(role, index) {
+  function settingsNodes(predicate) {
     const matches = []
     function visit(node) {
       if (Array.isArray(node)) return node.forEach(visit)
-      if (node?.props?.role === role) matches.push(node.props)
+      if (node?.props && predicate(node)) matches.push(node.props)
       node?.children?.forEach(visit)
     }
     visit(render(slot('settings.section')))
-    return matches[index]
+    return matches
   }
+  const control = (role, index) => settingsNodes(n => n.props.role === role)[index]
   return {
     button, control, drafts, errors, ghost,
+    posts,
+    field(key) { return settingsNodes(n => n.props.className === 'dsh-ca-input dsh-ca-price-' + key)[0] },
+    action(label) { return settingsNodes(n => n.type === 'button' && n.children.includes(label))[0] },
+    hasText(label) { return settingsNodes(n => n.children.includes(label)).length > 0 },
+    runRetries() { for (const retry of [...retries]) { retries.delete(retry); retry() } },
     mount() { stopPoll?.(); button(); stopPoll = effects[0]() },
     poll() { assert.ok(nextPoll); const tick = nextPoll; nextPoll = null; return tick() },
     pause(endpoint) {
@@ -284,6 +302,148 @@ stopHost()
 // Each case starts with a fresh Host and two clients sharing localStorage.
 const key = 'dsh-composer-autocomplete:prefs'
 const enabledKey = 'dsh-composer-autocomplete:enabled'
+
+// A failed off click stays local and visible while a different field succeeds.
+// Retrying sends only the unconfirmed field, unless a newer click replaced it.
+{
+  storage.clear()
+  storage.set(enabledKey, '1')
+  stopHost = startHost()
+  const left = openWindow('a')
+  const right = openWindow('b')
+  await settle()
+  left.mount()
+  await settle()
+  await left.poll()
+  assert.ok(left.ghost())
+  left.errors.add('/state')
+  left.button().props.onClick()
+  assert.ok(!left.ghost())
+  assert.match(left.button().props.title, /disablePending/)
+  left.errors.clear()
+  left.control('switch', 3).onClick()
+  await settle()
+  const partial = await route(api + '/status')
+  assert.equal(partial.enabled, true)
+  assert.equal(partial.memory, false)
+  assert.equal(left.button().props['aria-pressed'], false)
+  assert.match(left.button().props.title, /disablePending/)
+  assert.ok(left.action('syncError'))
+  left.runRetries()
+  await settle()
+  const confirmed = await route(api + '/status')
+  assert.equal(confirmed.enabled, false)
+  assert.equal(confirmed.memory, false)
+  assert.deepEqual(left.posts.at(-1).body, { enabled: false })
+  assert.equal(left.action('syncError'), undefined)
+  assert.doesNotMatch(left.button().props.title, /disablePending/)
+  assert.equal(right.button().props['aria-pressed'], false)
+
+  left.button().props.onClick()
+  await settle()
+  left.errors.add('/state')
+  left.button().props.onClick()
+  left.control('switch', 2).onClick()
+  await settle()
+  left.runRetries()
+  await settle()
+  assert.ok(left.action('syncError'))
+  left.errors.clear()
+  left.action('syncError').onClick()
+  await settle()
+  assert.deepEqual(left.posts.slice(-2).map(p => p.body), [{ enabled: false }, { predictOnOpen: false }])
+  assert.equal((await route(api + '/status')).enabled, false)
+  assert.equal((await route(api + '/status')).predictOnOpen, false)
+  assert.equal(left.action('syncError'), undefined)
+
+  right.button().props.onClick()
+  await settle()
+  left.errors.add('/state')
+  left.button().props.onClick()
+  await settle()
+  left.errors.clear()
+  right.button().props.onClick()
+  await settle()
+  const count = left.posts.length
+  left.runRetries()
+  await settle()
+  assert.equal(left.posts.length, count, 'another window explicitly re-enabled before retry')
+  assert.equal(left.action('syncError'), undefined)
+  assert.equal(left.button().props['aria-pressed'], true)
+  assert.equal((await route(api + '/status')).enabled, true)
+  left.close()
+  right.close()
+  stopHost()
+}
+
+// Split edits from two open forms merge without resetting limits or prices.
+// A stale edit to the same field needs a second explicit save.
+{
+  storage.clear()
+  storage.set(enabledKey, '1')
+  stopHost = startHost()
+  const left = openWindow('a')
+  const right = openWindow('b')
+  const syncLeft = left.stats()
+  const syncRight = right.stats()
+  const edit = (view, key, value) => view.field(key).onChange({ target: { value: String(value) } })
+  const save = async (view, label = 'saveLimits') => { view.action(label).onClick(); await settle() }
+  const lastConfigPost = view => view.posts.filter(p => p.endpoint === '/config').at(-1).body
+  await settle()
+  const start = await route(api + '/config')
+  edit(left, 'dailyCalls', 20)
+  edit(left, 'dailyBudget', 1)
+  await save(left)
+  edit(right, 'timeoutMs', 5000)
+  await save(right)
+  assert.deepEqual(lastConfigPost(right), { timeoutMs: 5000, baseRevision: 0, baseEpoch: start.settingsEpoch })
+  const merged = await route(api + '/config')
+  assert.equal(merged.config.dailyCalls, 20)
+  assert.equal(merged.config.dailyBudget, 1)
+  assert.equal(merged.config.timeoutMs, 5000)
+  assert.equal(right.field('dailyCalls').value, '20')
+  assert.equal(right.field('dailyBudget').value, '1')
+  syncLeft.refresh()
+  await settle()
+  assert.equal(left.field('timeoutMs').value, '5000')
+
+  edit(right, 'input', 3)
+  edit(right, 'dailyCalls', 40)
+  edit(left, 'output', 8)
+  edit(left, 'dailyCalls', 10)
+  await save(left, 'pricingSave')
+  await save(left)
+  syncRight.refresh()
+  await settle()
+  assert.equal(right.field('output').value, '8')
+  assert.equal(right.field('input').value, '3')
+  assert.equal(right.field('dailyCalls').value, '40')
+  await save(right, 'pricingSave')
+  const { baseEpoch, baseRevision, ...prices } = lastConfigPost(right)
+  assert.deepEqual(prices, { priceInputPerM: 3 })
+  assert.equal((await route(api + '/config')).config.priceOutputPerM, 8)
+  await save(right)
+  assert.equal((await route(api + '/config')).config.dailyCalls, 10)
+  assert.equal(right.field('dailyCalls').value, '40')
+  assert.ok(right.hasText('CONFIG_CONFLICT'))
+  await save(right)
+  assert.equal((await route(api + '/config')).config.dailyCalls, 40)
+  assert.ok(!right.hasText('CONFIG_CONFLICT'))
+
+  // A GET started before a successful save must not roll it back on return.
+  const release = right.pause('/config')
+  syncRight.refresh()
+  await settle()
+  edit(right, 'timeoutMs', 6000)
+  await save(right)
+  release()
+  await settle()
+  assert.equal(right.field('timeoutMs').value, '6000')
+  left.close()
+  right.close()
+  stopHost()
+}
+
 const policy = /const MIGRATE_LEGACY_CONTEXT = (?:false|true)/
 assert.match(code, policy)
 for (const migrate of [false, true]) {

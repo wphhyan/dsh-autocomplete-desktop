@@ -7,6 +7,20 @@ export function isAutoValue(value) {
   return s === '' || s === 'auto'
 }
 
+// Only retain concrete route identifiers. A folded header may also contain
+// tools, defaults and other request metadata that a predictor never needs.
+export function sessionRoute(config) {
+  const { provider, model } = config ?? {}
+  if (typeof provider !== 'string' || typeof model !== 'string' ||
+      isAutoValue(provider) || isAutoValue(model)) return null
+  return { provider, model }
+}
+
+export function foldedRoute(session) {
+  try { return sessionRoute(session?.requestHeader?.()?.config) }
+  catch { return null } // Optional on older hosts and during session teardown.
+}
+
 // Heuristic for the automatic fallback: prefer light chat models, avoid
 // non-text models (embeddings, speech, image generators, rerankers, ...).
 export function catalogScore(item) {
@@ -80,7 +94,7 @@ export function createModelResolver(ctx, getActiveModel) {
     return items
   }
 
-  function buildKnownCandidates(st) {
+  function buildKnownCandidates(sessionModel) {
     const { provider: activeProvider, model: activeModel, fallback } = getActiveModel()
     const autoP = isAutoValue(activeProvider)
     const autoM = isAutoValue(activeModel)
@@ -95,7 +109,7 @@ export function createModelResolver(ctx, getActiveModel) {
       out.push({ provider, model, source })
     }
     if (explicit) add(activeProvider, activeModel, 'config')
-    const sm = st.sessionModel
+    const sm = sessionModel
     if (sm) {
       const fits = (autoP || sm.provider === activeProvider) && (autoM || sm.model === activeModel)
       if (fits || (explicit && (fallback === 'any' || (fallback === 'same' && sm.provider === activeProvider)))) add(sm.provider, sm.model, 'session')
@@ -103,16 +117,20 @@ export function createModelResolver(ctx, getActiveModel) {
     return out
   }
 
-  async function loadFallbackCandidates(existing, deadline, signal) {
+  async function loadFallbackCandidates(existing, deadline, signal, sessionModel) {
     const { provider: activeProvider, model: activeModel, fallback } = getActiveModel()
     const autoP = isAutoValue(activeProvider)
     const autoM = isAutoValue(activeModel)
     if (existing.length && fallback === 'strict') return []
+    // A missing primary is not permission to send a transcript to the
+    // highest-scoring provider. Also scope model-only overrides to this route.
+    const provider = autoP ? (fallback === 'any' ? null : sessionModel?.provider) : activeProvider
+    if (!provider && fallback !== 'any') return []
     const seen = new Set(existing.map((c) => c.provider + '\u0000' + c.model))
     if (!autoP && !autoM && fallback !== 'same') return []
     const catalog = await loadModelCatalog(deadline, signal)
     const ranked = catalog
-      .filter((m) => (autoP || m.provider === activeProvider) && (autoM || m.id === activeModel || (!autoP && fallback === 'same')))
+      .filter((m) => (!provider || m.provider === provider) && (autoM || m.id === activeModel || (!autoP && fallback === 'same')))
       .filter((m) => catalogScore(m) > -1000)
       .sort((a, b) => catalogScore(b) - catalogScore(a))
     const out = []
