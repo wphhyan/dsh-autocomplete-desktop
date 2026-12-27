@@ -2,7 +2,7 @@
 
 本项目基于 [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)（`v0.8.3`，MITNC-1.0）维护演进。
 
-## [1.0.1] - 未发布
+## [1.0.1] - 2026-12-27
 
 - V2.6 首轮优先预测与用户目标相关的具体追问。首轮完成后 15 秒内输入框才连接时可补触发一次，无需开启历史预测。仍允许主动留空。
 - 关闭时清空问答缓存，停止采集正文。启用历史恢复后仍可回读会话。过滤末轮缺少真人文本或助手文本的历史。
