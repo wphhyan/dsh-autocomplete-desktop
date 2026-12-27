@@ -1,6 +1,6 @@
 <div align="center">
 
-# 💬 像 Codex 那样的输入框自动补全
+# 💬 对话预测
 
 **`dsh-autocomplete-desktop`** — DeepSeek Harness（DSH）桌面/网页客户端灰字自动补全插件  
 助手回复完成后，在空输入框用一行灰字预测你可能想说的下一句。**<kbd>Tab</kbd> 只填入草稿，发送由你决定。**

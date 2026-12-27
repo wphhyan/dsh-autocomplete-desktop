@@ -2,6 +2,10 @@
 
 本项目基于 [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)（`v0.8.3`，MITNC-1.0）维护演进。
 
+## [1.1.2] - 未发布
+
+- DSH 插件页面使用「对话预测」作为中文名称，并通过安装包提供专属对话气泡图标。
+
 ## [1.1.1](https://github.com/wphhyan/dsh-autocomplete-desktop/releases/tag/v1.1.1) - 2026-12-27
 
 - 预测失败时显示简明的中英文处理建议。轮询、推送、诊断和日志只使用固定错误码及必要的模型信息，配置与统计写盘失败时隐藏本机路径。
