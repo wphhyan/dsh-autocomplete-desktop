@@ -4,7 +4,7 @@
 
 ## [1.1.2] - 未发布
 
-- DSH 插件页面使用「下一句补全」作为中文名称，并通过安装包提供专属对话气泡图标。
+- DSH 插件页面使用「对话预测」作为中文名称，并通过安装包提供专属对话气泡图标。
 
 ## [1.1.1](https://github.com/wphhyan/dsh-autocomplete-desktop/releases/tag/v1.1.1) - 2026-12-27
 
