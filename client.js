@@ -98,6 +98,9 @@ window.__ModuleLoader__.load({
       pricingOutput: '输出',
       pricingCacheRead: '缓存读',
       pricingSave: '保存单价',
+      configTemporary: '仅本次生效，重启后恢复默认配置',
+      syncError: '设置未同步，请重试',
+      policy: '失败回退范围', strict: '仅首选模型', same: '同一服务商', any: '允许跨服务商',
       configSaved: '已保存并即时生效',
       configSaveError: '配置保存失败：',
       memoryOn: '短记忆开',
@@ -175,6 +178,9 @@ window.__ModuleLoader__.load({
       pricingOutput: 'Output',
       pricingCacheRead: 'Cache read',
       pricingSave: 'Save pricing',
+      configTemporary: 'Applied for this session only',
+      syncError: 'Settings not synced. Retry',
+      policy: 'Fallback scope', strict: 'First model only', same: 'Same provider', any: 'Allow other providers',
       configSaved: 'Saved and applied',
       configSaveError: 'Could not save config: ',
       memoryOn: 'memory on',
@@ -291,7 +297,7 @@ window.__ModuleLoader__.load({
     let statsSnapshot = { data: null, error: '' }
     let statsUi = { scope: 'today', resetArmed: false }
     let configUi = {
-      loaded: false,
+      loaded: false, fallback: 'strict', syncFailed: false,
       models: [],
       provider: 'auto',
       model: 'auto',
@@ -353,7 +359,7 @@ window.__ModuleLoader__.load({
         if (request !== configRequest || !j?.ok || !j.config) return
         const c = j.config
         patchConfigUi({
-          loaded: true,
+          loaded: true, fallback: c.fallback || 'strict',
           provider: String(c.provider || 'auto'),
           model: String(c.model || 'auto'),
           currency: String(c.currency || '¥'),
@@ -387,20 +393,22 @@ window.__ModuleLoader__.load({
         const c = j.config || {}
         const tr = runtime.t
         patchConfigUi({
-          loaded: true,
+          loaded: true, fallback: c.fallback || 'strict',
           saving: false,
           provider: String(c.provider || 'auto'),
           model: String(c.model || 'auto'),
-          currency: String(c.currency || '¥'),
-          priceInputPerM: String(c.priceInputPerM ?? 0),
-          priceOutputPerM: String(c.priceOutputPerM ?? 0),
-          priceCacheReadPerM: String(c.priceCacheReadPerM ?? 0),
-          savedMessage: tr ? tr('configSaved') : 'Saved',
+          ...(patch.currency !== undefined ? {
+            currency: String(c.currency || '¥'),
+            priceInputPerM: String(c.priceInputPerM ?? 0),
+            priceOutputPerM: String(c.priceOutputPerM ?? 0),
+            priceCacheReadPerM: String(c.priceCacheReadPerM ?? 0),
+          } : {}),
+          savedMessage: tr ? tr(j.persisted === false ? 'configTemporary' : 'configSaved') : 'Saved',
           error: '',
         })
-        if (patch.provider !== undefined || patch.model !== undefined) {
+        if (patch.provider !== undefined || patch.model !== undefined || patch.fallback !== undefined) {
           receiveSettings(j)
-          clearLocalSuggestions()
+          refreshStreams()
         }
         configSavedTimer = setTimeout(() => {
           configSavedTimer = null
@@ -535,10 +543,20 @@ window.__ModuleLoader__.load({
 
     // Serialize clicks so even rapid off/on/off edits reach the Host in order.
     // The generation also fences late responses after a cross-window change.
-    function sendSettings(patch) {
+    const refreshStreams = () => {
+      for (const owner of pollOwners.values()) owner.refresh?.()
+    }
+    let failedPatch = null
+    function sendSettings(patch, retry = true) {
       if (!patch && writing) return
       const generation = ++settingsGeneration
-      const body = patch ?? { init: true, enabled, predictOnOpen: prefs.openSession, contextTurns: prefs.contextTurns, memory: prefs.memory }
+      const body = patch ?? { init: true, enabled, predictOnOpen: prefs.openSession }
+      if (!patch) {
+        let saved
+        try { saved = JSON.parse(window.localStorage.getItem(PREFS_KEY)) } catch {}
+        if (Number.isInteger(saved?.contextTurns)) body.contextTurns = prefs.contextTurns
+        if (typeof saved?.memory === 'boolean') body.memory = prefs.memory
+      }
       const previous = writing
       const request = (async () => {
         if (previous) await previous
@@ -552,15 +570,30 @@ window.__ModuleLoader__.load({
           })
           if (!res.ok) throw new Error('HTTP ' + res.status)
           const data = await res.json()
-          if (generation === settingsGeneration) receiveSettings(data)
+          if (generation === settingsGeneration) {
+            receiveSettings(data)
+            failedPatch = null
+            if (configUi.syncFailed) patchConfigUi({ syncFailed: false })
+          }
         } catch (error) {
           warn('state update failed', error)
+          if (generation === settingsGeneration && runtime.ctx) {
+            failedPatch = body
+            patchConfigUi({ syncFailed: true })
+            if (retry) setTimeout(() => {
+              if (runtime.ctx && failedPatch === body && generation === settingsGeneration) sendSettings(body, false)
+            }, 500)
+          }
         } finally {
           clearTimeout(timeout)
         }
       })()
       writing = request
-      request.then(() => { if (writing === request) writing = null })
+      request.then(() => {
+        if (writing !== request) return
+        writing = null
+        refreshStreams()
+      })
     }
 
     function disposeGhost(sid) {
@@ -774,8 +807,10 @@ window.__ModuleLoader__.load({
         useSugRevision()
         const sid = props.sessionId
         const issue = sid ? issues.get(sid) : null
+        const syncFailed = useConfigUi().syncFailed
         const busy = Boolean(on && sid && generatingSessions.has(sid))
         const title = (on ? t('toggleOnTitle') : t('toggleOffTitle')) +
+          (syncFailed ? ' ⚠ ' + t('syncError') : '') +
           (busy ? t('toggleBusySuffix') : '') +
           (issue ? '\n' + t('errorPrefix') + shorten(issue.message, 160) : '')
 
@@ -791,12 +826,14 @@ window.__ModuleLoader__.load({
           let timer = null
           let ctrl = null
           let es = null
+          let watchdog = null
           const clear = () => {
             updateSuggestion(sid, null)
             updateIssue(sid, null)
             setGenerating(sid, false)
           }
           const closeSse = () => {
+            clearTimeout(watchdog)
             if (!es) return
             const old = es
             es = null
@@ -866,18 +903,19 @@ window.__ModuleLoader__.load({
             try {
               const stream = new EventSource(API + '/events?sessionId=' + encodeURIComponent(sid))
               es = stream
+              const arm = () => {
+                clearTimeout(watchdog)
+                watchdog = setTimeout(onError, MAX_AGE_MS * 2)
+              }
               const onState = (ev) => {
                 if (!active() || es !== stream || isHidden() || writing) return
                 try {
                   const j = JSON.parse(String(ev?.data || ''))
-                  applyPayload(j)
+                  if (j?.ok) { arm(); applyPayload(j) }
                 } catch { /* ignore malformed frame */ }
               }
-              const onPing = () => {
-                if (!active() || es !== stream) return
-                const cur = suggestions.get(sid)
-                if (cur) cur.expiresAt = Date.now() + MAX_AGE_MS
-              }
+              // Heartbeats carry the authoritative snapshot, never renew a stale ID blindly.
+              const onPing = onState
               const onError = () => {
                 if (es !== stream) return
                 closeSse()
@@ -886,6 +924,7 @@ window.__ModuleLoader__.load({
                   if (!isHidden()) void tick()
                 }
               }
+              arm()
               stream.addEventListener('state', onState)
               stream.addEventListener('ping', onPing)
               stream.addEventListener('error', onError)
@@ -897,6 +936,11 @@ window.__ModuleLoader__.load({
           }
           const startTransport = () => {
             if (isHidden()) return
+            if (!connectSse()) void tick()
+          }
+          owner.refresh = () => {
+            if (!es || !active() || isHidden()) return
+            clear()
             if (!connectSse()) void tick()
           }
           const onVisibility = () => {
@@ -938,6 +982,7 @@ window.__ModuleLoader__.load({
             onClick: () => setEnabled(!enabled),
           },
             h(IconAutocomplete),
+            syncFailed ? '⚠' : null,
             issue ? h('span', {
               key: 'issue-dot', className: 'dsh-ca-toggle-issue', 'aria-hidden': true,
               style: {
@@ -1279,12 +1324,17 @@ window.__ModuleLoader__.load({
           h('h3', { className: 'dsh-ca-group-title', style: SETTINGS_STYLE.groupTitle }, t('modelGroup')),
           h('div', { className: 'dsh-ca-card', style: SETTINGS_STYLE.card },
             row(t('modelSelectLabel'), t('modelSelectDesc'), modelControl, true),
+            row(t('policy'), '', h('select', {
+              'aria-label': t('policy'), value: cfgUi.fallback, disabled: cfgUi.saving,
+              style: inputStyle, onChange: ev => saveRuntimeConfig({ fallback: ev.target.value }),
+            }, ['strict', 'same', 'any'].map(key => h('option', { key, value: key }, t(key)))), false),
             row(t('pricingLabel'), t('pricingDesc'), pricingControl, false),
           ),
           ...(cfgUi.savedMessage ? [h('p', { key: 'cfg-saved', className: 'dsh-ca-note dsh-ca-cfg-saved', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-brand-primary, #4d6bfe)' } }, cfgUi.savedMessage)] : []),
           ...(cfgUi.error ? [h('p', { key: 'cfg-err', className: 'dsh-ca-note dsh-ca-cfg-error', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-state-error-primary, #c0392b)' } }, t('configSaveError') + cfgUi.error)] : []),
         )
         return h('div', { className: 'dsh-ca-page', style: SETTINGS_STYLE.page },
+          cfgUi.syncFailed ? h('button', { type: 'button', onClick: () => sendSettings(failedPatch) }, t('syncError')) : null,
           h('h2', { className: 'dsh-ca-title', style: SETTINGS_STYLE.title }, t('settingsTitle')),
           h('section', { className: 'dsh-ca-group', style: SETTINGS_STYLE.group },
             h('h3', { className: 'dsh-ca-group-title', style: SETTINGS_STYLE.groupTitle }, t('settingsGroup')),

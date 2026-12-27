@@ -50,7 +50,7 @@ function fixture(t, { stall, fail, timeoutMs = 2000 } = {}) {
         }
       },
     },
-  }, { ...model, timeoutMs, statsFile: false })
+  }, { ...model, timeoutMs, configFile: false, statsFile: false })
   t.after(() => { dispose(); release() })
 
   async function request(endpoint, body, query) {

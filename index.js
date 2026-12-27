@@ -175,7 +175,7 @@ export const apply = (ctx, rawConfig = {}) => {
 
   const eventHub = createEventHub({
     heartbeatMs: 3500,
-    onHeartbeat: (sid) => touchPresence(sid),
+    onHeartbeat: (sid) => { touchPresence(sid); return suggestionPayloadFor(sid) },
   })
   const notifySession = (sid) => eventHub.emitSession(sid, suggestionPayloadFor(sid))
   const notifyAllSessions = () => eventHub.emitAll(suggestionPayloadFor)
@@ -291,7 +291,7 @@ export const apply = (ctx, rawConfig = {}) => {
           st.exchanges = recent
           st.currentUser = ''
           st.currentAssistant = ''
-          st.completed = Boolean(hx.completed && recent.length)
+          st.completed = Boolean(hx.completed && hx.user && hx.assistant && recent.length)
           const recordedModel = pickSessionModel(events)
           if (recordedModel && !st.sessionModel) st.sessionModel = recordedModel
           if (recent.length) {
@@ -416,6 +416,7 @@ export const apply = (ctx, rawConfig = {}) => {
             },
           )
           if (!isCurrent()) return
+          if (ci > 0 && deadline - Date.now() < minFallbackMs) break
           const options = {
             ...call.config,
             messages: [{ role: 'user', content: [{ type: 'text', text: input }] }],
@@ -555,6 +556,7 @@ export const apply = (ctx, rawConfig = {}) => {
     if (disposed || !event || typeof event.type !== 'string') return
     const sid = sessionIdOf(session)
     if (!sid) return
+    if (!enabled && !['model/selection', 'request/header'].includes(event.type)) return
     const st = stateOf(sid)
     if (['turn/start', 'user/message', 'assistant/message', 'turn/end'].includes(event.type)) {
       st.initialized = true
@@ -719,7 +721,13 @@ export const apply = (ctx, rawConfig = {}) => {
         settingsReady = true
         settingsRevision += 1
         if (!next || changedContext) clearAll()
-        if (!next) presence.clear()
+        if (!next) {
+          presence.clear()
+          for (const [id, old] of states) {
+            if (old.sessionModel) states.set(id, { ...newState(), sessionModel: old.sessionModel })
+            else states.delete(id)
+          }
+        }
         enabled = next
         predictOnOpen = open
         contextTurns = turns

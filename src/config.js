@@ -40,7 +40,9 @@ export function normalizeCurrency(value, fallback = DEFAULTS.currency) {
 }
 
 export function createConfigStore(cfg, { warn }) {
+  const policies = ['strict', 'same', 'any']
   const base = {
+    fallback: policies.includes(cfg.fallback) ? cfg.fallback : 'strict',
     provider: normalizeConfigId(cfg.provider),
     model: normalizeConfigId(cfg.model),
     priceInputPerM: normalizePrice(cfg.priceInputPerM, 0),
@@ -53,8 +55,9 @@ export function createConfigStore(cfg, { warn }) {
     ? ''
     : (typeof cfg.configFile === 'string' && cfg.configFile.trim()
       ? cfg.configFile.trim()
-      : (cfg.statsFile === false ? '' : path.join(os.homedir(), '.dsh', 'composer-autocomplete-config.json')))
+      : path.join(os.homedir(), '.dsh', 'composer-autocomplete-config.json'))
 
+  let overrides = {}
   let saveSeq = 0
   let lastSaveError = null
 
@@ -80,12 +83,14 @@ export function createConfigStore(cfg, { warn }) {
       return
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return
+    if (policies.includes(parsed.fallback)) current.fallback = parsed.fallback
     if (typeof parsed.provider === 'string') current.provider = normalizeConfigId(parsed.provider)
     if (typeof parsed.model === 'string') current.model = normalizeConfigId(parsed.model)
     if (parsed.priceInputPerM !== undefined) current.priceInputPerM = normalizePrice(parsed.priceInputPerM, current.priceInputPerM)
     if (parsed.priceOutputPerM !== undefined) current.priceOutputPerM = normalizePrice(parsed.priceOutputPerM, current.priceOutputPerM)
     if (parsed.priceCacheReadPerM !== undefined) current.priceCacheReadPerM = normalizePrice(parsed.priceCacheReadPerM, current.priceCacheReadPerM)
     if (typeof parsed.currency === 'string') current.currency = normalizeCurrency(parsed.currency, current.currency)
+    for (const key of Object.keys(base)) if (key in parsed) overrides[key] = current[key]
   }
 
   function saveNow() {
@@ -93,7 +98,7 @@ export function createConfigStore(cfg, { warn }) {
     const tmp = configPath + '.tmp-' + process.pid + '-' + (++saveSeq)
     try {
       fs.mkdirSync(path.dirname(configPath), { recursive: true })
-      fs.writeFileSync(tmp, JSON.stringify({ version: 1, updatedAt: Date.now(), ...current }, null, 2))
+      fs.writeFileSync(tmp, JSON.stringify({ version: 1, updatedAt: Date.now(), ...overrides }, null, 2))
       fs.renameSync(tmp, configPath)
       lastSaveError = null
       return { ok: true, persistent: true }
@@ -113,8 +118,12 @@ export function createConfigStore(cfg, { warn }) {
     if (body.reset === true) {
       Object.assign(next, base)
     } else {
-      const keys = ['provider', 'model', 'priceInputPerM', 'priceOutputPerM', 'priceCacheReadPerM', 'currency']
+      const keys = ['fallback', 'provider', 'model', 'priceInputPerM', 'priceOutputPerM', 'priceCacheReadPerM', 'currency']
       if (!keys.some((k) => body[k] !== undefined)) return { status: 400, error: 'no config fields provided' }
+      if (body.fallback !== undefined) {
+        if (!policies.includes(body.fallback)) return { status: 400, error: 'invalid fallback' }
+        next.fallback = body.fallback
+      }
       if (body.provider !== undefined) {
         if (typeof body.provider !== 'string' || body.provider.trim().length > 120) {
           return { status: 400, error: 'provider must be a string (<= 120 chars)' }
@@ -143,11 +152,15 @@ export function createConfigStore(cfg, { warn }) {
         next.currency = body.currency.trim()
       }
     }
-    const modelChanged = next.provider !== current.provider || next.model !== current.model
+    const modelChanged = next.fallback !== current.fallback || next.provider !== current.provider || next.model !== current.model
     const prev = { ...current }
+    const priorOverrides = overrides
+    overrides = body.reset === true ? {} : { ...overrides }
+    if (body.reset !== true) for (const key of Object.keys(base)) if (key in body) overrides[key] = next[key]
     Object.assign(current, next)
     const saved = saveNow()
     if (configPath && (!saved || !saved.ok)) {
+      overrides = priorOverrides
       Object.assign(current, prev)
       return {
         status: 500,

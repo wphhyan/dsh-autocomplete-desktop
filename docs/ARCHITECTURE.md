@@ -1,11 +1,11 @@
-# 架构与接口说明 · 1.0.0
+# 架构与接口说明 · 1.0.1
 
 `index.js`（及 `src/{provenance,prompt,config,stats,models,events}.js`）在 DSH 宿主内跟踪会话、调用 `ctx.llm` 和提供同源 HTTP / SSE 接口。`client.js` 通过 DSH 模块表使用 React，负责设置、占位文字和键盘交互。使用方法见 [README](../README.md)。
 
 ## 触发和去重
 
 1. 客户端加载时将保存的偏好连同 `init: true` 交给 `POST /state`。本轮宿主运行只初始化一次。其他窗口后续的初始化只能读回现有值。实际点击设置可以单独提交变化字段。`escDismiss` 在浏览器处理。升级保留已保存的偏好，只有缺失项才采用新默认值。
-2. 总开关开启且输入框有会话时，客户端优先通过 `GET /events?sessionId=…` 建立同源 SSE 长连接接收实时推送（生成中、就绪、留空、错误、设置变更均即时送达，约 3.5 秒心跳刷新活动状态与建议有效期；页面隐藏时自动断开，恢复可见重连）。当运行环境不支持 `EventSource` 或流断开时，自动无缝回退到可见性感知的动态退避轮询（`GET /suggestion?sessionId=…`，生成中约 350ms、空闲等待约 650ms、稳态约 2500ms）。轮询与 SSE 均不能修改设置。旧版查询参数 `turns`、`memory` 和 `onOpen` 不再生效。
+2. 总开关开启且输入框有会话时，客户端优先通过 `GET /events?sessionId=…` 建立同源 SSE 长连接接收实时推送（生成中、就绪、留空、错误、设置变更均即时送达，约 3.5 秒心跳携带完整状态快照；页面隐藏时自动断开，恢复可见重连）。当运行环境不支持 `EventSource` 或流断开时，自动无缝回退到可见性感知的动态退避轮询（`GET /suggestion?sessionId=…`，生成中约 350ms、空闲等待约 650ms、稳态约 2500ms）。轮询与 SSE 均不能修改设置。旧版查询参数 `turns`、`memory` 和 `onOpen` 不再生效。
 3. 宿主监听 `session/event`。`turn/start` 取消旧请求，`user/message` 只选真人来源，`assistant/message` 取文本。`turn/end` 正常完成并有问答时，若过去 15 秒有过该会话的有效轮询，允许尝试预测。切走后短时间内仍可能满足活动条件。
 4. 允许打开会话预测时，首次访问可由 `sessions.get(sid).readEvents()` 或 `sessionQuery.readSession(sid)` 恢复问答。只有模型选择事件不会将历史标记为已读。加载期间若有新的实时问答，放弃迟到的历史快照。关闭此选项后，即使内存已有旧轮，轮询也不会为它新发预测。
 5. `triedKey` 区分当前问答和上下文配置。相同条件下，结果、留空、失败和主动忽略都不会因轮询重试。轮数或记忆变化会使旧建议失效。关闭总开关撤销预测和活动标记。
@@ -19,7 +19,7 @@
 - 明确请预测器发言或投票时，插件会在本地留空，计为一次 `ABSTAIN`，不调用模型。普通技术讨论仍可预测。若候选改写授权含义，或照搬上一条已采纳建议的长句首尾，插件也可能留空。还会检查候选是否复读最近 3 轮里有采纳记录的长句，或把明确暂缓发送、修改、选择的要求误当作同意。后置过滤只能覆盖部分措辞，已调用的模型仍可能产生费用。
 - 本轮采纳快照与实际消息前缀完全匹配，且新增内容只有括号内的疑问符号、明确拒绝或犹豫时，命中批注规则会本地留空。此轮只在预测侧保留手打批注，回复缩为省略标记，防止旧提案从近期记录或早期摘要重新进入预测。统计仍按修改后采纳计，原生会话不变。普通括号补充和无采纳快照的消息不套用此规则。
 
-- 优先试已配置的组合或当前会话模型。两项都指定时仍可回退到会话模型。只指定一项时会筛选符合该项的候选。需要时才查询模型目录，优先轻量文本模型。总计最多 4 个候选。`provider` 和 `model` 默认均为 `auto`。
+- 优先试已配置的组合或当前会话模型。默认只尝试首选模型。fallback 可选 strict、same、any，分别表示只用首选、同服务商回退和允许跨服务商。需要时才查询模型目录，优先轻量文本模型。总计最多 4 个候选。`provider` 和 `model` 默认均为 `auto`。
 - `timeoutMs` 默认 25000，覆盖模型目录、准备和流式输出。超时后宿主结算并请求停止，迟到的结果失效；剩余预算不足时跳过后续回退候选以避免无效计费。上游是否停止执行及计费取决于提供商。切换设置、新一轮或卸载导致的取消不算已完成预测。
 - `status` 是当前状态，取 `idle`、`generating`、`ready` 或 `error`。`outcome` 是已结算结果，取 `PREDICTED`、`ABSTAIN`、`TIMEOUT` 或 `ERROR`。留空不触发错误或候选重试。多行候选、超过字符上限的建议、因输出上限中断的回复和明显代答等也计入 `ABSTAIN`。
 
@@ -41,7 +41,7 @@
 | `POST /provenance` | `{sessionId, kind:"accept", suggestionId, text}` | 匹配当前建议并保存采纳快照。迟到或不匹配时返回 `ignored:true` |
 | `POST /dismiss` | `{sessionId,id}` | 撤下匹配建议。清理错误提示可不传 ID |
 | `GET /models` | 可选 `?refresh=1` | 返回过滤非文本模型并按轻量优先排序的候选模型目录与当前生效的 `provider`/`model` |
-| `GET / POST /config` | `GET` 无参；`POST` 传 `{provider, model, priceInputPerM, priceOutputPerM, priceCacheReadPerM, currency}` 或 `{"reset":true}` | 读写 `~/.dsh/composer-autocomplete-config.json`（覆盖 `cordis.patch.yml` 默认值），实时生效免重启；切换模型时清除旧建议 |
+| `GET / POST /config` | `GET` 无参；`POST` 传 `{provider, model, fallback, priceInputPerM, priceOutputPerM, priceCacheReadPerM, currency}` 或 `{"reset":true}` | 读写 `~/.dsh/composer-autocomplete-config.json`（覆盖 `cordis.patch.yml` 默认值），实时生效免重启；切换模型时清除旧建议 |
 | `GET /status` | 无 | 返回设置、`promptVersion`、`config`、`present` 及 `sessions`。包含会话标识、模型和错误诊断，避免对外公开 |
 | `GET /stats` | 无 | 按 `today`、`totals`、`variants` 展示计数和比率，含 `pricing`、`storage` 和持久化状态 |
 | `POST /stats/reset` | `{"action":"reset"}` | 清空全部数字统计。未开启持久化时 `persisted:false`，写盘失败返回 HTTP 500 |
