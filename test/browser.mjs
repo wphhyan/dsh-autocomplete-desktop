@@ -30,7 +30,11 @@ const server = createServer((req, res) => {
 server.listen(0, '127.0.0.1')
 await once(server, 'listening')
 const url = 'http://127.0.0.1:' + server.address().port
-const status = async () => (await fetch(url + '/composer-autocomplete/status')).json()
+// Bound HTTP waits independently of Playwright's DOM timeout.
+const request = (path, options) => fetch(url + '/composer-autocomplete/' + path, {
+  ...options, signal: AbortSignal.timeout(12000),
+})
+const status = async () => (await request('status')).json()
 async function waitForStatus(predicate) {
   const deadline = Date.now() + 12000
   let snapshot
@@ -44,10 +48,11 @@ async function waitForStatus(predicate) {
 let browser
 try {
   for (const [body, code, error] of [['{private', 400, 'INVALID_JSON'], ['x'.repeat(65537), 413, 'BODY_TOO_LARGE']]) {
-    const response = await fetch(url + '/composer-autocomplete/config', { method: 'POST', body })
+    const response = await request('config', { method: 'POST', body })
     assert.equal(response.status, code)
     assert.deepEqual(await response.json(), { ok: false, error })
   }
+  console.log('Invalid JSON and size limit checked. Launching Chrome.')
   browser = await chromium.launch({ channel: 'chrome' })
   const context = await browser.newContext()
   async function mount(language) {
@@ -102,9 +107,10 @@ try {
     await waitForStatus(s => s.sseSubscribers >= 1)
     return page
   }
-  const setOpen = predictOnOpen => fetch(url + '/composer-autocomplete/state', {
-    method: 'POST', body: JSON.stringify({ enabled: true, predictOnOpen }),
-  })
+  const setOpen = async predictOnOpen => {
+    const res = await request('state', { method: 'POST', body: JSON.stringify({ enabled: true, predictOnOpen }) })
+    assert.equal((await res.json()).predictOnOpen, predictOnOpen)
+  }
   await setOpen(false)
   const turn = [
     { type: 'turn/start' },
@@ -122,12 +128,12 @@ try {
   assert.equal((await status()).contextTurns, 1)
   for (const page of [a,b]) await page.locator('.dsh-ca-ghost').filter({ hasText: '继续比较方案1' }).waitFor()
   assert.equal(calls, 1)
-  const stats = async () => (await (await fetch(url + '/composer-autocomplete/stats')).json()).today
+  const stats = async () => (await (await request('stats')).json()).today
   await a.waitForFunction(async () => (await (await fetch('/composer-autocomplete/stats')).json()).today.shown === 1)
   assert.equal((await stats()).shown, 1)
   await setOpen(true)
   // Change configuration from outside the two active composers.
-  const changed = await fetch(url + '/composer-autocomplete/config', {
+  const changed = await request('config', {
     method: 'POST', body: JSON.stringify({ model: 'second' }),
   })
   assert.equal((await changed.json()).persisted, false)
@@ -147,6 +153,7 @@ try {
   await b.locator('textarea').press('Escape')
   for (const page of [a,b]) await page.locator('.dsh-ca-ghost').waitFor({ state: 'detached' })
   assert.equal(calls, 2)
+  console.log('First turn, undo, and two-window dismissal passed.')
 
   // A duplicate of an earlier error dismissal must not remove the next suggestion.
   failNext = true
@@ -164,14 +171,16 @@ try {
   const previous = await dismissed
   const body = previous.request().postDataJSON()
   assert.equal(body.errorId, failure.errorId)
-  assert.equal((await previous.json()).ignored, false)
+  assert.equal(previous.status(), 200)
+  await waitForStatus(s => s.sessions[0].status === 'idle')
   for (const page of [a,b]) await page.locator('.dsh-ca-issue').waitFor({ state: 'detached' })
   reply()
   for (const page of [a,b]) await page.locator('.dsh-ca-ghost').filter({ hasText: '继续比较方案3' }).waitFor()
-  const late = await fetch(previous.url(), { method: 'POST', body: JSON.stringify(body) })
+  const late = await request('dismiss', { method: 'POST', body: JSON.stringify(body) })
   assert.equal((await late.json()).ignored, true)
   assert.equal((await status()).sessions[0].hasSuggestion, true)
   assert.equal((await stats()).ignored, 0)
+  console.log('Localized errors and stale dismissal passed.')
 
   // A lost disable request must be retried even after the stream closes.
   let attempts = 0
@@ -184,7 +193,8 @@ try {
   assert.equal(attempts, 2)
   assert.equal(disabled.sessions.some(s => s.exchanges), false)
 } finally {
-  await browser?.close()
   dispose()
   server.close()
+  server.closeAllConnections()
+  await browser?.close()
 }
