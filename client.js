@@ -1055,6 +1055,7 @@ window.__ModuleLoader__.load({
             closeSse()
             if (timer) { clearTimeout(timer); timer = null }
             ctrl?.abort()
+            ctrl = null
           }
           const applyPayload = (j) => {
             if (j?.ok && j.settingsReady === false) {
@@ -1095,22 +1096,23 @@ window.__ModuleLoader__.load({
             if (writing) await writing
             if (!active() || isHidden() || es) return
             const generation = settingsGeneration
-            ctrl = new AbortController()
-            const timeout = setTimeout(() => ctrl.abort(), MAX_AGE_MS)
+            ctrl?.abort()
+            const request = ctrl = new AbortController()
+            const timeout = setTimeout(() => request.abort(), MAX_AGE_MS)
             let nextDelay = POLL_MS
             try {
               if (writing) return
-              const res = await fetch(API + '/suggestion?sessionId=' + encodeURIComponent(sid), { cache: 'no-store', signal: ctrl.signal })
+              const res = await fetch(API + '/suggestion?sessionId=' + encodeURIComponent(sid), { cache: 'no-store', signal: request.signal })
               if (!res.ok) throw new Error('HTTP ' + res.status)
               const j = await res.json()
-              if (!active() || generation !== settingsGeneration || ctrl.signal.aborted || es) return
+              if (!active() || generation !== settingsGeneration || ctrl !== request || isHidden() || request.signal.aborted || es) return
               nextDelay = applyPayload(j)
             } catch {
               // Do not leave last round's text actionable while disconnected.
-              if (active() && generation === settingsGeneration && !es) clear()
+              if (ctrl === request && active() && generation === settingsGeneration && !es) clear()
             } finally {
               clearTimeout(timeout)
-              schedule(nextDelay)
+              if (ctrl === request) schedule(nextDelay)
             }
           }
           const connectSse = () => {
@@ -1163,8 +1165,8 @@ window.__ModuleLoader__.load({
           const onVisibility = () => {
             if (!active()) return
             if (isHidden()) {
-              closeSse()
-              if (timer) { clearTimeout(timer); timer = null }
+              owner.pause()
+              clear()
             } else {
               if (timer) { clearTimeout(timer); timer = null }
               startTransport()

@@ -2291,3 +2291,66 @@ for (const fallback of [undefined, 'same', 'any']) {
 }
 
 console.log('host tests passed ✔')
+
+import { EventEmitter } from 'node:events'
+{
+  const api = '/composer-autocomplete/'
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  async function host(model, cfg, test) {
+    const c = makeCtx(model)
+    const dispose = apply(c.ctx, cfg)
+    const call = makeCaller(c.routes)
+    try {
+      await call(api + 'state', { method: 'POST', body: {enabled:true, predictOnOpen:false} })
+      const ready = () => call(api + 'suggestion', {query:{sessionId:'x'}})
+      const emit = session => {
+        for (const e of makeEvents([{user:'测试提问',assistant:'测试回答'}])) {
+          c.handlers.get('session/event')(session, e)
+        }
+      }
+      await test({ c, call, ready, emit })
+    } finally { dispose() }
+  }
+  const candidates = { providers: [{id:'local'},{id:'remote'}], models: { local:['private-heavy'], remote:['remote-fast'] } }
+  const fixed = { provider:'p', model:'m' }
+  await host({replies:['发布','发布吧','那就合并吧','发布前还要检查什么？']}, fixed, async ({c,call,ready}) => {
+    await ready()
+    const outcomes = []
+    for (const question of ['先不要发布，只做测试。','先不要发布，只做测试。','先别合并。','先别发布。']) {
+      const r = await turn(call, c.handlers, 'x', question, question.includes('合并') ? '要合并吗？' : '测试通过，需要发布吗？')
+      outcomes.push(r.suggestion?.text || r.outcome)
+    }
+    assert.deepEqual(outcomes,['ABSTAIN','ABSTAIN','ABSTAIN','发布前还要检查什么？'])
+  })
+  await host({}, fixed, async ({c,call,emit}) => {
+    const res = Object.assign(new EventEmitter(), {writeHead(){},write(){return true},end(){}})
+    await c.routes.get(api+'events')({url:api+'events?sessionId=x',method:'GET'},res)
+    const prepare = c.ctx.llm.prepareCall.bind(c.ctx.llm)
+    let resume
+    const gate = new Promise(r => { resume = r })
+    c.ctx.llm.prepareCall = async (...args) => { await gate; return prepare(...args) }
+    emit({id:'x'})
+    res.emit('close')
+    const { json: {present,sseSubscribers} } = await call(api+'status')
+    resume()
+    await tick()
+    assert.deepEqual(present, [])
+    assert.equal(sseSubscribers, 0)
+    assert.equal(c.calls.length, 0)
+  })
+  await host(candidates, {fallback:'any'}, async ({c,call,ready,emit}) => {
+    const checked=[]
+    const list=c.ctx.llm.listModels
+    c.ctx.llm.listModels = provider => {
+      checked.push(provider)
+      return provider === 'local' ? new Promise(()=>{}) : list(provider)
+    }
+    await ready()
+    const t = Date.now()
+    emit({id:'x'})
+    const r = await waitSettled(call,'x',{timeoutMs:4500})
+    assert.deepEqual(checked,['local','remote'])
+    assert.equal(c.calls[0].provider,'remote')
+    assert.notEqual(r.error,'NO_MODEL')
+  })
+}

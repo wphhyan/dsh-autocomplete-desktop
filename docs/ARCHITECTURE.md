@@ -1,4 +1,4 @@
-# 架构与接口说明 · 1.1.4
+# 架构与接口说明 · 1.1.5
 
 `index.js`（及 `src/{provenance,prompt,config,stats,models,events}.js`）在 DSH 宿主内跟踪会话、调用 `ctx.llm` 和提供同源 HTTP / SSE 接口。`client.js` 通过 DSH 模块表使用 React，负责设置、占位文字和键盘交互。使用方法见 [README](../README.md)。
 

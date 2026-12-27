@@ -59,7 +59,7 @@ const isCatalogTransient = (err, signal) =>
 export function createModelResolver(ctx, getActiveModel) {
   let catalogCache = { at: 0, items: [] }
 
-  async function loadModelCatalog(deadline = Date.now() + 1500, signal = null, forceRefresh = false) {
+  async function loadModelCatalog(deadline = Date.now() + 1500, signal = null, forceRefresh = false, scope = null) {
     const ttl = catalogCache.items.length ? 60000 : 15000
     if (!forceRefresh && catalogCache.at && Date.now() - catalogCache.at < ttl) return catalogCache.items
     const items = []
@@ -79,18 +79,22 @@ export function createModelResolver(ctx, getActiveModel) {
         for (const prov of Array.isArray(providers) ? providers : []) {
           if (signal?.aborted || budget() <= 0) { transient = true; break }
           if (!prov || typeof prov.id !== 'string' || !prov.id) continue
+          if (scope && prov.id !== scope) continue
           try {
             const models = await boundedCall(llm.listModels(prov.id), budget(), signal)
             for (const m of Array.isArray(models) ? models : []) {
               if (m && typeof m.id === 'string' && m.id) items.push({ provider: prov.id, id: m.id, name: String(m.name || m.id) })
             }
           } catch (err) {
-            if (isCatalogTransient(err, signal)) { transient = true; break }
+            if (isCatalogTransient(err, signal)) transient = true
           }
         }
       }
     }
-    if (!transient && !signal?.aborted) catalogCache = { at: Date.now(), items }
+    if (transient && !items.length && !signal?.aborted) {
+      throw Object.assign(new Error('catalog lookup timed out'), { code: 'TIMEOUT' })
+    }
+    if (!scope && !transient && !signal?.aborted) catalogCache = { at: Date.now(), items }
     return items
   }
 
@@ -128,7 +132,7 @@ export function createModelResolver(ctx, getActiveModel) {
     if (!provider && fallback !== 'any') return []
     const seen = new Set(existing.map((c) => c.provider + '\u0000' + c.model))
     if (!autoP && !autoM && fallback !== 'same') return []
-    const catalog = await loadModelCatalog(deadline, signal)
+    const catalog = await loadModelCatalog(deadline, signal, false, provider)
     const ranked = catalog
       .filter((m) => (!provider || m.provider === provider) && (autoM || m.id === activeModel || (!autoP && fallback === 'same')))
       .filter((m) => catalogScore(m) > -1000)

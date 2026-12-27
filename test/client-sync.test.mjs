@@ -67,7 +67,8 @@ function openWindow(sid, source = code) {
   const errors = new Set()
   const retries = new Set()
   const posts = []
-  const document = { activeElement: {} }
+  const docEvents = new Map()
+  const document = { activeElement: {}, addEventListener(k,f){docEvents.set(k,f)}, removeEventListener(k){docEvents.delete(k)} }
   const window = {
     __ModuleLoader__: { load(def) { mod = def.factory(() => react) } },
     addEventListener: (key, fn) => events.set(key, fn),
@@ -147,6 +148,7 @@ function openWindow(sid, source = code) {
   const control = (role, index) => settingsNodes(n => n.props.role === role)[index]
   return {
     button, control, drafts, errors, ghost,
+    hide(value){document.hidden=value;docEvents.get("visibilitychange")?.()},
     posts,
     field(key) { return settingsNodes(n => n.props.className === 'dsh-ca-input dsh-ca-price-' + key)[0] },
     action(label) { return settingsNodes(n => n.type === 'button' && n.children.includes(label))[0] },
@@ -489,3 +491,35 @@ for (const migrate of [false, true]) {
   stopHost()
 }
 console.log('client sync and preference migration tests passed ✔')
+
+{
+  storage.clear()
+  storage.set(enabledKey, '1')
+  stopHost = startHost()
+  const a = openWindow('a')
+  await settle()
+  const b = openWindow('a')
+  await settle()
+  a.mount(); b.mount()
+  await settle()
+  await a.poll(); await b.poll()
+  assert(a.ghost() && b.ghost())
+  const release=a.pause('/suggestion')
+  const old=a.poll()
+  await settle()
+  a.hide(true)
+  assert(b.key('Escape'))
+  await settle()
+  const cleared=(await route(api+'/suggestion?sessionId=a')).suggestion===null
+  a.hide(false)
+  await settle()
+  const fresh=Boolean(a.ghost())
+  release()
+  await old
+  const stale=Boolean(a.ghost()), tab=a.key('Tab')
+  await settle()
+  assert(cleared && !fresh && !stale && !tab)
+  a.close()
+  b.close()
+  stopHost()
+}

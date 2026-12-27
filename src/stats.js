@@ -57,6 +57,7 @@ export function normalizeCounters(raw) {
   for (const key of ['displayGenerated', 'displaySaved', 'shown', 'tabs', 'unseen', 'dispatched', 'pricedCalls', 'partialPricedCalls', 'spend', 'predictions', 'modelCalls', 'callsWithUsage', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'latencyMsSum', 'acceptedUnchanged', 'acceptedEdited', 'ignored', 'dropped', 'savedChars']) {
     c[key] = num(raw[key])
   }
+  c.spend = Number(c.spend.toFixed(12))
   for (const [ms, count] of Object.entries(raw.displayLatency || {})) {
     if (/^\d{1,6}$/.test(ms)) c.displayLatency[ms] = num(count)
   }
@@ -334,7 +335,7 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
           if (previous) c[previous]--
           c[coverage]++
         }
-        c.spend += cost
+        c.spend = Number((c.spend + cost).toFixed(12))
       }
       seen = true
       touch()

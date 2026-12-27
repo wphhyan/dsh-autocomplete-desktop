@@ -97,5 +97,5 @@ export function createEventHub({ heartbeatMs = 3500, onEmpty, onHeartbeat } = {}
     subscribers.clear()
   }
 
-  return { subscribe, emitSession, emitAll, size, closeAll }
+  return { has: sid => subscribers.has(sid), sessions: () => [...subscribers.keys()], subscribe, emitSession, emitAll, size, closeAll }
 }
