@@ -40,6 +40,16 @@ export function emptyStats() {
   return { version: 1, updatedAt: 0, totals: emptyCounters(), days: {}, variants: {} }
 }
 
+function mergeCounters(target, delta) {
+  for (const [key, value] of Object.entries(delta)) {
+    if (typeof value === 'number') target[key] += value
+    else {
+      // Outcome counters and the display latency histogram have nested keys.
+      for (const [k, n] of Object.entries(value)) target[key][k] = (target[key][k] || 0) + n
+    }
+  }
+}
+
 export function normalizeCounters(raw) {
   const c = emptyCounters()
   if (!raw || typeof raw !== 'object') return c
@@ -82,7 +92,7 @@ function priceUsage(usage, input, output, cache) {
   }
 }
 
-export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVariant, isDisposed, warn }) {
+export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVariant, isDisposed, warn, configUnreadable }) {
   const statsPath = cfg.statsFile === false || cfg.statsFile === '' || cfg.statsFile === null
     ? ''
     : (typeof cfg.statsFile === 'string' && cfg.statsFile.trim()
@@ -92,7 +102,7 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
   let epoch = 0
   let loadedCorrupt = false
   let corruptBackup = null
-  let corruptBackupPending = false
+  let readError = null
   let saveTimer = null
   let warned = false
   let lastSaveError = null
@@ -109,29 +119,37 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
   }
 
   function quarantineCorrupt() {
+    const { dailyCalls, dailyBudget } = getPricing()
+    if (configUnreadable?.() || dailyCalls || dailyBudget) {
+      // Starting fresh here would silently grant another day's allowance.
+      readError = 'STATS_READ_FAILED'
+      warn('cannot establish remaining daily allowance', { code: readError })
+      return
+    }
     loadedCorrupt = true
     const backup = statsPath + '.corrupt-' + Date.now()
     try {
       fs.renameSync(statsPath, backup)
       corruptBackup = backup
-      corruptBackupPending = false
       warn('stats file was corrupt; backed it up and started fresh', { code: 'CORRUPT_STATS' })
     } catch {
-      corruptBackupPending = true
-      warn('stats file was corrupt and could not be backed up yet; will retry before overwriting', { code: 'STATS_WRITE_FAILED' })
+      readError = 'STATS_READ_FAILED'
+      warn('stats file could not be backed up; writes paused until recovery', { code: readError })
     }
   }
 
   function load() {
     const fresh = emptyStats()
     if (!statsPath) return fresh
+    readError = null
+    loadedCorrupt = false
     let raw
     try {
-      if (!fs.existsSync(statsPath)) return fresh
       raw = fs.readFileSync(statsPath, 'utf8')
-    } catch {
-      lastSaveError = 'STATS_READ_FAILED'
-      warn('stats file unreadable; starting with empty statistics', { code: lastSaveError })
+    } catch (err) {
+      if (err.code === 'ENOENT') return fresh
+      readError = 'STATS_READ_FAILED'
+      warn('stats file unreadable; writes paused until recovery', { code: readError })
       return fresh
     }
     let parsed
@@ -162,20 +180,36 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
     return fresh
   }
 
-  const data = load()
+  let data = load()
+
+  function retryRead() {
+    if (!readError) return true
+    const restored = load()
+    if (readError) return false
+    // Uncapped predictions can continue during an outage. Preserve their deltas
+    // and keep the epoch so usage arriving after recovery is still accounted for.
+    const delta = data
+    data = restored
+    if (delta.updatedAt) {
+      mergeCounters(data.totals, delta.totals)
+      for (const scope of ['days', 'variants']) {
+        for (const [key, counters] of Object.entries(delta[scope])) {
+          mergeCounters(data[scope][key] ??= emptyCounters(), counters)
+        }
+      }
+      pruneOldDays(data.days)
+      touch()
+    }
+    return true
+  }
 
   function saveNow() {
     if (!statsPath) return { ok: true, persistent: false }
+    if (readError) return { ok: false, persistent: true, error: readError }
     const writeVersion = ++version
     const tmp = statsPath + '.tmp-' + process.pid + '-' + (++saveSeq)
     try {
       fs.mkdirSync(path.dirname(statsPath), { recursive: true })
-      if (corruptBackupPending) {
-        const backup = statsPath + '.corrupt-' + Date.now()
-        fs.renameSync(statsPath, backup)
-        corruptBackup = backup
-        corruptBackupPending = false
-      }
       fs.writeFileSync(tmp, JSON.stringify(data))
       fs.renameSync(tmp, statsPath)
       if (writeVersion === version) {
@@ -196,7 +230,7 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
   }
 
   function saveAsync() {
-    if (!statsPath || isDisposed()) return
+    if (!statsPath || readError || isDisposed()) return
     const expectedVersion = ++version
     const payload = JSON.stringify(data)
     const tmp = statsPath + '.tmp-' + process.pid + '-' + (++saveSeq)
@@ -204,12 +238,6 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
       if (isDisposed() || expectedVersion !== version) return
       try {
         await fs.promises.mkdir(path.dirname(statsPath), { recursive: true })
-        if (corruptBackupPending) {
-          const backup = statsPath + '.corrupt-' + Date.now()
-          await fs.promises.rename(statsPath, backup)
-          corruptBackup = backup
-          corruptBackupPending = false
-        }
         await fs.promises.writeFile(tmp, payload)
         if (isDisposed() || expectedVersion !== version) {
           try { await fs.promises.unlink(tmp) } catch { /* ignore */ }
@@ -232,7 +260,7 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
 
   function touch() {
     data.updatedAt = Date.now()
-    if (!statsPath || saveTimer) return
+    if (!statsPath || readError || saveTimer) return
     saveTimer = setTimeout(() => {
       saveTimer = null
       saveAsync()
@@ -272,6 +300,7 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
     const day = localDayKey()
     const today = data.days[day]
     const cfg = getPricing()
+    if (readError && (cfg.dailyCalls || cfg.dailyBudget)) return { error: readError }
     const [input, output, cache] = cfg.rates[JSON.stringify([cand.provider, cand.model])] ||
       [cfg.priceInputPerM, cfg.priceOutputPerM, cfg.priceCacheReadPerM]
     if (cfg.dailyCalls && today?.dispatched >= cfg.dailyCalls) return { error: 'DAILY_CALL_LIMIT' }
@@ -398,9 +427,10 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
       storage: {
         persistent: Boolean(statsPath),
         lastSavedAt: lastSavedAt || null,
-        lastSaveError,
-        loadedFromCorrupt: loadedCorrupt,
-        corruptBackupCreated: Boolean(corruptBackup || corruptBackupPending),
+        readError,
+        lastSaveError: readError || lastSaveError,
+        loadedFromCorrupt: loadedCorrupt && Boolean(corruptBackup),
+        corruptBackupCreated: Boolean(corruptBackup),
       },
       pricing: {
         configured: priced,
@@ -415,6 +445,7 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
   }
 
   function reset() {
+    if (readError) return { ok: false, persistent: true, error: readError }
     epoch += 1
     data.totals = emptyCounters()
     data.days = {}
@@ -426,6 +457,8 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
   return {
     get persistent() { return Boolean(statsPath) },
     get epoch() { return epoch },
+    get readError() { return readError },
+    retryRead,
     mark, reserve, recordOutcome,
     recordChoice,
     recordDropped,

@@ -55,16 +55,17 @@
 
 ## 🚀 快速开始
 
-### 方式一：通过 DSH CLI 从 npm 安装（推荐）
+### 方式一　从 npm 安装到 DSH Desktop
 
-在终端运行：
+打开一次 DSH Desktop，让应用初始化桌面配置。可以在「插件 → 添加插件」中按 npm 包名 `dsh-autocomplete-desktop` 安装。若已通过本地链接安装，请先核对代码来源，避免重复安装。
+
+如用命令行，先在 Desktop 中安装其自带的 `dsh` 命令，**完全退出 Desktop 后**再运行以下命令。通过 npm 单独安装的 `dsh` 无权修改 Desktop 配置。若有多个同名命令，可用 macOS / Linux 的 `type -a dsh` 或 PowerShell 的 `Get-Command dsh -All` 检查实际路径。详见 [DSH Desktop 官方说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop/README.md)。
 
 ```bash
-dsh plugin add dsh-autocomplete-desktop
+dsh plugin --profile desktop add dsh-autocomplete-desktop
 ```
 
-安装完成后，**完全退出并重新打开 DSH Desktop** 即可生效。  
-要安装特定版本，可在包名后附加版本号，例如 `dsh-autocomplete-desktop@1.1.1`。可在 [DSH 插件市场收录申请](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/26843) 查看审核状态。
+重新打开 Desktop，在「插件 → 我的」确认「对话预测」、蓝色气泡、版本和运行状态。若需要特定版本，请在包名后追加 `@版本号`，使用 [已发布的版本](https://www.npmjs.com/package/dsh-autocomplete-desktop?activeTab=versions)。
 
 ### 方式二：让 DSH 帮你自动安装
 
@@ -122,7 +123,7 @@ https://github.com/wphhyan/dsh-autocomplete-desktop
 
 | 设置项 | 默认值 | 说明 |
 | :--- | :---: | :--- |
-| 🔘 **启用自动补全** | 关 | 与工具栏 💬 气泡按钮同步；关闭后立即取消进行中的预测并撤下灰字 |
+| 🔘 **启用自动补全** | 关 | 关闭后本窗口立即撤下灰字。停用未确认时请重试，其他窗口仍可能继续请求 |
 | ⌨️ **按 Esc 忽略建议** | 开 | 关闭后由 DSH 自行处理 <kbd>Esc</kbd>（更接近 Codex 行为） |
 | 📂 **打开会话时自动补全** | 开 | 首次打开已有已完成问答的会话（含重启后）时自动预测一次 |
 | 🔢 **上下文轮数** | `3 轮` | 可选 `1–5` 轮，共用 `maxInputChars` 字符上限 |
@@ -134,7 +135,9 @@ https://github.com/wphhyan/dsh-autocomplete-desktop
 
 ## 🔒 隐私、费用与排错
 
-- 🔐 **发送内容**：仅读取当前会话已完成问答的**纯文本**；自动排除未发送草稿、推理（Reasoning）块、工具参数和图片。默认优先调用当前会话正在使用的模型，未指定模型且缺少会话模型时从目录选择候选。
+多窗口只提交编辑过的配置项。遇到同一项冲突，请核实新值后再决定是否重新保存。配置文件读取失败时预测暂停，统计不可读且设置了每日上限时暂停调用。请检查文件后在设置中重新读取。详见[恢复步骤](./docs/INSTALL.md#故障恢复)。
+
+- 🔐 **发送内容**：仅读取当前会话已完成问答的**纯文本**；自动排除未发送草稿、推理（Reasoning）块、工具参数和图片。自动模式优先读取当前会话的模型。无法确认服务商时默认暂停，只有明确选择「允许跨服务商」才会从目录另选服务商。固定模型仍然优先。
 - 💳 **费用提示**：单次预测最多尝试 **4 个**候选模型。每个收到请求的服务商都可能产生费用（包含主动留空、取消或超时的请求），开启前请确认允许接收对话的模型服务商。
 - 📊 **统计隐私**：统计文件（默认 `~/.dsh/composer-autocomplete-stats.json`）**只存数字计数**，绝不记录提示词、建议正文、聊天内容或会话 ID。口径说明见 [对照实验与统计口径](./docs/EXPERIMENT.md)。
 
@@ -154,7 +157,7 @@ https://github.com/wphhyan/dsh-autocomplete-desktop
 
 | 配置键 | 默认值 | 说明 |
 | :--- | :--- | :--- |
-| `provider` · `model` | `auto` | 优先使用当前会话模型，必要时查询 DSH 模型目录 |
+| `provider` · `model` | `auto` | 跟随会话模型。默认不向未知服务商发送对话 |
 | `maxOutputTokens` | `512` | 单次候选输出上限；触发上限截断的内容会被丢弃 |
 | `maxSuggestionChars` | `120` | 单条灰字建议的最大字符数 |
 | `maxInputChars` | `3600` | 近期完整问答的总字符上限 |
@@ -182,11 +185,18 @@ config:
 
 ## 🧪 开发与测试
 
-本项目零外部运行时依赖，在仓库根目录使用 **Node.js 18+** 即可直接校验与运行全部测试：
+本项目零外部运行时依赖，在仓库根目录使用 **Node.js 18+** 即可运行基础检查和单元测试。
 
 ```bash
 npm run check
 npm test
+```
+
+打包验收另需两个测试依赖和系统的 `tar`。以下命令在临时目录解包验证，无需登录或发布。
+
+```bash
+npm install --no-save --package-lock=false --ignore-scripts semver@7.8.6 yaml@2.9.1
+npm run test:package
 ```
 
 测试套件覆盖宿主事件、客户端槽位与快捷键、稳定性与超时边界、多窗口偏好同步、来源比对与上下文预算控制。

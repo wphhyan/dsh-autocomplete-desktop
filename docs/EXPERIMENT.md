@@ -51,7 +51,7 @@ V2.7 要求区分用户表达的意愿和助手提出的方案。判断措辞时
 2. 不同条件尽量用**同一类任务**、相似的会话长度，并保持账号/模型一致。
 3. 比较每组的原样采纳率、修改后采纳率、完全忽略率与 token 成本。不要只看“被采纳的总数”——采纳可能只是用户懒得改。
 4. 当前版本不做自动随机分组；提示词版本桶需要人工改 `PROMPT_VERSION` 并分别收集数据。统计可在页面点「清空统计」或 `POST /composer-autocomplete/stats/reset`（body `{"action":"reset"}`）归零。
-5. 统计默认只在 Host 进程内维护并延时写入统计文件（约 150ms 防抖，退出时刷新）；跨 DSH 重启保留。清空会同步写盘：未启用持久化返回 `persisted:false`，配置了路径但写盘失败时接口返回 HTTP 500 / `ok:false`，面板显示「统计写盘失败（仅保存在内存）」，不会假装成功。损坏的统计文件会先改名备份为 `.corrupt-<时间戳>` 再重新开始；`/stats.storage` 暴露 `lastSavedAt / lastSaveError / loadedFromCorrupt / corruptBackupCreated`。
+5. 统计默认只在 Host 进程内维护并延时写入统计文件（约 150ms 防抖，退出时刷新）；跨 DSH 重启保留。清空会同步写盘：未启用持久化返回 `persisted:false`，配置了路径但写盘失败时接口返回 HTTP 500 / `ok:false`，面板显示「统计写盘失败（仅保存在内存）」，不会假装成功。若启用了每日调用或预算限制，损坏的统计文件将保留原状并暂停预测，修复后可从设置重读。未设限且配置正常时，损坏的统计文件会先改名备份为 `.corrupt-<时间戳>` 再重新开始；`/stats.storage` 暴露 `lastSavedAt / lastSaveError / loadedFromCorrupt / corruptBackupCreated`。
 
 清空后，清空前已经开始的预测及相关采纳、忽略、撤销不会再算入新统计。统计重置不影响模型服务端的用量或账单。
 

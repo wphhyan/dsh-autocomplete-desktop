@@ -55,16 +55,17 @@ After a completed reply, the empty composer suggests your next message in subtle
 
 ## 🚀 Getting Started
 
-### Option 1: Install from npm with the DSH CLI (Recommended)
+### Option 1 · Install the npm package in DSH Desktop
 
-Run in your terminal:
+Open DSH Desktop once to initialize its profile. Use **Plugins → Add plugin** and enter the npm package name `dsh-autocomplete-desktop`. If you already have a local link, check its source before installing another copy.
+
+For command-line installation, use the **CLI installed by Desktop** and **fully quit Desktop before running the command**. The npm-installed DSH CLI cannot manage the Desktop profile. Check which command is active with `type -a dsh` on macOS/Linux or `Get-Command dsh -All` in PowerShell. See the [Desktop guide](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop/README.md).
 
 ```bash
-dsh plugin add dsh-autocomplete-desktop
+dsh plugin --profile desktop add dsh-autocomplete-desktop
 ```
 
-Then **fully quit and reopen DSH Desktop**.  
-To install a specific release, append its version to the package name, for example `dsh-autocomplete-desktop@1.1.1`. See the [DSH Plugin Market submission](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/26843) for listing status.
+Reopen Desktop and check the plugin name, blue speech bubble, version and running status under **Plugins → My plugins**. Append `@version` to the package name to install a [specific published version](https://www.npmjs.com/package/dsh-autocomplete-desktop?activeTab=versions).
 
 ### Option 2: Ask DSH to Install It
 
@@ -154,7 +155,7 @@ Adjust live in **Settings → Autocomplete** or on the plugin detail page. Upgra
 
 ## 🔒 Privacy, Costs & Troubleshooting
 
-- 🔐 **Data Sent**: Only plain text from completed turns in the current session — excluding unsent drafts, reasoning blocks, tool payloads, and images. Tries the current session model first by default, using the catalog if no model is known. Since 1.0.1 retries default to off. Choose same-provider or cross-provider fallback in Settings to opt in. Disabling clears cached exchanges. Re-enabling with prediction on open allows history to be read again.
+- 🔐 **Data Sent**: Only plain text from completed turns in the current session — excluding unsent drafts, reasoning blocks, tool payloads, and images. Auto follows the current session model. If the provider is unknown, suggestions pause unless you have explicitly allowed other providers. Since 1.0.1 retries default to off. Choose same-provider or cross-provider fallback in Settings to opt in. Disabling clears cached exchanges. Re-enabling with prediction on open allows history to be read again.
 - 💳 **Model Costs**: Up to **4** candidates may be attempted per prediction. Any provider that receives a request may charge for it, even if the call abstains, times out, or is canceled.
 - 📊 **Statistics Privacy**: Local stats (`~/.dsh/composer-autocomplete-stats.json` by default) store **numeric counters only** — never prompts, suggestions, chat messages, or session IDs.
 
@@ -174,7 +175,7 @@ Edit the existing `config` block in [cordis.patch.yml](./cordis.patch.yml) and *
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
-| `provider` · `model` | `auto` | Try the session model first; fall back to DSH catalog if needed |
+| `provider` · `model` | `auto` | Follow the session model. Allowing other providers enables catalog selection if the provider is unknown |
 | `maxOutputTokens` | `512` | Output token cap per candidate; truncated replies stay hidden |
 | `maxSuggestionChars` | `120` | Maximum characters for a single suggestion |
 | `maxInputChars` | `3600` | Character budget for recent full exchanges |
@@ -198,6 +199,10 @@ config:
 
 ---
 
+### Recovering settings
+
+Windows submit only edited fields. Review any conflicts before saving again. If settings cannot be read, predictions pause. Unreadable stats pause calls when a daily limit is set. Check permissions and file contents, then reload in Settings. Back up and reset a damaged configuration only if you want to restore defaults. If disabling is unconfirmed, retry in Settings. Other windows may still make predictions.
+
 ## 🧪 Development & Testing
 
 Zero runtime dependencies. Run checks and unit tests with **Node.js 18+**:
@@ -205,6 +210,13 @@ Zero runtime dependencies. Run checks and unit tests with **Node.js 18+**:
 ```bash
 npm run check
 npm test
+```
+
+To verify the packed archive, use the system `tar` and two test-only dependencies. This runs locally without publishing.
+
+```bash
+npm install --no-save --package-lock=false --ignore-scripts semver@7.8.6 yaml@2.9.1
+npm run test:package
 ```
 
 Synthetic tests cover host events, client slots & shortcuts, stability & hard timeouts, multi-window sync, provenance diffing, and context budgeting.

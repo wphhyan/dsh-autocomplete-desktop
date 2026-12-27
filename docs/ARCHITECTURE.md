@@ -1,4 +1,4 @@
-# 架构与接口说明 · 1.1.1
+# 架构与接口说明 · 1.1.4
 
 `index.js`（及 `src/{provenance,prompt,config,stats,models,events}.js`）在 DSH 宿主内跟踪会话、调用 `ctx.llm` 和提供同源 HTTP / SSE 接口。`client.js` 通过 DSH 模块表使用 React，负责设置、占位文字和键盘交互。使用方法见 [README](../README.md)。
 
@@ -19,7 +19,7 @@
 - 明确请预测器发言或投票时，插件会在本地留空，计为一次 `ABSTAIN`，不调用模型。普通技术讨论仍可预测。若候选改写授权含义，或照搬上一条已采纳建议的长句首尾，插件也可能留空。还会检查候选是否复读最近 3 轮里有采纳记录的长句，或把明确暂缓发送、修改、选择的要求误当作同意。后置过滤只能覆盖部分措辞，已调用的模型仍可能产生费用。
 - 本轮采纳快照与实际消息前缀完全匹配，且新增内容只有括号内的疑问符号、明确拒绝或犹豫时，命中批注规则会本地留空。此轮只在预测侧保留手打批注，回复缩为省略标记，防止旧提案从近期记录或早期摘要重新进入预测。统计仍按修改后采纳计，原生会话不变。普通括号补充和无采纳快照的消息不套用此规则。
 
-- 优先试已配置的组合或当前会话模型。默认只尝试首选模型。fallback 可选 strict、same、any，分别表示只用首选、同服务商回退和允许跨服务商。需要时才查询模型目录，优先轻量文本模型。总计最多 4 个候选。`provider` 和 `model` 默认均为 `auto`。
+- 优先使用固定模型或当前会话模型。实时事件没有提供模型时，尝试读取 `session.requestHeader()?.config` 中的服务商与模型标识。无法确认服务商时，`strict` 和 `same` 返回 `NO_SESSION_MODEL`，仅 `any` 允许跨服务商从目录选择。默认只尝试首选模型。fallback 可选 strict、same、any，分别表示只用首选、同服务商回退和允许跨服务商。需要时才查询模型目录，优先轻量文本模型。总计最多 4 个候选。`provider` 和 `model` 默认均为 `auto`。
 - `timeoutMs` 默认 25000，覆盖模型目录、准备和流式输出。超时后宿主结算并请求停止，迟到的结果失效；剩余预算不足时跳过后续回退候选以避免无效计费。上游是否停止执行及计费取决于提供商。切换设置、新一轮或卸载导致的取消不算已完成预测。
 - `status` 是当前状态，取 `idle`、`generating`、`ready` 或 `error`。`outcome` 是已结算结果，取 `PREDICTED`、`ABSTAIN`、`TIMEOUT` 或 `ERROR`。留空不触发错误或候选重试。多行候选、超过字符上限的建议、因输出上限中断的回复和明显代答等也计入 `ABSTAIN`。
 
@@ -44,7 +44,8 @@
 | `POST /provenance` | `{sessionId, kind:"accept", suggestionId, text, epoch}` | 匹配当前建议并保存采纳快照。迟到或不匹配时返回 `ignored:true` |
 | `POST /dismiss` | `{sessionId, id, epoch}` 或 `{sessionId, errorId, epoch}` | 分别撤下匹配的建议或错误。缺少目标、过期或不匹配时返回 `ignored:true` |
 | `GET /models` | 可选 `?refresh=1` | 返回过滤非文本模型并按轻量优先排序的候选模型目录与当前生效的 `provider`/`model` |
-| `GET / POST /config` | `GET` 无参；`POST` 传 `{provider, model, fallback, priceInputPerM, priceOutputPerM, priceCacheReadPerM, currency}` 或 `{"reset":true}` | 读写 `~/.dsh/composer-autocomplete-config.json`（覆盖 `cordis.patch.yml` 默认值），实时生效免重启；切换模型时清除旧建议 |
+| `GET / POST /config` | GET 返回配置、`settingsEpoch` 和 `configRevision`。POST 只提交修改项，携带对应的 `baseEpoch` 与 `baseRevision` | 不同字段可合并。同一字段或宿主代次冲突返回 409 和最新配置。旧客户端可省略两个版本字段。读失败时拒绝保存 |
+| `POST /storage/retry` | `{"action":"retry"}` 重读异常文件。`{"action":"backup-reset","target":"config"}` 仅适用于已确认损坏的配置 | 原配置可正常读取时拒绝复位。备份失败则保持锁定。配置或受限额约束的统计不可读时暂停预测，重读不直接触发请求 |
 | `GET /status` | 无 | 返回设置、`promptVersion`、`config`、`present` 及 `sessions`。包含会话标识、模型和错误诊断，避免对外公开 |
 | `GET /stats` | 无 | 按 `today`、`totals`、`variants` 展示计数和比率，含 `pricing`、`storage` 和持久化状态 |
 | `POST /stats/reset` | `{"action":"reset"}` | 清空全部统计，取消生成中的预测，保留已显示的建议和草稿。未开启持久化时 `persisted:false`，写盘失败返回 HTTP 500 |
@@ -53,4 +54,4 @@
 
 ## 开发验证
 
-在源码目录执行 `npm run check` 和 `npm test`。合成用例覆盖宿主事件、历史竞态、输入预算、短记忆范围、超时与迟到结果、来源比对、统计重置、拒绝标记、插件槽位、快捷键和窗口同步。真实模型的预测表现与桌面加载需要单独验证。
+在源码目录执行 `npm run check` 和 `npm test`。按 [README](../README.md) 安装测试依赖即可运行 `npm run test:package` 检查真实压缩包和宿主版本范围。合成用例覆盖宿主事件、历史竞态、输入预算、短记忆范围、超时与迟到结果、来源比对、统计重置、拒绝标记、插件槽位、快捷键和窗口同步。真实模型的预测表现与桌面加载需要单独验证。

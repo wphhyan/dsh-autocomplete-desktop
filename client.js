@@ -78,6 +78,7 @@ window.__ModuleLoader__.load({
       PRICE_REQUIRED: '启用每日预算后，请填写输入和输出单价。',
       TIMEOUT: '预测超时，请检查网络或调高超时时间。',
       NO_MODEL: '没有可用模型，请在自动补全设置中选择预测模型。',
+      NO_SESSION_MODEL: '尚未确认当前会话的服务商。请等待会话模型就绪，或在自动补全设置中指定模型。',
       NO_RESULT: '未收到预测结果，请稍后再试。',
       LLM_UNAVAILABLE: '模型服务不可用，请检查 DSH 的模型配置。',
       AUTH_FAILED: '模型认证失败，请检查服务商的登录状态或密钥。',
@@ -102,7 +103,7 @@ window.__ModuleLoader__.load({
       statsReset: '清空统计',
       statsResetConfirm: '确认清空？',
       statsResetTitle: '清空所有预测统计（不可恢复）',
-      STATS_READ_FAILED: '统计读取失败，请检查文件权限后重试。',
+      STATS_READ_FAILED: '统计读取失败。请检查文件权限后，在自动补全设置中重新读取。设有每日限额时暂停预测。',
       STATS_WRITE_FAILED: '统计仅保留在内存中，请检查磁盘空间和写入权限。',
       statsRequestError: '无法读取统计，请检查 DSH 连接后重试。',
       statsResetError: '无法确认统计是否已清空，请刷新后查看。',
@@ -110,7 +111,7 @@ window.__ModuleLoader__.load({
       statsCostHint: '费用只统计已上报用量且有单价的部分。可在「模型与费用」设置单价，0 表示未配置。',
       modelGroup: '模型与费用',
       modelSelectLabel: '预测模型',
-      modelSelectDesc: '默认自动优先使用当前会话模型；也可固定指定更轻、更便宜的模型，保存后立即生效，无需重启 DSH，升级不覆盖。',
+      modelSelectDesc: '自动模式优先使用当前会话模型。无法确认服务商时，只有选择「允许跨服务商」才会从模型列表中自动选择。也可固定指定模型，保存后立即生效。',
       modelAutoOption: '自动（优先当前会话模型）',
       modelRefresh: '刷新列表',
       pricingLabel: '估算单价（每百万 token）',
@@ -122,9 +123,17 @@ window.__ModuleLoader__.load({
       pricingSave: '保存单价',
       configTemporary: '仅本次生效，重启后恢复默认配置',
       syncError: '设置未同步，请重试',
+      disablePending: '本窗口已停止预测，宿主尚未确认停用，其他窗口仍可能发起预测。',
       policy: '失败回退范围', strict: '仅首选模型', same: '同一服务商', any: '允许跨服务商',
       configSaved: '已保存并即时生效',
       CONFIG_WRITE_FAILED: '配置未保存，请检查磁盘空间和写入权限后重试。',
+      CONFIG_READ_FAILED: '配置读取失败，已暂停预测。请检查文件权限后，在自动补全设置中重新读取。',
+      CONFIG_RECOVERY_FAILED: '无法安全备份或重置，请先重读或检查文件权限。',
+      CONFIG_CONFLICT: '其他窗口已修改配置。已保留你的输入，确认覆盖后请再次保存或重新选择。',
+      retryStorage: '重新读取配置和统计',
+      backupReset: '备份损坏的配置并恢复默认值',
+      confirmBackupReset: '确认备份并恢复默认配置？',
+      recoveryError: '无法确认恢复结果，请检查 DSH 连接后重新读取。',
       configLoadError: '模型和费用设置读取失败。',
       retryConfig: '重新读取设置',
       configInvalid: '配置无效，请检查单价和调用限制的取值。',
@@ -184,6 +193,7 @@ window.__ModuleLoader__.load({
       PRICE_REQUIRED: 'Set input and output prices to use the daily budget.',
       TIMEOUT: 'Prediction timed out. Check your connection or increase the timeout.',
       NO_MODEL: 'No model available. Select a prediction model in Autocomplete settings.',
+      NO_SESSION_MODEL: 'The session provider is unknown. Wait for the session model or select a model in Autocomplete settings.',
       NO_RESULT: 'No prediction received. Try again later.',
       LLM_UNAVAILABLE: 'Model service unavailable. Check your DSH model settings.',
       AUTH_FAILED: 'Model authentication failed. Check your provider sign-in or API key.',
@@ -208,7 +218,7 @@ window.__ModuleLoader__.load({
       statsReset: 'Reset stats',
       statsResetConfirm: 'Confirm reset?',
       statsResetTitle: 'Clear all prediction statistics (cannot be undone)',
-      STATS_READ_FAILED: 'Could not read the stats file. Check file permissions and try again.',
+      STATS_READ_FAILED: 'Could not read stats. Check file permissions and reload in Autocomplete settings. Predictions pause when daily limits apply.',
       STATS_WRITE_FAILED: 'Stats are in memory only. Check disk space and write permissions.',
       statsRequestError: 'Could not load stats. Check your DSH connection and try again.',
       statsResetError: 'Could not confirm the reset. Refresh to check your stats.',
@@ -216,7 +226,7 @@ window.__ModuleLoader__.load({
       statsCostHint: 'Estimates include only reported usage with a known price. Set prices under Model & Pricing. A zero means unset.',
       modelGroup: 'Model & Pricing',
       modelSelectLabel: 'Prediction model',
-      modelSelectDesc: 'Defaults to following the current session model. Pin a lighter or cheaper model here to apply immediately without restarting DSH; overrides survive upgrades.',
+      modelSelectDesc: 'Auto follows the current session model. If its provider is unknown, Auto can choose from the catalog only with “Allow other providers”. You can also pin a model here. Changes take effect immediately.',
       modelAutoOption: 'Auto (follow current session model)',
       modelRefresh: 'Refresh',
       pricingLabel: 'Pricing (per 1M tokens)',
@@ -228,9 +238,17 @@ window.__ModuleLoader__.load({
       pricingSave: 'Save pricing',
       configTemporary: 'Applied for this session only',
       syncError: 'Settings not synced. Retry',
+      disablePending: 'Predictions stopped in this window. The host has not confirmed the change. Other windows may still request predictions.',
       policy: 'Fallback scope', strict: 'First model only', same: 'Same provider', any: 'Allow other providers',
       configSaved: 'Saved and applied',
       CONFIG_WRITE_FAILED: 'Settings were not saved. Check disk space and write permissions, then retry.',
+      CONFIG_READ_FAILED: 'Could not read settings. Predictions are paused. Check file permissions and reload in Autocomplete settings.',
+      CONFIG_RECOVERY_FAILED: 'Could not safely back up or reset settings. Try reloading or check file permissions.',
+      CONFIG_CONFLICT: 'Another window changed these settings. Your edits are still here. Save or select again to confirm an overwrite.',
+      retryStorage: 'Reload settings and stats',
+      backupReset: 'Back up damaged settings and restore defaults',
+      confirmBackupReset: 'Confirm backup and reset to defaults?',
+      recoveryError: 'Could not confirm recovery. Check your DSH connection and reload.',
       configLoadError: 'Could not load model and pricing settings.',
       retryConfig: 'Retry loading settings',
       configInvalid: 'Invalid settings. Check your rates and call limits.',
@@ -338,6 +356,7 @@ window.__ModuleLoader__.load({
     let settingsRevision = -1
     let settingsGeneration = 0
     let writing = null
+    const pendingSettings = new Map()
     const pollOwners = new Map()
     const dismissed = new Map() // latest rejected suggestion id for each session
     const enabledListeners = new Set()
@@ -349,7 +368,7 @@ window.__ModuleLoader__.load({
     let statsSnapshot = { data: null, error: '' }
     let statsUi = { scope: 'today', resetArmed: false }
     let configUi = {
-      loaded: false, fallback: 'strict', syncFailed: false,
+      loaded: false, fallback: 'strict', syncFailed: false, disablePending: false,
       models: [],
       provider: 'auto',
       model: 'auto',
@@ -412,29 +431,69 @@ window.__ModuleLoader__.load({
     function clearConfigSavedTimer() {
       if (configSavedTimer) { clearTimeout(configSavedTimer); configSavedTimer = null }
     }
-    async function loadConfigView() {
-      if (configUi.saving) return
+    // Keep a draft's original revision across background refreshes. Model
+    // prices belong to a specific route even if another window switches it.
+    const drafts = new Map()
+    const draftKey = (key, c) => key.startsWith('rate')
+      ? JSON.stringify([key, c.provider, c.model]) : key
+    let configBase = {}
+    function editField(key, value) {
+      const id = draftKey(key, configUi)
+      drafts.set(id, { value, base: drafts.get(id)?.base ?? configBase })
+      patchConfigUi({ [key]: value })
+    }
+    function syncConfig(j) {
+      const c = j.config
+      configBase = Number.isSafeInteger(j.configRevision) && typeof j.settingsEpoch === 'string'
+        ? { baseRevision: j.configRevision, baseEpoch: j.settingsEpoch } : {}
+      const view = {
+        ...limitsView(c), ...ratesView(c), currency: String(c.currency || '¥'),
+        priceInputPerM: String(c.priceInputPerM ?? 0),
+        priceOutputPerM: String(c.priceOutputPerM ?? 0),
+        priceCacheReadPerM: String(c.priceCacheReadPerM ?? 0),
+      }
+      for (const key of Object.keys(view)) {
+        const draft = drafts.get(draftKey(key, c))
+        if (draft) view[key] = draft.value
+      }
+      patchConfigUi({
+        ...(!j.readError ? { confirmReset: null } : {}),
+        ...view, readError: Boolean(j.readError), loaded: !j.readError,
+        provider: c.provider || 'auto', model: c.model || 'auto', fallback: c.fallback || 'strict',
+      })
+    }
+    async function loadConfigView(background = false) {
+      if (configUi.saving || configUi.recovering) return
       const request = ++configRequest
-      patchConfigUi({ loaded: false, error: '' })
+      if (!background) patchConfigUi({ loaded: false, error: '' })
       try {
         const res = await fetch(API + '/config', { cache: 'no-store' })
         const j = await res.json()
         if (request !== configRequest) return
-        if (!res.ok || !j?.ok || !j.config) return patchConfigUi({ error: 'configLoadError' })
-        const c = j.config
-        patchConfigUi({
-          ...limitsView(c), ...ratesView(c), loaded: true, fallback: c.fallback || 'strict',
-          provider: String(c.provider || 'auto'),
-          model: String(c.model || 'auto'),
-          currency: String(c.currency || '¥'),
-          priceInputPerM: String(c.priceInputPerM ?? 0),
-          priceOutputPerM: String(c.priceOutputPerM ?? 0),
-          priceCacheReadPerM: String(c.priceCacheReadPerM ?? 0),
-          error: j.lastSaveError ? 'CONFIG_WRITE_FAILED' : '',
-        })
+        if (!res.ok || !j?.ok || !j.config) throw new Error()
+        syncConfig(j)
+        if (!background || configUi.error === 'configLoadError') {
+          patchConfigUi({ error: j.lastSaveError ? 'CONFIG_WRITE_FAILED' : '' })
+        }
       } catch {
-        if (request === configRequest) patchConfigUi({ error: 'configLoadError' })
+        if (request === configRequest && !background) patchConfigUi({ error: 'configLoadError' })
       }
+    }
+    async function recoverStorage(target) {
+      if (configUi.recovering || configUi.saving) return
+      configRequest++
+      patchConfigUi({ recovering: true, confirmReset: null, recoveryError: '' })
+      const body = target ? { action: 'backup-reset', target } : { action: 'retry' }
+      let error = ''
+      try {
+        const res = await fetch(API + '/storage/retry', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        })
+        const j = await res.json()
+        if (!res.ok || !j?.ok) error = j?.error === 'CONFIG_RECOVERY_FAILED' ? j.error : 'recoveryError'
+      } catch { error = 'recoveryError' }
+      patchConfigUi({ recovering: false, recoveryError: error })
+      await Promise.all([loadConfigView(), loadStatsView()])
     }
     async function loadModelsView(refresh = false) {
       const request = ++modelsRequest
@@ -446,42 +505,58 @@ window.__ModuleLoader__.load({
         patchConfigUi({ models: j.models })
       } catch { /* catalog unavailable */ }
     }
-    async function saveRuntimeConfig(patch) {
-      if (!configUi.loaded || configUi.saving) return
+    async function saveRuntimeConfig(fields) {
+      if (!configUi.loaded || configUi.saving || configUi.recovering) return
+      const submitted = new Map()
+      const patch = {}
+      let base = configBase
+      for (const [key, value] of Object.entries(fields)) {
+        if (['provider', 'model', 'fallback'].includes(key)) { patch[key] = value; continue }
+        const keys = key === 'modelRate' ? ['rateInput', 'rateOutput', 'rateCache'] : [key]
+        for (const field of keys) {
+          const id = draftKey(field, configUi)
+          const draft = drafts.get(id)
+          if (!draft) continue
+          submitted.set(id, draft)
+          patch[key] = value
+          if (draft.base.baseEpoch !== configBase.baseEpoch || draft.base.baseRevision < base.baseRevision) base = draft.base
+        }
+      }
+      if (!Object.keys(patch).length) return
       clearConfigSavedTimer()
-      const submitted = configUi
+      configRequest++ // a read begun before the save cannot roll back this response
       patchConfigUi({ saving: true, savedMessage: '', error: '' })
       try {
         const res = await fetch(API + '/config', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(patch),
+          body: JSON.stringify({ ...patch, ...base }),
         })
         const j = await res.json().catch(() => null)
+        if (res.status === 409 && j?.error === 'CONFIG_CONFLICT' && j.config) {
+          syncConfig(j)
+          // A second, explicit save confirms the overwrite of this group only.
+          for (const id of submitted.keys()) {
+            const draft = drafts.get(id)
+            if (draft) draft.base = configBase
+          }
+          patchConfigUi({ saving: false, error: 'CONFIG_CONFLICT' })
+          return
+        }
         if (!res.ok || !j?.ok || !j.config) {
           const error = j?.error === 'CONFIG_WRITE_FAILED' ? 'CONFIG_WRITE_FAILED'
             : res.status === 400 ? 'configInvalid' : 'configSaveError'
           patchConfigUi({ saving: false, error })
           return
         }
-        const c = j.config
+        for (const [id, draft] of submitted) if (drafts.get(id) === draft) drafts.delete(id)
+        syncConfig(j)
+        for (const id of submitted.keys()) {
+          const newer = drafts.get(id)
+          if (newer) newer.base = configBase
+        }
         const tr = runtime.t
-        // Each save button owns its own fields. Preserve edits made during a request.
-        const unchanged = fields => Object.fromEntries(Object.entries(fields)
-          .filter(([key]) => configUi[key] === submitted[key]))
-        const changedModel = c.provider !== submitted.provider || c.model !== submitted.model
         patchConfigUi({
-          ...(patch.timeoutMs !== undefined ? unchanged(limitsView(c)) : {}),
-          ...(changedModel ? ratesView(c) : patch.modelRate ? unchanged(ratesView(c)) : {}),
-          loaded: true, fallback: c.fallback || 'strict',
           saving: false,
-          provider: String(c.provider || 'auto'),
-          model: String(c.model || 'auto'),
-          ...(patch.currency !== undefined ? unchanged({
-            currency: String(c.currency || '¥'),
-            priceInputPerM: String(c.priceInputPerM ?? 0),
-            priceOutputPerM: String(c.priceOutputPerM ?? 0),
-            priceCacheReadPerM: String(c.priceCacheReadPerM ?? 0),
-          }) : {}),
           savedMessage: tr ? tr(j.persisted === false ? 'configTemporary' : 'configSaved') : 'Saved',
           error: '',
         })
@@ -539,6 +614,7 @@ window.__ModuleLoader__.load({
       if (!changed && !changedPrefs) return
       const invalidate = !on || next.memory !== prefs.memory || next.contextTurns !== prefs.contextTurns
       enabled = on
+      if (changed && !on) for (const owner of pollOwners.values()) owner.pause()
       if (changedPrefs) prefs = next
       if (save) {
         try {
@@ -608,16 +684,21 @@ window.__ModuleLoader__.load({
         clearLocalSuggestions()
       }
       if (data.settingsRevision < settingsRevision) return false
-      const next = { ...prefs, openSession: data.predictOnOpen, contextTurns: normalizeTurns(data.contextTurns), memory: data.memory }
+      const matches = () => enabled === data.enabled && prefs.openSession === data.predictOnOpen &&
+        prefs.contextTurns === normalizeTurns(data.contextTurns) && prefs.memory === data.memory
       if (data.settingsRevision === settingsRevision) {
         // A storage event may already have announced a change whose PATCH
         // has not made it to the Host yet. Never roll the UI back on a tie.
-        return enabled === data.enabled && prefs.openSession === next.openSession &&
-          prefs.contextTurns === next.contextTurns && prefs.memory === next.memory
+        return matches()
       }
       settingsRevision = data.settingsRevision
-      installSettings(data.enabled, next)
-      return true
+      // A new revision can acknowledge a different field. Keep unconfirmed
+      // choices and never offer a suggestion generated with stale preferences.
+      const value = key => pendingSettings.get(key)?.body[key] ?? data[key]
+      installSettings(value('enabled'), {
+        ...prefs, openSession: value('predictOnOpen'), contextTurns: normalizeTurns(value('contextTurns')), memory: value('memory'),
+      })
+      return matches()
     }
 
     // Serialize clicks so even rapid off/on/off edits reach the Host in order.
@@ -625,7 +706,18 @@ window.__ModuleLoader__.load({
     const refreshStreams = () => {
       for (const owner of pollOwners.values()) owner.refresh?.()
     }
-    let failedPatch = null
+    function updateSyncStatus() {
+      const syncFailed = [...pendingSettings.values()].some(entry => entry.failed)
+      const disablePending = pendingSettings.get('enabled')?.body.enabled === false
+      if (configUi.syncFailed !== syncFailed || configUi.disablePending !== disablePending) {
+        patchConfigUi({ syncFailed, disablePending })
+      }
+    }
+    function retrySettings() {
+      for (const entry of [...pendingSettings.values()]) {
+        if (entry.failed) sendSettings(entry.body.init ? null : entry.body)
+      }
+    }
     function sendSettings(patch, retry = true) {
       if (!patch && writing) return
       const generation = ++settingsGeneration
@@ -636,10 +728,17 @@ window.__ModuleLoader__.load({
         if (Number.isInteger(saved?.contextTurns)) body.contextTurns = prefs.contextTurns
         if (typeof saved?.memory === 'boolean') body.memory = prefs.memory
       }
+      // Explicit choices are single-field patches. A newer choice for the
+      // same field cancels both queued work and timers for the old one.
+      const key = patch ? Object.keys(patch)[0] : 'init'
+      const entry = { body, failed: false }
+      pendingSettings.set(key, entry)
+      updateSyncStatus()
+      const current = () => runtime.ctx && pendingSettings.get(key) === entry
       const previous = writing
       const request = (async () => {
         if (previous) await previous
-        if (!runtime.ctx) return
+        if (!current()) return
         const ctrl = new AbortController()
         const timeout = setTimeout(() => ctrl.abort(), MAX_AGE_MS)
         try {
@@ -649,20 +748,20 @@ window.__ModuleLoader__.load({
           })
           if (!res.ok) throw new Error('HTTP ' + res.status)
           const data = await res.json()
-          if (generation === settingsGeneration) {
-            receiveSettings(data)
-            failedPatch = null
-            if (configUi.syncFailed) patchConfigUi({ syncFailed: false })
-          }
+          if (!current()) return
+          if (!data?.ok || (patch && data[key] !== body[key])) throw new Error('unconfirmed setting')
+          pendingSettings.delete(key)
+          if (data.settingsReady) pendingSettings.delete('init')
+          if (generation === settingsGeneration) receiveSettings(data)
+          updateSyncStatus()
         } catch {
+          if (!current()) return
           warn('state update failed')
-          if (generation === settingsGeneration && runtime.ctx) {
-            failedPatch = body
-            patchConfigUi({ syncFailed: true })
-            if (retry) setTimeout(() => {
-              if (runtime.ctx && failedPatch === body && generation === settingsGeneration) sendSettings(body, false)
-            }, 500)
-          }
+          entry.failed = true
+          updateSyncStatus()
+          if (retry) setTimeout(() => {
+            if (current()) sendSettings(patch, false)
+          }, 500)
         } finally {
           clearTimeout(timeout)
         }
@@ -738,12 +837,14 @@ window.__ModuleLoader__.load({
 
     // Older hosts may include the original provider response, even in an error code.
     const predictionErrors = new Set([
-      'DAILY_BUDGET', 'DAILY_CALL_LIMIT', 'PRICE_REQUIRED', 'TIMEOUT', 'NO_MODEL',
+      'DAILY_BUDGET', 'DAILY_CALL_LIMIT', 'PRICE_REQUIRED', 'TIMEOUT', 'NO_MODEL', 'NO_SESSION_MODEL',
+      'CONFIG_READ_FAILED', 'STATS_READ_FAILED',
       'NO_RESULT', 'LLM_UNAVAILABLE', 'AUTH_FAILED', 'RATE_LIMITED', 'ACCOUNT_QUOTA', 'MODEL_UNAVAILABLE', 'PROVIDER_ERROR',
     ])
     function predictionMessage(t, payload) {
       if (!predictionErrors.has(payload.error)) return t('PROVIDER_ERROR')
       const message = t(payload.error)
+      if (payload.error === 'CONFIG_READ_FAILED' || payload.error === 'STATS_READ_FAILED') return message
       const { provider, model } = payload.errorModel || {}
       const validId = id => typeof id === 'string' && /^[\p{L}\p{N}_][\p{L}\p{N}._/@:+-]{0,119}$/u.test(id) && !id.includes('//')
       return validId(provider) && validId(model) ? message + ' (' + provider + '/' + model + ')' : message
@@ -918,9 +1019,9 @@ window.__ModuleLoader__.load({
         const eligible = props.useInput ? props.useInput(input =>
           input?.draft === '' && !input.attachmentIds?.length && input.phase === 'plain') : true
         const issue = sid ? issues.get(sid) : null
-        const syncFailed = useConfigUi().syncFailed
+        const { syncFailed, disablePending } = useConfigUi()
         const busy = Boolean(on && sid && generatingSessions.has(sid))
-        const title = (on ? t('toggleOnTitle') : t('toggleOffTitle')) +
+        const title = (disablePending ? t('disablePending') : on ? t('toggleOnTitle') : t('toggleOffTitle')) +
           (syncFailed ? ' ⚠ ' + t('syncError') : '') +
           (busy ? t('toggleBusySuffix') : '') +
           (issue ? '\n' + t('errorPrefix') + shorten(issue.message, 160) : '')
@@ -949,6 +1050,11 @@ window.__ModuleLoader__.load({
             const old = es
             es = null
             try { old.close() } catch { /* ignore */ }
+          }
+          owner.pause = () => {
+            closeSse()
+            if (timer) { clearTimeout(timer); timer = null }
+            ctrl?.abort()
           }
           const applyPayload = (j) => {
             if (j?.ok && j.settingsReady === false) {
@@ -1165,8 +1271,12 @@ window.__ModuleLoader__.load({
         // counters, this only reads them. In-flight polls stop after unmount.
         useEffect(() => {
           let stopped = false
-          const refresh = () => { if (!stopped) loadStatsView() }
-          refresh()
+          const refresh = () => {
+            if (stopped) return
+            void loadStatsView()
+            void loadConfigView(true)
+          }
+          void loadStatsView()
           void loadConfigView()
           void loadModelsView(false)
           const timer = setInterval(refresh, 5000)
@@ -1317,7 +1427,7 @@ window.__ModuleLoader__.load({
               style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap', borderTop: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.25))', marginTop: '12px', padding: '10px 0 12px' },
             },
               h('span', { style: { ...mutedText, fontSize: '11px', lineHeight: '16px', flex: '1 1 240px', minWidth: 0 } }, t('statsCostHint')),
-              h('button', {
+              !liveStats?.storage?.readError && h('button', {
                 type: 'button', className: 'dsh-ca-stats-reset',
                 'data-armed': ui.resetArmed ? '1' : undefined,
                 title: t('statsResetTitle'),
@@ -1333,7 +1443,7 @@ window.__ModuleLoader__.load({
         }
         const statsNotes = []
         if (statsError && activeBucket) statsNotes.push(t(statsError))
-        const storageError = liveStats?.storage?.lastSaveError
+        const storageError = liveStats?.storage?.readError || liveStats?.storage?.lastSaveError
         if (storageError && storageError !== statsError) statsNotes.push(t(storageError === 'STATS_READ_FAILED' ? 'STATS_READ_FAILED' : 'STATS_WRITE_FAILED'))
         if (liveStats && liveStats.storage && liveStats.storage.loadedFromCorrupt) statsNotes.push(t('statsCorruptRecovered'))
         const scopeControl = h('div', {
@@ -1426,10 +1536,10 @@ window.__ModuleLoader__.load({
           }),
         )
         const pricingControl = h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' } },
-          priceField('currency', t('pricingCurrency'), cfgUi.currency, '42px', (v) => patchConfigUi({ currency: v }), true),
-          priceField('input', t('pricingInput'), cfgUi.priceInputPerM, '64px', (v) => patchConfigUi({ priceInputPerM: v })),
-          priceField('output', t('pricingOutput'), cfgUi.priceOutputPerM, '64px', (v) => patchConfigUi({ priceOutputPerM: v })),
-          priceField('cache', t('pricingCacheRead'), cfgUi.priceCacheReadPerM, '64px', (v) => patchConfigUi({ priceCacheReadPerM: v })),
+          priceField('currency', t('pricingCurrency'), cfgUi.currency, '42px', (v) => editField('currency', v), true),
+          priceField('input', t('pricingInput'), cfgUi.priceInputPerM, '64px', (v) => editField('priceInputPerM', v)),
+          priceField('output', t('pricingOutput'), cfgUi.priceOutputPerM, '64px', (v) => editField('priceOutputPerM', v)),
+          priceField('cache', t('pricingCacheRead'), cfgUi.priceCacheReadPerM, '64px', (v) => editField('priceCacheReadPerM', v)),
           h('button', {
             type: 'button', className: 'dsh-ca-btn dsh-ca-pricing-save',
             disabled: !cfgUi.loaded || cfgUi.saving,
@@ -1447,7 +1557,7 @@ window.__ModuleLoader__.load({
         const controls = (fields, saveLabel, submit) => h('div', {
           style: { display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'flex-end' },
         }, ...fields.map(([key, label]) => priceField(key, t(label), cfgUi[key] ?? '', '80px',
-          value => patchConfigUi({ [key]: value }))),
+          value => editField(key, value))),
         h('button', { type: 'button', style: btnStyle, disabled: !cfgUi.loaded || cfgUi.saving ||
           fields.some(([key]) => !cfgUi[key]?.trim() || !Number.isFinite(Number(cfgUi[key])) || Number(cfgUi[key]) < 0),
           onClick: submit }, t(saveLabel)))
@@ -1474,11 +1584,21 @@ window.__ModuleLoader__.load({
           ...(cfgUi.savedMessage ? [h('p', { key: 'cfg-saved', className: 'dsh-ca-note dsh-ca-cfg-saved', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-brand-primary, #4d6bfe)' } }, cfgUi.savedMessage)] : []),
           ...(cfgUi.error ? [h('p', { key: 'cfg-err', className: 'dsh-ca-note dsh-ca-cfg-error', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-state-error-primary, #c0392b)' } }, t(cfgUi.error))] : []),
           cfgUi.error === 'configLoadError' ? h('button', {
-            type: 'button', style: btnStyle, onClick: loadConfigView,
+            type: 'button', style: btnStyle, onClick: () => loadConfigView(),
           }, t('retryConfig')) : null,
         )
         return h('div', { className: 'dsh-ca-page', style: SETTINGS_STYLE.page },
-          cfgUi.syncFailed ? h('button', { type: 'button', onClick: () => sendSettings(failedPatch) }, t('syncError')) : null,
+          cfgUi.disablePending ? h('p', { role: 'status' }, t('disablePending')) : null,
+          cfgUi.syncFailed ? h('button', { type: 'button', onClick: retrySettings }, t('syncError')) : null,
+          cfgUi.readError ? h('p', { role: 'alert' }, t('CONFIG_READ_FAILED')) : null,
+          cfgUi.recoveryError ? h('p', { role: 'alert' }, t(cfgUi.recoveryError)) : null,
+          cfgUi.readError || liveStats?.storage?.readError ? h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
+            h('button', { type: 'button', style: btnStyle, disabled: cfgUi.recovering, onClick: () => recoverStorage() }, t('retryStorage')),
+            cfgUi.readError ? h('button', {
+              type: 'button', style: btnStyle, disabled: cfgUi.recovering,
+              onClick: () => cfgUi.confirmReset === 'config' ? recoverStorage('config') : patchConfigUi({ confirmReset: 'config' }),
+            }, t(cfgUi.confirmReset === 'config' ? 'confirmBackupReset' : 'backupReset')) : null,
+          ) : null,
           h('h2', { className: 'dsh-ca-title', style: SETTINGS_STYLE.title }, t('settingsTitle')),
           h('section', { className: 'dsh-ca-group', style: SETTINGS_STYLE.group },
             h('h3', { className: 'dsh-ca-group-title', style: SETTINGS_STYLE.groupTitle }, t('settingsGroup')),
@@ -1526,7 +1646,13 @@ window.__ModuleLoader__.load({
           const onStorage = (event) => {
             if (event.key !== null && event.key !== ENABLED_KEY && event.key !== PREFS_KEY) return
             settingsGeneration += 1
-            installSettings(readEnabled(), loadPrefs(), false)
+            const on = readEnabled(), next = loadPrefs()
+            if (on !== enabled) pendingSettings.delete('enabled')
+            for (const field of ['openSession', 'contextTurns', 'memory']) {
+              if (prefs[field] !== next[field]) pendingSettings.delete(field === 'openSession' ? 'predictOnOpen' : field)
+            }
+            updateSyncStatus()
+            installSettings(on, next, false)
           }
           window.addEventListener('storage', onStorage)
           sendSettings()
@@ -1537,6 +1663,9 @@ window.__ModuleLoader__.load({
             window.removeEventListener('storage', onStorage)
             settingsGeneration += 1
             settingsRevision = -1
+            pendingSettings.clear()
+            drafts.clear()
+            configRequest++
             pollOwners.clear()
             dismissed.clear()
             runtime.ctx = null

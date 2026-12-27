@@ -26,6 +26,11 @@ jobs:
           npm run check
           npm test
 
+      - name: Check npm tarball and DSH compatibility
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts semver@7.8.6 yaml@2.9.1
+          npm run test:package
+
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 8

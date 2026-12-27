@@ -79,6 +79,7 @@ assert.ok(locales.some((l) => l.ns === 'composer-autocomplete' && l.lang === 'en
 for (const { lang, dict } of locales) {
   for (const code of ['TIMEOUT', 'NO_MODEL', 'NO_RESULT', 'LLM_UNAVAILABLE', 'AUTH_FAILED', 'RATE_LIMITED',
     'MODEL_UNAVAILABLE', 'PROVIDER_ERROR', 'ACCOUNT_QUOTA', 'DAILY_BUDGET', 'DAILY_CALL_LIMIT', 'PRICE_REQUIRED',
+    'NO_SESSION_MODEL', 'CONFIG_READ_FAILED', 'CONFIG_RECOVERY_FAILED', 'CONFIG_CONFLICT',
     'CONFIG_WRITE_FAILED', 'STATS_READ_FAILED', 'STATS_WRITE_FAILED']) {
     assert.ok(dict[code], lang + ' translation missing for ' + code)
   }
@@ -663,7 +664,7 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   const saved = limits().onClick()
   field('dailyCalls').onChange({ target: { value: '30' } })
   await saved
-  assert.deepEqual(savedConfigPosts.at(-1), { timeoutMs: 25000, maxCandidates: 4, dailyCalls: 20, dailyBudget: 0 })
+  assert.deepEqual(savedConfigPosts.at(-1), { dailyCalls: 20 })
   assert.equal(field('rateInput').value, '3.25', 'saving limits preserves a model price draft')
   assert.equal(field('dailyCalls').value, '30', 'edits made after submission are retained')
   for (const error of ['CONFIG_WRITE_FAILED', 'write failed /Users/private']) {
@@ -675,6 +676,56 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
     assert.equal(field('rateInput').value, '3.25')
   }
   stopCfg()
+  fetchImpl = baseFetch
+}
+
+// Storage faults must not turn startup defaults into editable data or erase stats.
+{
+  const baseFetch = fetchImpl
+  let unreadable = true
+  const requests = []
+  fetchImpl = async (url, init = {}) => {
+    const reply = (data, status = 200) => ({ ok: status === 200, status, json: async () => data })
+    if (url.endsWith('/storage/retry')) {
+      assert.equal(init.method, 'POST')
+      requests.push(JSON.parse(init.body))
+      if (requests.length === 1) return reply({ ok: false, error: 'CONFIG_RECOVERY_FAILED', detail: '/Users/private' }, 503)
+      unreadable = false
+      return reply({ ok: true })
+    }
+    if (url.endsWith('/config')) {
+      if (init.method === 'POST') requests.push('unexpected save')
+      return reply({ ok: true, configRevision: 0, settingsEpoch: 'fresh',
+        readError: unreadable ? 'CONFIG_READ_FAILED' : null,
+        config: unreadable ? {} : { dailyBudget: 2, provider: 'fixture', model: 'pinned' } })
+    }
+    if (url.endsWith('/stats')) return reply({ ok: true, today: { predictions: unreadable ? 0 : 71 },
+      storage: { readError: unreadable ? 'STATS_READ_FAILED' : null } })
+    return baseFetch(url, init)
+  }
+  const page = () => render(settingsReg.component, {}).tree
+  const action = key => findNodes(page(), n => n.type === 'button' && flatText(n).includes(':' + key))[0]?.props
+  const stop = render(settingsReg.component, {}).effects[0].fn()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(flatText(page()), /:CONFIG_READ_FAILED/)
+  assert.match(flatText(page()), /:STATS_READ_FAILED/)
+  assert.ok(findNodes(page(), n => ['input', 'select'].includes(n.type)).every(n => n.props.disabled))
+  assert.equal(action('statsReset'), undefined)
+  action('saveLimits').onClick()
+  action('backupReset').onClick()
+  assert.deepEqual(requests, [])
+  await action('confirmBackupReset').onClick()
+  assert.deepEqual(requests, [{ action: 'backup-reset', target: 'config' }])
+  assert.match(flatText(page()), /:CONFIG_RECOVERY_FAILED/)
+  assert.doesNotMatch(flatText(page()), /private/)
+  await action('retryStorage').onClick()
+  assert.deepEqual(requests[1], { action: 'retry' })
+  assert.doesNotMatch(flatText(page()), /:CONFIG_READ_FAILED|:STATS_READ_FAILED|:CONFIG_RECOVERY_FAILED/)
+  assert.match(flatText(page()), /:statsPredictions71/)
+  assert.equal(findNodes(page(), n => n.props?.className?.includes('dsh-ca-price-dailyBudget'))[0].props.value, '2')
+  assert.equal(findNodes(page(), n => n.type === 'select')[0].props.value, 'fixture\u0000pinned')
+  assert.equal(requests.length, 2)
+  stop()
   fetchImpl = baseFetch
 }
 
@@ -744,6 +795,10 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   assert.ok(!errorHint(), 'same error remains muted')
   pushError({ error: 'AUTH_FAILED', errorId: 14 })
   assert.ok(errorHint(), 'a new error with the same code is visible')
+  for (const [index, error] of ['NO_SESSION_MODEL', 'CONFIG_READ_FAILED', 'STATS_READ_FAILED'].entries()) {
+    pushError({ error, errorId: 15 + index })
+    assert.ok(flatText(mountHint()).includes(':' + error))
+  }
 
   // Push a suggestion directly through SSE
   createdStreams[0].emit('state', { data: JSON.stringify({ ok: true, ...state, status: 'ready', suggestion: { id: 201, text: 'SSE 推送建议' } }) })
