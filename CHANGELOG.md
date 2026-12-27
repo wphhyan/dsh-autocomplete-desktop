@@ -2,6 +2,10 @@
 
 本项目基于 [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)（`v0.8.3`，MITNC-1.0）维护演进。
 
+## [1.1.3] - 未发布
+
+- 修复 DSH Desktop 0.4.0-rc.1 将「对话预测」标记为不兼容并拒绝加载的问题。
+
 ## [1.1.2] - 未发布
 
 - DSH 插件页面使用「对话预测」作为中文名称，并通过安装包提供专属对话气泡图标。
