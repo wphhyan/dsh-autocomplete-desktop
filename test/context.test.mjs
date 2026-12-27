@@ -19,7 +19,7 @@ function exchange(user, reply) {
 // Only synthetic events and a deterministic model are connected.
 async function host(t, { history, prefs = {} } = {}) {
   const routes = new Map()
-  const inputs = []
+  const inputs = [], systems = []
   let emit, candidate = question
   const dispose = apply({
     webServer: { register({ path, handler }) { routes.set(path, handler) } },
@@ -32,6 +32,7 @@ async function host(t, { history, prefs = {} } = {}) {
     },
     llm: { async prepareCall(config) {
       return { config, async *stream(options) {
+        systems.push(options.system)
         inputs.push(options.messages[0].content[0].text)
         yield { type: 'text-delta', text: candidate }
         yield { type: 'finish', reason: { kind: 'stop' } }
@@ -73,7 +74,7 @@ async function host(t, { history, prefs = {} } = {}) {
   }
   await request('state', { init: true, enabled: true, predictOnOpen: Boolean(history), ...prefs })
   await open()
-  return { inputs, request, send, open, accept }
+  return { inputs, systems, request, send, open, accept }
 }
 
 function transcript() {
@@ -221,4 +222,15 @@ test('history requires human text and assistant text in the final turn', async t
     await h.send('fresh', 'reply')
     assert.equal(h.inputs.length, 1)
   }
+})
+
+test('first-turn guidance only applies to the first exchange, abstention remains final', async t => {
+  const h = await host(t, { prefs: { contextTurns: 1 } })
+  const first = await h.send('分析项目', '有三点可以优化', 'NO_PREDICTION')
+  assert.equal(first.outcome, 'ABSTAIN')
+  await h.open()
+  assert.equal(h.inputs.length, 1)
+  assert.match(h.systems[0], /首轮/)
+  await h.send('展开第一点', '具体说明')
+  assert.doesNotMatch(h.systems[1], /首轮/)
 })

@@ -1,5 +1,5 @@
 /**
- * Prompt construction (V2.5 bilingual adaptive), output cleaning, abstention
+ * Prompt construction (V2.6 bilingual adaptive), output cleaning, abstention
  * parsing, and post-generation safety/intent filters. Zero external deps.
  */
 
@@ -13,7 +13,7 @@ import {
 } from './provenance.js'
 
 /** Bump together with SYSTEM_PROMPT; stats group by this so prompt variants can be compared. */
-export const PROMPT_VERSION = 'V2.5'
+export const PROMPT_VERSION = 'V2.6'
 
 const SYSTEM_PROMPT_ZH = [
   '你是输入预测器。只猜用户接下来最可能亲自输入的一句话。用用户的语气和语言，简短，不加说明。',
@@ -49,7 +49,12 @@ export function detectPrimaryLanguage(exchanges) {
 
 // Avoid teaching the helper to imitate its own predictions. Ordinary typed
 // turns need no attribution rubric. Keep analytics out of the model input.
-export function predictionPrompt(input, lang = 'zh') {
+export function predictionPrompt(input, lang = 'zh', firstTurn = false) {
+  if (firstTurn) {
+    return lang === 'en'
+      ? SYSTEM_PROMPT_EN + '\nOn the first turn, one exchange is enough. Prefer a short, concrete follow-up question about a useful detail of the answer that serves the original goal. Missing earlier history alone is no reason to abstain.'
+      : SYSTEM_PROMPT_ZH + '\n首轮优先围绕原目标追问回答中的具体细节。'
+  }
   if (lang === 'en') {
     if (!/User\[(?:accepted|edited)\]/.test(input)) return SYSTEM_PROMPT_EN
     return SYSTEM_PROMPT_EN + '\nText marked accepted and spans inside ⟦…⟧ came from older predictions; do not imitate their style. Prioritize typed corrections and never output markers.'

@@ -6,6 +6,6 @@
 - **Context rounds** defaults to three. Choose 1–5 recent rounds within 3,600 characters. **Short-term memory (earlier rounds in this session)** starts on. It adds up to six earlier rounds within 600 characters total. You can turn it off. Local extraction needs no extra model call, but more input can cost more.
 - **Prediction quality (today)** shows acceptance, edits, ignored suggestions, abstention, latency and usage. Configure prices to see estimates. Reset clears every day and group while keeping drafts.
 
-Upgrades keep saved preferences and apply new defaults only to missing fields. Only sent messages join the conversation. V2.5 favors your own wording, discourages repetition and distinguishes proposals in replies from decisions you made. The current session model is tried first by default, with optional fallback in Settings. Timeouts and failures show a warning and red dot. Statistics store aggregate data only. See `README.en.md` for details.
+Upgrades keep saved preferences and apply new defaults only to missing fields. Only sent messages join the conversation. V2.6 favors your own wording, discourages repetition and distinguishes proposals in replies from decisions you made. The current session model is tried first by default, with optional fallback in Settings. Timeouts and failures show a warning and red dot. Statistics store aggregate data only. See `README.en.md` for details.
 
 Some changes grew out of a ChatGPT text-prediction test and prompt review.

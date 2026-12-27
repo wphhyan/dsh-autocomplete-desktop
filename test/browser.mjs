@@ -72,18 +72,25 @@ try {
     await waitForStatus(s => s.sseSubscribers >= 1)
     return page
   }
-  const a = await mount()
-  const b = await mount()
-  await waitForStatus(s => s.sseSubscribers === 2)
-  assert.equal((await status()).memory, false)
-  assert.equal((await status()).contextTurns, 1)
+  const setOpen = predictOnOpen => fetch(url + '/composer-autocomplete/state', {
+    method: 'POST', body: JSON.stringify({ enabled: true, predictOnOpen }),
+  })
+  await setOpen(false)
   for (const event of [
     { type: 'turn/start' },
     { type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '比较方案' }] } },
     { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '两个方案' }] } } },
     { type: 'turn/end', data: { reason: { kind: 'completed' } } },
   ]) emit({ id: 'one' }, event)
+  assert.equal(calls, 0)
+  const a = await mount()
+  const b = await mount()
+  await waitForStatus(s => s.sseSubscribers === 2)
+  assert.equal((await status()).memory, false)
+  assert.equal((await status()).contextTurns, 1)
   for (const page of [a,b]) await page.locator('.dsh-ca-ghost').filter({ hasText: '继续比较方案1' }).waitFor()
+  assert.equal(calls, 1)
+  await setOpen(true)
   // Change configuration from outside the two active composers.
   const changed = await fetch(url + '/composer-autocomplete/config', {
     method: 'POST', body: JSON.stringify({ model: 'second' }),

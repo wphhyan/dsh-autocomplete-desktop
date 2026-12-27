@@ -216,3 +216,15 @@ test('wrapped refusal markers stay silent and ordinary mentions stay visible', (
   const question = '为什么模型会输出 NO_PREDICTION？'
   assert.deepEqual(parsePrediction(question), { text: question, abstained: false })
 })
+
+test('late composer catches the first live turn once without reading history', async t => {
+  const { state, poll, live, reads, calls } = fixture(t)
+  await state({ enabled: true, predictOnOpen: false })
+  live()
+  assert.equal(calls.length, 0)
+  await Promise.all([poll(), poll()])
+  await tick()
+  assert.equal((await poll()).status, 'ready')
+  assert.equal(calls.length, 1)
+  assert.deepEqual(reads, [])
+})

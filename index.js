@@ -188,7 +188,12 @@ export const apply = (ctx, rawConfig = {}) => {
   function syncSession(sid) {
     if (!enabled) return
     touchPresence(sid)
-    if (!predictOnOpen) return
+    if (!predictOnOpen) {
+      // The first live reply can finish before the composer gets a session ID.
+      const pending = states.get(sid)
+      if (pending?.firstUntil > Date.now()) maybeGenerate(sid, pending)
+      return
+    }
     const st = stateOf(sid)
     if (st.initialized) maybeGenerate(sid, st)
     else ensureHistory(sid, st)
@@ -207,6 +212,7 @@ export const apply = (ctx, rawConfig = {}) => {
       outcome: null, outcomeAt: 0, lastLatencyMs: null,
       pendingChoice: null,
       lastEvent: '', lastEventAt: 0,
+      firstUntil: 0, firstTurn: false,
       completed: false, initialized: false, historyLoading: false, epoch: 0,
       sessionModel: null, resolved: null,
       suggestion: null, status: 'idle', error: null,
@@ -247,6 +253,7 @@ export const apply = (ctx, rawConfig = {}) => {
       st.status = 'idle'
       st.error = null
       st.key = ''
+      st.firstUntil = 0
       st.triedKey = ''
       st.resolved = null
       st.abstained = false
@@ -434,7 +441,7 @@ export const apply = (ctx, rawConfig = {}) => {
           const options = {
             ...call.config,
             messages: [{ role: 'user', content: [{ type: 'text', text: input }] }],
-            system: predictionPrompt(input, lang),
+            system: predictionPrompt(input, lang, st.firstTurn),
             signal,
           }
           let raw = ''
@@ -541,6 +548,7 @@ export const apply = (ctx, rawConfig = {}) => {
     const key = keyFor(st)
     if (st.status === 'generating') return
     if (st.triedKey === key) return
+    st.firstUntil = 0
     void generate(st, sid)
   }
 
@@ -592,6 +600,8 @@ export const apply = (ctx, rawConfig = {}) => {
 
     switch (event.type) {
       case 'turn/start': {
+        st.firstUntil = 0
+        st.firstTurn = !st.exchanges.length && !(event.data?.turn > 1)
         cancelPending(st)
         st.currentUser = ''
         st.currentAssistant = ''
@@ -636,6 +646,8 @@ export const apply = (ctx, rawConfig = {}) => {
           const assistant = st.currentProvenance === 'reaction' ? '（略）' : st.currentAssistant
           const exchange = { user: st.currentUser, assistant, provenance: st.currentProvenance }
           if (detail) exchange.provenanceDetail = detail
+          st.firstTurn = st.firstTurn && !(event.data?.turn > 1) && !st.exchanges.length
+          if (st.firstTurn && !isPresent(sid)) st.firstUntil = Date.now() + presenceTtlMs
           st.exchanges.push(exchange)
           while (st.exchanges.length > MAX_STORED_EXCHANGES) st.exchanges.shift()
           st.completed = true
