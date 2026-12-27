@@ -20,6 +20,8 @@ After a completed reply, the empty composer suggests your next message in subtle
 
 </div>
 
+**v1.1.0** Preview features include undoable insertion on supported hosts, display metrics, per-model rates, timeout and candidate controls. Daily call and estimated spending limits are off by default. Budgeting requires input and output prices. It stops subsequent requests based on reported usage, so overruns are possible. Resetting statistics resets limits.
+
 ---
 
 ## 🙏 Origin & Acknowledgements

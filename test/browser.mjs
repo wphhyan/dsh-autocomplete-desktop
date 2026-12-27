@@ -52,7 +52,24 @@ try {
       localStorage.setItem('dsh-composer-autocomplete:enabled', '1')
       window.__ModuleLoader__ = { load(def) {
         const roots = { 'conversation.input.left': 'toggle', 'conversation.input.placeholder': 'ghost' }
-        const props = { sessionId: 'one', inputActions: { setDraft(text) { document.querySelector('textarea').value = text } } }
+        const editor = document.querySelector('textarea')
+        const props = {
+          sessionId: 'one',
+          useInput(selector) {
+            return React.useSyncExternalStore(fn => {
+              editor.addEventListener('input', fn)
+              return () => editor.removeEventListener('input', fn)
+            }, () => selector({ draft: editor.value, phase: 'plain', attachmentIds: [] }))
+          },
+          inputActions: {
+            captureInsertion: () => ({ value: editor.value }),
+            insertText(text, span) {
+              if (editor.value !== span.value) return false
+              return document.execCommand('insertText', false, text)
+            },
+            setDraft() { throw new Error('Unexpected replacement') },
+          },
+        }
         def.factory(() => React).apply({
           effect: fn => fn(),
           locale: { register() {}, bind: () => key => key },
@@ -90,6 +107,9 @@ try {
   assert.equal((await status()).contextTurns, 1)
   for (const page of [a,b]) await page.locator('.dsh-ca-ghost').filter({ hasText: '继续比较方案1' }).waitFor()
   assert.equal(calls, 1)
+  const stats = async () => (await (await fetch(url + '/composer-autocomplete/stats')).json()).today
+  await a.waitForFunction(async () => (await (await fetch('/composer-autocomplete/stats')).json()).today.shown === 1)
+  assert.equal((await stats()).shown, 1)
   await setOpen(true)
   // Change configuration from outside the two active composers.
   const changed = await fetch(url + '/composer-autocomplete/config', {
@@ -97,8 +117,18 @@ try {
   })
   assert.equal((await changed.json()).persisted, false)
   for (const page of [a,b]) await page.locator('.dsh-ca-ghost').filter({ hasText: '继续比较方案2' }).waitFor()
+  await a.locator('textarea').focus()
+  await a.locator('textarea').dispatchEvent('keydown', { key: 'Tab', isComposing: true })
+  assert.equal(await a.locator('textarea').inputValue(), '')
   await a.locator('textarea').press('Tab')
   assert.equal(await a.locator('textarea').inputValue(), '继续比较方案2')
+  await waitForStatus(s => s.sseSubscribers === 1)
+  await a.locator('textarea').press('Control+z')
+  assert.equal(await a.locator('textarea').inputValue(), '')
+  await waitForStatus(s => s.sseSubscribers === 2)
+  await a.locator('.dsh-ca-ghost').waitFor()
+  assert.equal((await stats()).tabs, 1)
+  assert.equal((await stats()).shown, 2)
   await b.locator('textarea').press('Escape')
   for (const page of [a,b]) await page.locator('.dsh-ca-ghost').waitFor({ state: 'detached' })
   assert.equal(calls, 2)

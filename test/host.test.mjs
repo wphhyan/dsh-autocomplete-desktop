@@ -1113,7 +1113,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
 
 // ---------- v0.8 four outcome states + quality statistics (rates, latency, saved chars, tokens, cost, variants) ----------
 {
-  assert.equal(PROMPT_VERSION, 'V2.6')
+  assert.equal(PROMPT_VERSION, 'V2.7')
   const c = makeCtx({ replies: ['先做备份，再改配置。', 'NO_PREDICTION', '第三个建议', '把风格改短一点。', '最后一轮预测'] })
   const disposeC = apply(c.ctx, { provider: 'p', model: 'm', timeoutMs: 2000, priceInputPerM: 2, priceOutputPerM: 8, priceCacheReadPerM: 1, currency: '¥' })
   const callC = makeCaller(c.routes)
@@ -1515,6 +1515,9 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   settled = await waitSettled(callC, 'attr')
   assert.equal(settled.status, 'ready')
   assert.equal(settled.suggestion.text, 'DEF')
+  const epoch = (await callC('/composer-autocomplete/status')).json.settingsEpoch
+  const shown = { sessionId: 'attr', id: settled.suggestion.id, epoch }
+  for (let i = 0; i < 2; i++) await callC('/composer-autocomplete/shown', { method: 'POST', body: shown })
   // Send the accepted ABC: it belongs to turns=1, while the newly generated DEF (turns=3) is explicitly ignored.
   settled = await send('ABC', '答二')
   assert.equal(settled.status, 'ready')
@@ -1529,6 +1532,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   assert.equal(v1.ignored, 0)
   assert.equal(v3.predictions, 2, 'DEF (ignored when ABC was sent) and GHI (pending)')
   assert.equal(v3.acceptedUnchanged, 0, 'the old accept must not leak into the new turns=3 bucket')
+  assert.equal(v3.shown, 1)
   assert.equal(v3.ignored, 1)
   assert.equal(v3.resolved, 1)
   assert.equal(stats.totals.dropped, 0)
@@ -1586,7 +1590,8 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   let stats = (await callC('/composer-autocomplete/stats')).json
   assert.equal(stats.today.acceptedUnchanged, 0)
   assert.equal(stats.today.acceptedEdited, 0)
-  assert.equal(stats.today.ignored, 2, 's0 (raced) and s1 were both ignored; s2 is still pending')
+  assert.equal(stats.today.unseen, 2)
+  assert.equal(stats.today.ignored, 0, 'unshown suggestions never count as ignored')
   // A genuine accept for the live suggestion still works afterwards.
   r = await callC('/composer-autocomplete/provenance', { method: 'POST', body: { sessionId: 'race', kind: 'accept', suggestionId: s2.id, text: s2.text } })
   assert.equal(r.json.ok, true)
@@ -1597,7 +1602,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   assert.ok(editedPrompt.includes('用户[采纳后修改]：⟦第三条建议⟧，再润色一下。'), 'a genuine accept still classifies the edited message')
   stats = (await callC('/composer-autocomplete/stats')).json
   assert.equal(stats.today.acceptedEdited, 1, 'only the genuine s2 accept resolves as edited')
-  assert.equal(stats.today.ignored, 2, 's0 and s1 stay ignored')
+  assert.equal(stats.today.ignored, 0, 's0 and s1 stay unshown')
   disposeC()
 }
 
@@ -1860,7 +1865,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   }
 }
 
-// ---------- v1.0.0: SSE (/events) real-time push + Prompt V2.6 English adaptation ----------
+// ---------- v1.0.0: SSE (/events) real-time push + Prompt V2.7 English adaptation ----------
 {
   const c = makeCtx({ replies: ['Show me a minimal DuckDB query example.'] })
   const dispose = apply(c.ctx, { provider: 'p', model: 'm', timeoutMs: 2000 })
@@ -1891,7 +1896,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   const stBefore = (await call('/composer-autocomplete/status')).json
   assert.equal(stBefore.sseSubscribers, 1)
 
-  // English turn uses English V2.6 system prompt + English transcript labels, and pushes over SSE
+  // English turn uses English V2.7 system prompt + English transcript labels, and pushes over SSE
   const session = { id: 'sse1' }
   const emit = (event) => c.handlers.get('session/event')(session, event)
   emit({ type: 'turn/start', data: { turn: 1 } })
@@ -1901,7 +1906,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   await sleep(30)
 
   assert.equal(c.calls.length, 1)
-  assert.ok(c.calls[0].system.includes('You are an input predictor.'), 'English conversation selects English V2.6 system prompt')
+  assert.ok(c.calls[0].system.includes('You are an input predictor.'), 'English conversation selects English V2.7 system prompt')
   assert.match(c.calls[0].system, /On the first turn/)
   const promptText = c.calls[0].messages[0].content[0].text
   assert.ok(promptText.includes('[Latest exchange]') && promptText.includes('User[typed]:') && promptText.includes('Assistant:'), 'English conversation uses English transcript labels')
@@ -1955,6 +1960,34 @@ for (const fallback of [undefined, 'same', 'any']) {
     os.homedir = original
     fs.rmSync(dir, { recursive: true, force: true })
   }
+}
+
+{
+  const c = makeCtx({ usage: { inputTokens: 1000, outputTokens: 100 } })
+  const dispose = apply(c.ctx, { provider: 'local', model: 'fast' })
+  const call = makeCaller(c.routes)
+  const config = body => call('/composer-autocomplete/config', { method: 'POST', body })
+  for (const invalid of [{ timeoutMs: 99 }, { maxCandidates: 5 }, { dailyBudget: -1 }, { dailyCalls: 0.1 }]) {
+    assert.equal((await config(invalid)).code, 400)
+  }
+  await config({ dailyBudget: 0.002, timeoutMs: 5000, maxCandidates: 1 })
+  await call('/composer-autocomplete/state', { method: 'POST', body: { enabled: true } })
+  await call('/composer-autocomplete/suggestion', { query: { sessionId: 'limit' } })
+  const send = text => turn(call, c.handlers, 'limit', text, 'answer')
+  assert.match((await send('first')).error, /PRICE_REQUIRED/)
+  await config({ modelRate: { provider: 'local', model: 'fast', prices: [2, 5, 1] } })
+  const original = Date.now
+  let now = new Date(2026, 11, 23, 12).getTime()
+  Date.now = () => now
+  try {
+    assert.equal((await send('second')).status, 'ready')
+    assert.equal((await call('/composer-autocomplete/stats')).json.today.spend, 0.0025)
+    assert.match((await send('third')).error, /DAILY_BUDGET/)
+    assert.equal(c.calls.length, 1)
+    now += 86400000
+    assert.equal((await send('fourth')).status, 'ready')
+    assert.equal(c.calls.length, 2)
+  } finally { Date.now = original; dispose() }
 }
 
 console.log('host tests passed ✔')
