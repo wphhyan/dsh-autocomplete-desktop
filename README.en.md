@@ -20,7 +20,7 @@ After a completed reply, the empty composer suggests your next message in subtle
 
 </div>
 
-**v1.1.0** Preview features include undoable insertion on supported hosts, display metrics, per-model rates, timeout and candidate controls. Daily call and estimated spending limits are off by default. Budgeting requires input and output prices. It stops subsequent requests based on reported usage, so overruns are possible. Resetting statistics resets limits.
+**v1.1** supports undoable insertion on compatible hosts, display metrics, per-model rates, timeouts and candidate limits. Daily call and spending limits are off by default. Budgeting requires input and output prices. It stops subsequent requests based on reported usage, so overruns are possible. Resetting statistics resets limits.
 
 ---
 
@@ -64,7 +64,7 @@ dsh plugin add dsh-autocomplete-desktop
 ```
 
 Then **fully quit and reopen DSH Desktop**.  
-<sub>💡 Tip: You can also search for `dsh-autocomplete-desktop` in the DSH Plugin Market. Append an explicit version (e.g. `@1.0.0`) if hitting pnpm’s cooldown window within 24h of a new npm release.</sub>
+<sub>💡 You can also search for `dsh-autocomplete-desktop` in the DSH Plugin Market. Append a published version such as `@1.1.0` to install that specific release.</sub>
 
 ### Option 2: Ask DSH to Install It
 
@@ -162,7 +162,7 @@ Adjust live in **Settings → Autocomplete** or on the plugin detail page. Upgra
 <summary>🩺 Why is the composer blank or showing a red dot?</summary>
 
 - **Blank with no red dot**: Normal when you have an existing draft, the previous turn was interrupted, or the model abstained (`ABSTAIN`). Abstentions never trigger errors or retries.
-- **Red dot / `⚠` inline warning**: Indicates a timeout or candidate failure. Press <kbd>Esc</kbd> to dismiss the warning, then verify your model ID, sign-in, and quota.
+- **A red dot or an inline warning** signals a problem with the prediction. Check your model, sign-in and quota as prompted. Starting with v1.1.1, the composer and tooltip omit raw provider errors. Press <kbd>Esc</kbd> to dismiss the current warning.
 - **Diagnostics**: `GET /composer-autocomplete/status` reports model selection, latency, and error codes (contains session IDs — keep private).
 
 </details>

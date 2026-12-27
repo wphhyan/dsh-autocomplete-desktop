@@ -37,7 +37,7 @@ import {
   provenanceDetailOf,
   reactionAfterTab,
 } from './src/provenance.js'
-import { addUsage, createStatsStore, localDayKey } from './src/stats.js'
+import { createStatsStore, localDayKey } from './src/stats.js'
 
 export {
   analyzeProvenance,
@@ -60,33 +60,49 @@ function sendJson(res, code, payload) {
   res.end(body)
 }
 
+class InvalidBody extends Error {}
+
 function readJsonBody(req, limit = 65536) {
   return new Promise((resolveBody, reject) => {
     const chunks = []
     let size = 0
     req.on('data', (chunk) => {
+      if (size > limit) return
       size += chunk.length
       if (size > limit) {
-        reject(new Error('request body too large'))
-        try { req.destroy() } catch { /* ignore */ }
+        reject(new InvalidBody('BODY_TOO_LARGE'))
         return
       }
       chunks.push(chunk)
     })
     req.on('end', () => {
+      if (size > limit) return
       const raw = Buffer.concat(chunks).toString('utf8').trim()
       if (!raw) return resolveBody({})
-      try { resolveBody(JSON.parse(raw)) } catch { reject(new Error('request body is not valid JSON')) }
+      try { resolveBody(JSON.parse(raw)) } catch { reject(new InvalidBody('INVALID_JSON')) }
     })
     req.on('error', (e) => reject(e))
   })
 }
 
-function describeError(err) {
-  const failure = err && typeof err === 'object' ? (err.failure || {}) : {}
-  const code = String(err?.code || failure.code || '').trim()
-  const message = String(err?.message || failure.message || err || 'unknown error')
-  return { code, message, text: code && !message.includes(code) ? code + ': ' + message : message }
+// Provider messages and even their "code" fields can contain request bodies.
+// Only these local categories can leave the prediction loop.
+function providerErrorCode(err) {
+  const failure = err?.failure ?? err
+  for (const value of [failure?.code, failure?.status, failure?.statusCode, err?.kind]) {
+    if (typeof value !== 'string' && typeof value !== 'number') continue
+    const code = String(value).trim().toUpperCase()
+    if (['TIMEOUT', 'ETIMEDOUT', '408', '504'].includes(code)) return 'TIMEOUT'
+    if (['AUTH', 'AUTH_FAILED', 'MISSING_CREDENTIAL', 'INVALID_API_KEY', 'UNAUTHORIZED', '401', '403'].includes(code)) return 'AUTH_FAILED'
+    if (['RATE_LIMIT', 'RATE_LIMITED', 'RATE_LIMIT_EXCEEDED', '429'].includes(code)) return 'RATE_LIMITED'
+    if (['ACCOUNT_QUOTA', 'QUOTA_EXCEEDED', 'INSUFFICIENT_QUOTA'].includes(code)) return 'ACCOUNT_QUOTA'
+    if (['NO_ADAPTER', 'MODEL_NOT_FOUND', 'MODEL_UNAVAILABLE', '404'].includes(code)) return 'MODEL_UNAVAILABLE'
+  }
+  return 'PROVIDER_ERROR'
+}
+
+function errorFields(error) {
+  return { error: error?.code ?? null, errorId: error?.id ?? null, errorModel: error?.model ?? null }
 }
 
 export const name = 'composer-autocomplete'
@@ -166,7 +182,7 @@ export const apply = (ctx, rawConfig = {}) => {
       ...settings(),
       status: st?.status || 'idle',
       suggestion: st?.suggestion || null,
-      error: st?.error || null,
+      ...errorFields(st?.error),
       abstained: Boolean(st?.abstained),
       outcome: st?.outcome || null,
     }
@@ -322,10 +338,10 @@ export const apply = (ctx, rawConfig = {}) => {
         }
         maybeGenerate(sid, st)
       })
-      .catch((err) => {
+      .catch(() => {
         if (disposed || st.epoch !== epoch || states.get(sid) !== st || !enabled || !predictOnOpen) return
         st.initialized = true
-        warn('history read failed', { code: err?.code || 'READ_FAILED' })
+        warn('history read failed', { code: 'READ_FAILED' })
       })
       .finally(() => { st.historyLoading = false })
   }
@@ -356,17 +372,22 @@ export const apply = (ctx, rawConfig = {}) => {
     const timer = setTimeout(expire, timeoutMs)
     st.timer = timer
     const signal = controller.signal
-    function expire() {
-      if (disposed || st.token !== token) return
+    let currentCandidate = null
+    function fail(code, candidate = null) {
       st.token = null
       st.status = 'error'
-      st.error = 'timed out after ' + timeoutMs + ' ms'
+      const model = candidate ? { provider: candidate.provider, model: candidate.model } : null
+      st.error = { code, id: ++idSeq, model }
+      settle(code === 'TIMEOUT' ? 'TIMEOUT' : 'ERROR')
+      warn('prediction failed', { outcome: st.outcome, code, modelCalls })
+      notifySession(sid)
+    }
+    function expire() {
+      if (disposed || st.token !== token) return
       st.timer = null
       st.abort = null
+      fail('TIMEOUT', currentCandidate)
       controller.abort()
-      settle('TIMEOUT')
-      warn('prediction timed out', { outcome: 'TIMEOUT', modelCalls })
-      notifySession(sid)
     }
     const isCurrent = () => {
       if (disposed || st.token !== token) return false
@@ -374,10 +395,14 @@ export const apply = (ctx, rawConfig = {}) => {
       expire()
       return false
     }
-    const failures = []
+    let failure = null
+    function noteFailure(err, cand) {
+      const code = providerErrorCode(err)
+      // Preserve TIMEOUT accounting when any attempted candidate timed out.
+      if (!failure || (code === 'TIMEOUT' && failure.code !== 'TIMEOUT')) failure = { code, cand }
+      warn('helper candidate failed', { provider: cand.provider, model: cand.model, code })
+    }
     let modelCalls = 0
-    const usageTotals = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
-    let usageCalls = 0
     let settled = false
     const settle = (outcome) => {
       if (settled) return
@@ -387,7 +412,7 @@ export const apply = (ctx, rawConfig = {}) => {
       st.outcomeAt = Date.now()
       st.lastLatencyMs = latencyMs
       if (generationStatsEpoch === statsStore.epoch) {
-        statsStore.recordOutcome({ outcome, latencyMs, variant, modelCalls, usageCalls, usage: usageCalls ? usageTotals : null })
+        statsStore.recordOutcome({ outcome, latencyMs, variant })
       }
       log('prediction outcome', { outcome, latencyMs, variant, modelCalls })
     }
@@ -406,9 +431,7 @@ export const apply = (ctx, rawConfig = {}) => {
         contextTurns, maxInputChars, memoryEnabled, memoryChars, memoryRounds,
       })
       if (!ctx.llm || typeof ctx.llm.prepareCall !== 'function') {
-        const e = new Error('LLM service is unavailable')
-        e.code = 'LLM_UNAVAILABLE'
-        throw e
+        return fail('LLM_UNAVAILABLE')
       }
       const candidates = modelResolver.buildKnownCandidates(st)
       let catalogLoaded = false
@@ -422,12 +445,14 @@ export const apply = (ctx, rawConfig = {}) => {
         if (ci >= candidates.length) {
           if (catalogLoaded) break
           catalogLoaded = true
+          currentCandidate = null
           const more = await modelResolver.loadFallbackCandidates(candidates, deadline, signal)
           if (!isCurrent()) return
           for (const cand of more) if (candidates.length < 4) candidates.push(cand)
           if (ci >= candidates.length) break
         }
         const cand = candidates[ci]
+        currentCandidate = cand
         try {
           const call = await ctx.llm.prepareCall(
             { provider: cand.provider, model: cand.model, maxTokens: maxOutputTokens },
@@ -448,29 +473,20 @@ export const apply = (ctx, rawConfig = {}) => {
           let raw = ''
           let finish = null
           const ticket = statsStore.reserve(variant, cand)
-          if (ticket.error) {
-            failures.unshift({ cand, text: ticket.error, code: ticket.error })
-            break
-          }
-          let reported = false
+          if (ticket.error) return fail(ticket.error, cand)
           modelCalls += 1
           for await (const chunk of call.stream(options)) {
+            // A provider may still return usage for an already dispatched,
+            // cancelled call. The ticket rejects reports after a stats reset.
+            if (chunk?.type === 'usage') ticket.usage(chunk.usage)
             if (!isCurrent()) return
             if (chunk?.type === 'text-delta') raw += chunk.text || ''
-            else if (chunk?.type === 'usage') {
-              if (addUsage(usageTotals, chunk.usage)) {
-                ticket.usage(chunk.usage)
-                if (!reported) usageCalls++
-                reported = true
-              }
-            } else if (chunk?.type === 'finish') finish = chunk.reason
+            else if (chunk?.type === 'finish') finish = chunk.reason
           }
           if (!isCurrent()) return
           if (finish && typeof finish === 'object' && finish.kind !== 'stop' && finish.kind !== 'max-tokens') {
-            const failure = finish.failure || {}
-            const e = new Error(failure.message || `helper call ended with ${finish.kind}`)
-            e.code = failure.code || finish.kind
-            throw e
+            noteFailure(finish, cand)
+            continue
           }
           const parsed = parsePrediction(raw, maxSuggestionChars)
           st.resolved = { provider: cand.provider, model: cand.model, source: cand.source }
@@ -502,48 +518,15 @@ export const apply = (ctx, rawConfig = {}) => {
           break
         } catch (err) {
           if (!isCurrent()) return
-          const info = describeError(err)
-          failures.push({ cand, ...info })
-          warn('helper candidate failed', { provider: cand.provider, model: cand.model, code: info.code || 'ERROR' })
-          continue
+          noteFailure(err, cand)
         }
       }
       if (!isCurrent()) return
-      st.token = null
-      if (failures.length) {
-        const tried = failures.map((f) => `${f.cand.provider}/${f.cand.model}`).join(', ')
-        st.status = 'error'
-        st.error = `${failures[0].text} (tried ${tried})`
-        settle(failures.some((f) => f.code === 'TIMEOUT') ? 'TIMEOUT' : 'ERROR')
-        warn('prediction failed', { outcome: st.outcome, code: failures[0].code || 'ERROR', modelCalls })
-        notifySession(sid)
-        return
-      }
-      if (!candidates.length) {
-        st.status = 'error'
-        st.error = 'NO_MODEL: no usable model found; configure provider/model in Settings or cordis.patch.yml'
-        settle('ERROR')
-        warn('prediction failed', { outcome: st.outcome, code: 'NO_MODEL', modelCalls })
-        notifySession(sid)
-        return
-      }
-      st.status = 'idle'
-      if (!signal.aborted) {
-        st.status = 'error'
-        st.error = 'prediction produced no result'
-        settle('ERROR')
-        warn('prediction failed', { outcome: st.outcome, code: 'NO_RESULT', modelCalls })
-        notifySession(sid)
-      }
+      if (failure) return fail(failure.code, failure.cand)
+      fail(candidates.length ? 'NO_RESULT' : 'NO_MODEL')
     } catch (err) {
       if (!isCurrent()) return
-      st.token = null
-      st.status = 'error'
-      const info = describeError(err)
-      st.error = info.text
-      settle(err?.code === 'TIMEOUT' ? 'TIMEOUT' : 'ERROR')
-      warn('prediction failed', { outcome: st.outcome, code: info.code || 'ERROR', modelCalls })
-      notifySession(sid)
+      fail(providerErrorCode(err), currentCandidate)
     } finally {
       clearTimeout(timer)
       if (st.timer === timer) st.timer = null
@@ -706,7 +689,12 @@ export const apply = (ctx, rawConfig = {}) => {
             }
             await fn(req, res, m)
           } catch (e) {
-            sendJson(res, 500, { ok: false, error: String(e?.message || e) })
+            if (res.headersSent) return res.end()
+            if (e instanceof InvalidBody) {
+              sendJson(res, e.message === 'BODY_TOO_LARGE' ? 413 : 400, { ok: false, error: e.message })
+              return
+            }
+            sendJson(res, 500, { ok: false, error: 'INTERNAL_ERROR' })
           }
         },
       }))
@@ -794,7 +782,8 @@ export const apply = (ctx, rawConfig = {}) => {
         ? String(st.suggestion.text).replace(/\r\n/g, '\n').trim()
         : null
       const textMatches = liveText !== null && String(body.text).replace(/\r\n/g, '\n').trim() === liveText
-      if (!pending || pending.resolved || !idMatches || !textMatches) {
+      if (!pending || pending.resolved || !idMatches || !textMatches ||
+          (body.epoch !== undefined && body.epoch !== settingsEpoch)) {
         log('ignored late or unmatched accept report', {})
         sendJson(res, 200, { ok: true, ignored: true })
         return
@@ -815,31 +804,29 @@ export const apply = (ctx, rawConfig = {}) => {
       if (!sid) { sendJson(res, 400, { ok: false, error: 'sessionId is required' }); return }
       const st = states.get(sid)
       let changed = false
-      if (st && st.status !== 'generating') {
-        if (st.suggestion) {
-          if (body.id === undefined || body.id === null || body.id === st.suggestion.id) {
-            st.suggestion = null
-            st.status = 'idle'
-            st.error = null
-            st.resolved = null
-            st.abstained = false
-            st.key = ''
-            changed = true
-            const pending = st.pendingChoice
-            if (pending && !pending.resolved && !pending.accepted) {
-              markShown(pending)
-              pending.resolved = true
-              if (pending.statsEpoch === statsStore.epoch) statsStore.recordChoice('ignored', 0, pending.variantKey, pending.day)
-            }
-          }
-        } else if (st.status === 'error') {
-          st.status = 'idle'
-          st.error = null
-          changed = true
+      // Older clients sent only an id for suggestions. An unscoped Esc on an
+      // old error must never dismiss a newer suggestion in another window.
+      if (st?.suggestion && body.id === st.suggestion.id && body.errorId === undefined &&
+          (body.epoch === undefined || body.epoch === settingsEpoch)) {
+        st.suggestion = null
+        st.status = 'idle'
+        st.resolved = null
+        st.abstained = false
+        st.key = ''
+        changed = true
+        const pending = st.pendingChoice
+        if (pending && !pending.resolved && !pending.accepted) {
+          markShown(pending)
+          pending.resolved = true
+          if (pending.statsEpoch === statsStore.epoch) statsStore.recordChoice('ignored', 0, pending.variantKey, pending.day)
         }
+      } else if (st?.error && body.errorId === st.error.id && body.id === undefined && body.epoch === settingsEpoch) {
+        st.status = 'idle'
+        st.error = null
+        changed = true
       }
       if (changed) notifySession(sid)
-      sendJson(res, 200, { ok: true })
+      sendJson(res, 200, { ok: true, ignored: !changed })
     })
 
     route('GET', '/composer-autocomplete/stats', async (_req, res) => {
@@ -853,8 +840,15 @@ export const apply = (ctx, rawConfig = {}) => {
         return
       }
       const saved = statsStore.reset()
+      // Do not let an outstanding prepareCall or fallback reserve a fresh
+      // allowance on behalf of a prediction from before the reset.
+      for (const [sid, st] of states) {
+        if (st.status !== 'generating') continue
+        cancelPending(st)
+        notifySession(sid)
+      }
       if (statsStore.persistent && (!saved || !saved.ok)) {
-        sendJson(res, 500, { ok: false, error: 'failed to persist stats reset: ' + (saved?.error || 'unknown error'), persisted: false, ...statsStore.summary() })
+        sendJson(res, 500, { ok: false, error: 'STATS_WRITE_FAILED', persisted: false, ...statsStore.summary() })
         return
       }
       sendJson(res, 200, { ok: true, persisted: Boolean(saved?.persistent), ...statsStore.summary() })
@@ -916,7 +910,7 @@ export const apply = (ctx, rawConfig = {}) => {
         sessions.push({
           sessionId: sid, status: st.status, hasSuggestion: Boolean(st.suggestion),
           suggestionChars: st.suggestion ? Array.from(st.suggestion.text).length : 0,
-          error: st.error, lastEvent: st.lastEvent, lastEventAt: st.lastEventAt,
+          ...errorFields(st.error), lastEvent: st.lastEvent, lastEventAt: st.lastEventAt,
           initialized: st.initialized, completed: st.completed,
           exchanges: Array.isArray(st.exchanges) ? st.exchanges.length : 0,
           abstained: Boolean(st.abstained),

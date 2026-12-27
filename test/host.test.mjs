@@ -164,6 +164,90 @@ async function turn(call, handlers, sid, userText, assistantText) {
   return waitSettled(call, sid)
 }
 
+// Provider diagnostics must stay local even if the error code contains text.
+{
+  const secret = 'PRIVATE_PROVIDER_RESPONSE_5481'
+  const model = { provider: 'fixture', model: 'chat' }
+  const { ctx, handlers, routes } = makeCtx()
+  const logs = [], frames = []
+  ctx.logger = { warn: (...args) => logs.push(args), info: (...args) => logs.push(args) }
+  let stage
+  ctx.llm.prepareCall = async config => {
+    if (stage === 'prepare') throw Object.assign(new Error(secret), { code: secret })
+    return { config, async *stream() {
+      if (stage === 'stream') throw Object.assign(new Error(secret), { status: 429 })
+      if (stage === 'finish') {
+        yield { type: 'finish', reason: { kind: 'error', failure: { code: 'NO_ADAPTER', message: secret } } }
+        return
+      }
+      yield { type: 'text-delta', text: '请继续比较两种做法' }
+    } }
+  }
+  const dispose = apply(ctx, model)
+  const call = makeCaller(routes)
+  const sessionId = 'diagnostics'
+  const { json: { settingsEpoch: epoch } } = await call('/composer-autocomplete/state', {
+    method: 'POST', body: { enabled: true, predictOnOpen: false },
+  })
+  await routes.get('/composer-autocomplete/events')(
+    { method: 'GET', url: '/composer-autocomplete/events?sessionId=' + sessionId },
+    { writeHead() {}, end() {}, write(frame) { frames.push(frame) } },
+  )
+  const dismiss = target => call('/composer-autocomplete/dismiss', { method: 'POST', body: { sessionId, epoch, ...target } })
+  const predict = phase => {
+    stage = phase
+    return turn(call, handlers, sessionId, phase, '两种方式都可行')
+  }
+  const first = await predict('prepare')
+  assert.equal(first.error, 'PROVIDER_ERROR')
+  const { suggestion } = await predict('success')
+  const { id, text } = suggestion
+  for (const target of [{}, { errorId: first.errorId }, { id, epoch: 'older-host' }, { id, errorId: first.errorId }]) {
+    assert.equal((await dismiss(target)).json.ignored, true)
+  }
+  const stale = await call('/composer-autocomplete/provenance', {
+    method: 'POST', body: { sessionId, epoch: 'older-host', kind: 'accept', suggestionId: id, text },
+  })
+  assert.equal(stale.json.ignored, true)
+  assert.equal((await waitSettled(call, sessionId)).suggestion.id, id)
+  assert.equal((await call('/composer-autocomplete/stats')).json.totals.shown, 0)
+  const rate = await predict('stream')
+  assert.equal(rate.error, 'RATE_LIMITED')
+  const last = await predict('finish')
+  assert.equal(last.error, 'MODEL_UNAVAILABLE')
+  assert.deepEqual(last.errorModel, model)
+  for (const target of [{ id }, { errorId: rate.errorId }, { errorId: last.errorId, epoch: 'older-host' }]) {
+    assert.equal((await dismiss(target)).json.ignored, true)
+  }
+  const status = (await call('/composer-autocomplete/status')).json
+  assert.equal(status.sessions[0].errorId, last.errorId)
+  assert.ok(frames.some(frame => frame.includes('MODEL_UNAVAILABLE')))
+  assert.ok(!JSON.stringify([first, rate, last, frames, status, logs]).includes(secret))
+  assert.equal((await dismiss({ errorId: last.errorId })).json.ignored, false)
+  dispose()
+}
+
+// A later timeout still counts as TIMEOUT and identifies the matching candidate.
+{
+  const c = makeCtx({
+    prepareFail: { first: { code: 'AUTH' } },
+    streamFail: { second: { code: 'TIMEOUT' } },
+  })
+  const dispose = apply(c.ctx, { provider: 'first', model: 'fast', fallback: 'any' })
+  const call = makeCaller(c.routes)
+  const sessionId = 'timeout-fallback'
+  await call('/composer-autocomplete/state', { method: 'POST', body: { enabled: true } })
+  await call('/composer-autocomplete/suggestion', { query: { sessionId } })
+  const model = { provider: 'second', model: 'backup' }
+  c.handlers.get('session/event')({ id: sessionId }, { type: 'model/selection', data: model })
+  const result = await turn(call, c.handlers, sessionId, 'question', 'answer')
+  assert.equal(result.outcome, 'TIMEOUT')
+  assert.equal(result.error, 'TIMEOUT')
+  assert.deepEqual(result.errorModel, model)
+  assert.equal((await call('/composer-autocomplete/stats')).json.today.outcomes.TIMEOUT, 1)
+  dispose()
+}
+
 // ---------- pure cleanup tests ----------
 assert.equal(cleanSuggestion('“建议：继续测试”'), '继续测试')
 assert.equal(cleanSuggestion('Suggestion: "Run the tests again"'), 'Run the tests again')
@@ -345,7 +429,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   const t0 = Date.now()
   const out = await turn(callSlow, slow.handlers, 't1', '在吗', '在的')
   assert.equal(out.status, 'error')
-  assert.ok(/timed out/.test(out.error))
+  assert.equal(out.error, 'TIMEOUT')
   assert.equal(out.suggestion, null)
   assert.ok(Date.now() - t0 < 1500)
   await sleep(60)
@@ -743,13 +827,16 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   emit({ type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
   const settled = await waitSettled(callC, 'bad')
   assert.equal(settled.status, 'error')
-  assert.ok(settled.error.includes('AUTH'), 'error carries the provider failure code: ' + settled.error)
-  assert.ok(settled.error.includes('invalid api key'))
-  assert.ok(settled.error.includes('p1/p1-chat'), 'error names the tried model(s): ' + settled.error)
+  assert.equal(settled.error, 'AUTH_FAILED')
+  assert.ok(!JSON.stringify(settled).includes('invalid api key'))
+  assert.deepEqual(settled.errorModel, { provider: 'p1', model: 'p1-chat' })
+  assert.ok(Number.isInteger(settled.errorId))
   assert.equal(settled.suggestion, null)
   // Esc on the inline error sends /dismiss; the Host clears the error and does
   // not predict again for the same exchange.
-  let r = await callC('/composer-autocomplete/dismiss', { method: 'POST', body: { sessionId: 'bad' } })
+  let r = await callC('/composer-autocomplete/dismiss', {
+    method: 'POST', body: { sessionId: 'bad', errorId: settled.errorId, epoch: settled.settingsEpoch },
+  })
   assert.equal(r.json.ok, true)
   r = await callC('/composer-autocomplete/suggestion', { query: { sessionId: 'bad' } })
   assert.equal(r.json.status, 'idle')
@@ -1249,7 +1336,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   let settled = await waitSettled(callC, 'to')
   assert.equal(settled.status, 'error')
   assert.equal(settled.outcome, 'TIMEOUT')
-  assert.ok(/timed out/i.test(settled.error))
+  assert.equal(settled.error, 'TIMEOUT')
   let status = await callC('/composer-autocomplete/status')
   assert.equal(status.json.sessions.find((x) => x.sessionId === 'to').outcome, 'TIMEOUT')
   let stats = (await callC('/composer-autocomplete/stats')).json
@@ -1274,7 +1361,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   settled = await waitSettled(callC2, 'err')
   assert.equal(settled.status, 'error')
   assert.equal(settled.outcome, 'ERROR')
-  assert.ok(/no key configured/.test(settled.error))
+  assert.equal(settled.error, 'AUTH_FAILED')
   status = await callC2('/composer-autocomplete/status')
   assert.equal(status.json.sessions.find((x) => x.sessionId === 'err').outcome, 'ERROR')
   stats = (await callC2('/composer-autocomplete/stats')).json
@@ -1480,7 +1567,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   const elapsed = Date.now() - started
   assert.equal(settled.status, 'error')
   assert.equal(settled.outcome, 'TIMEOUT')
-  assert.ok(/timed out/i.test(settled.error))
+  assert.equal(settled.error, 'TIMEOUT')
   assert.ok(elapsed < 800, `hanging catalog should settle near timeoutMs=100, took ${elapsed}ms`)
   assert.equal(c2.calls.length, 0)
   const stats2 = (await callC2('/composer-autocomplete/stats')).json
@@ -1606,6 +1693,71 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   disposeC()
 }
 
+// Reset during prepare or fallback must leave the new daily allowance intact.
+// A cancelled stream is still charged for the usage it actually reported.
+for (const stage of ['prepare', 'fallback', 'stream']) {
+  const { ctx, routes, handlers } = makeCtx()
+  const session = { id: 'billing-' + stage }
+  const emit = event => handlers.get('session/event')(session, event)
+  let release
+  const blocked = new Promise(resolve => { release = resolve })
+  const dispatched = []
+  let waiting = false
+  ctx.llm.prepareCall = async config => {
+    if (stage === 'prepare' || (stage === 'fallback' && config.model === 'backup')) {
+      waiting = true
+      await blocked
+    }
+    return { config, async *stream() {
+      dispatched.push(config.model)
+      yield { type: 'usage', usage: { inputTokens: 1000 } }
+      if (stage === 'fallback' && dispatched.length === 1) throw new Error('model failed')
+      if (stage === 'stream') {
+        waiting = true
+        await blocked
+      }
+      yield { type: 'usage', usage: { outputTokens: 100 } }
+      yield { type: 'text-delta', text: 'Can you explain the second part?' }
+    } }
+  }
+  const dispose = apply(ctx, { provider: 'local', model: 'fast', fallback: 'same', dailyCalls: 1,
+    priceInputPerM: 2, priceOutputPerM: 5 })
+  try {
+    const call = makeCaller(routes)
+    await call('/composer-autocomplete/state', { method: 'POST', body: { enabled: true } })
+    const poll = async () => (await call('/composer-autocomplete/suggestion', { query: { sessionId: session.id } })).json
+    await poll()
+    emit({ type: 'model/selection', data: { provider: 'local', model: 'backup' } })
+    makeEvents([{ user: 'question', assistant: 'answer' }]).forEach(emit)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.ok(waiting, stage)
+    if (stage === 'stream') emit({ type: 'turn/start' })
+    else await call('/composer-autocomplete/stats/reset', { method: 'POST', body: { action: 'reset' } })
+    release()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal((await poll()).status, 'idle')
+    const { totals } = (await call('/composer-autocomplete/stats')).json
+    assert.equal(totals.predictions, 0)
+    if (stage === 'stream') {
+      assert.equal(totals.dispatched, 1)
+      assert.equal(totals.modelCalls, 1)
+      assert.equal(totals.pricedCalls, 1)
+      assert.equal(totals.tokens.callsWithUsage, 1)
+      assert.equal(totals.tokens.input, 1000)
+      assert.equal(totals.tokens.output, 100)
+      assert.equal(totals.spend, 0.0025)
+    } else {
+      assert.deepEqual(dispatched, stage === 'prepare' ? [] : ['fast'])
+      assert.equal(totals.dispatched, 0)
+      assert.equal(totals.spend, null)
+      assert.equal(totals.tokens.callsWithUsage, 0)
+      assert.equal((await turn(call, handlers, session.id, 'new question', 'answer')).status, 'ready')
+      assert.equal(dispatched.at(-1), 'fast')
+      assert.equal((await call('/composer-autocomplete/stats')).json.today.dispatched, 1)
+    }
+  } finally { release(); dispose() }
+}
+
 // ---------- v0.8.1 P2-5: save failures are surfaced; corrupt files are backed up; unknown variant keys are ignored ----------
 {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ca-fix-'))
@@ -1649,10 +1801,10 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
     assert.equal(reset.code, 500)
     assert.equal(reset.json.ok, false)
     assert.equal(reset.json.persisted, false)
-    assert.ok(/failed to persist/i.test(reset.json.error))
+    assert.equal(reset.json.error, 'STATS_WRITE_FAILED')
     const badStats = (await call2('/composer-autocomplete/stats')).json
     assert.equal(badStats.storage.persistent, true)
-    assert.ok(badStats.storage.lastSaveError, 'lastSaveError is exposed by /stats')
+    assert.equal(badStats.storage.lastSaveError, 'STATS_WRITE_FAILED')
     assert.equal(badStats.totals.predictions, 0, 'the in-memory reset still happened')
     dispose2()
 
@@ -1858,6 +2010,9 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
     const failed = await call3('/composer-autocomplete/config', { method: 'POST', body: { provider: 'fast', model: 'fast-mini' } })
     assert.equal(failed.code, 500)
     assert.equal(failed.json.persisted, false)
+    assert.equal(failed.json.error, 'CONFIG_WRITE_FAILED')
+    assert.equal((await call3('/composer-autocomplete/config')).json.lastSaveError, 'CONFIG_WRITE_FAILED')
+    assert.ok(!JSON.stringify(failed.json).includes(blocker))
     assert.equal(failed.json.config.provider, 'auto', 'failed persist rolls back in-memory config')
     dispose3()
   } finally {
