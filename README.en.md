@@ -20,6 +20,12 @@ After a completed reply, the empty composer suggests your next message in subtle
 
 </div>
 
+## Session controls and adoption
+
+Pause predictions for the current conversation across windows until resumed or the host restarts. Other sessions remain active. Pausing preserves context and cannot reverse charges for dispatched calls. Hover the prediction toggle while a suggestion is visible to see the selected provider and model.
+
+Adoption counts unchanged and edited sends among resolved suggestions (including ignored suggestions). It measures use, not correctness. Estimated cost per adoption divides spend by adopted suggestions and requires complete pricing and at least one adoption. Strategy groups use lifetime totals.
+
 **v1.1** supports undoable insertion on compatible hosts, display metrics, per-model rates, timeouts and candidate limits. Daily call and spending limits are off by default. Budgeting requires input and output prices. It stops subsequent requests based on reported usage, so overruns are possible. Resetting statistics resets limits.
 
 ---

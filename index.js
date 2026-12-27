@@ -135,6 +135,7 @@ export const apply = (ctx, rawConfig = {}) => {
 
   let idSeq = 0
   const states = new Map()
+  const pausedSessions = new Set()
   const presence = new Map()
 
   // Whitelist metadata. Never forward provider error bodies or local paths.
@@ -206,6 +207,7 @@ export const apply = (ctx, rawConfig = {}) => {
     return {
       ok: true,
       ...settings(),
+      paused: pausedSessions.has(sid),
       status: st?.status || 'idle',
       suggestion: st?.suggestion || null,
       ...errorFields(st?.error),
@@ -538,7 +540,7 @@ export const apply = (ctx, rawConfig = {}) => {
           const text = parsed.text
           const createdAt = Date.now()
           const day = localDayKey(createdAt)
-          const suggestion = { id: ++idSeq, text, createdAt, variant, day }
+          const suggestion = { id: ++idSeq, text, createdAt, variant, day, resolved: st.resolved }
           const previous = st.pendingChoice
           if (previous && !previous.resolved) {
             previous.resolved = true
@@ -574,7 +576,7 @@ export const apply = (ctx, rawConfig = {}) => {
   }
 
   function maybeGenerate(sid, st) {
-    if (disposed || !enabled || !isPresent(sid)) return
+    if (disposed || !enabled || pausedSessions.has(sid) || !isPresent(sid)) return
     if (!st.completed) return
     const latest = Array.isArray(st.exchanges) ? st.exchanges[st.exchanges.length - 1] : null
     if (!latest || !latest.user.trim() || !latest.assistant.trim()) return
@@ -832,6 +834,39 @@ export const apply = (ctx, rawConfig = {}) => {
       }
       pending.accepted = true
       sendJson(res, 200, { ok: true })
+    })
+
+    route('POST', '/composer-autocomplete/pause', async (req, res) => {
+      const body = await readJsonBody(req)
+      const sid = body?.sessionId
+      if (!sid || typeof sid !== 'string' || typeof body.paused !== 'boolean') {
+        return sendJson(res, 400, { ok: false, error: 'INVALID_PAUSE' })
+      }
+      if (!enabled || body.epoch !== settingsEpoch) {
+        return sendJson(res, 409, { ok: false, error: 'STALE_SESSION' })
+      }
+      if (pausedSessions.has(sid) !== body.paused) {
+        if (body.paused) {
+          pausedSessions.add(sid)
+          const st = states.get(sid)
+          if (st) {
+            cancelPending(st)
+            st.suggestion = null
+            st.resolved = null
+            const pending = st.pendingChoice
+            if (pending && !pending.resolved && !pending.accepted) {
+              pending.resolved = true
+              if (pending.statsEpoch === statsStore.epoch) statsStore.recordDropped(pending.variantKey, pending.day)
+            }
+            st.error = null
+            st.status = 'idle'
+            st.firstUntil = 0
+          }
+        } else pausedSessions.delete(sid)
+        settingsRevision++
+        notifySession(sid)
+      }
+      sendJson(res, 200, suggestionPayloadFor(sid))
     })
 
     route('POST', '/composer-autocomplete/dismiss', async (req, res) => {
