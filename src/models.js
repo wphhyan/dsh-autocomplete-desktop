@@ -81,7 +81,7 @@ export function createModelResolver(ctx, getActiveModel) {
   }
 
   function buildKnownCandidates(st) {
-    const { provider: activeProvider, model: activeModel } = getActiveModel()
+    const { provider: activeProvider, model: activeModel, fallback } = getActiveModel()
     const autoP = isAutoValue(activeProvider)
     const autoM = isAutoValue(activeModel)
     const explicit = !autoP && !autoM
@@ -98,23 +98,28 @@ export function createModelResolver(ctx, getActiveModel) {
     const sm = st.sessionModel
     if (sm) {
       const fits = (autoP || sm.provider === activeProvider) && (autoM || sm.model === activeModel)
-      if (fits || explicit) add(sm.provider, sm.model, 'session')
+      if (fits || (explicit && (fallback === 'any' || (fallback === 'same' && sm.provider === activeProvider)))) add(sm.provider, sm.model, 'session')
     }
     return out
   }
 
   async function loadFallbackCandidates(existing, deadline, signal) {
-    const { provider: activeProvider, model: activeModel } = getActiveModel()
+    const { provider: activeProvider, model: activeModel, fallback } = getActiveModel()
     const autoP = isAutoValue(activeProvider)
     const autoM = isAutoValue(activeModel)
+    if (existing.length && fallback === 'strict') return []
     const seen = new Set(existing.map((c) => c.provider + '\u0000' + c.model))
+    if (!autoP && !autoM && fallback !== 'same') return []
     const catalog = await loadModelCatalog(deadline, signal)
     const ranked = catalog
-      .filter((m) => (autoP || m.provider === activeProvider) && (autoM || m.id === activeModel))
+      .filter((m) => (autoP || m.provider === activeProvider) && (autoM || m.id === activeModel || (!autoP && fallback === 'same')))
       .filter((m) => catalogScore(m) > -1000)
       .sort((a, b) => catalogScore(b) - catalogScore(a))
     const out = []
     for (const m of ranked) {
+      const first = existing[0] || out[0]
+      if (first && fallback === 'strict') break
+      if (first && fallback === 'same' && m.provider !== first.provider) continue
       if (existing.length + out.length >= 4) break
       const k = m.provider + '\u0000' + m.id
       if (seen.has(k)) continue

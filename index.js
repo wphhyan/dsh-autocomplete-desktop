@@ -175,10 +175,29 @@ export const apply = (ctx, rawConfig = {}) => {
 
   const eventHub = createEventHub({
     heartbeatMs: 3500,
-    onHeartbeat: (sid) => touchPresence(sid),
+    onHeartbeat: (sid) => { touchPresence(sid); return suggestionPayloadFor(sid) },
   })
   const notifySession = (sid) => eventHub.emitSession(sid, suggestionPayloadFor(sid))
-  const notifyAllSessions = () => eventHub.emitAll(suggestionPayloadFor)
+  const notifyAllSessions = () => eventHub.emitAll(sid => {
+    // A settings window can have no composer of its own. Reconcile each
+    // subscribed session just as a fresh polling request would.
+    syncSession(sid)
+    return suggestionPayloadFor(sid)
+  })
+
+  function syncSession(sid) {
+    if (!enabled) return
+    touchPresence(sid)
+    if (!predictOnOpen) {
+      // The first live reply can finish before the composer gets a session ID.
+      const pending = states.get(sid)
+      if (pending?.firstUntil > Date.now()) maybeGenerate(sid, pending)
+      return
+    }
+    const st = stateOf(sid)
+    if (st.initialized) maybeGenerate(sid, st)
+    else ensureHistory(sid, st)
+  }
 
   function sessionIdOf(session) {
     return session?.id ?? session?.header?.id ?? null
@@ -193,6 +212,7 @@ export const apply = (ctx, rawConfig = {}) => {
       outcome: null, outcomeAt: 0, lastLatencyMs: null,
       pendingChoice: null,
       lastEvent: '', lastEventAt: 0,
+      firstUntil: 0, firstTurn: false,
       completed: false, initialized: false, historyLoading: false, epoch: 0,
       sessionModel: null, resolved: null,
       suggestion: null, status: 'idle', error: null,
@@ -233,6 +253,7 @@ export const apply = (ctx, rawConfig = {}) => {
       st.status = 'idle'
       st.error = null
       st.key = ''
+      st.firstUntil = 0
       st.triedKey = ''
       st.resolved = null
       st.abstained = false
@@ -291,7 +312,7 @@ export const apply = (ctx, rawConfig = {}) => {
           st.exchanges = recent
           st.currentUser = ''
           st.currentAssistant = ''
-          st.completed = Boolean(hx.completed && recent.length)
+          st.completed = Boolean(hx.completed && hx.user && hx.assistant && recent.length)
           const recordedModel = pickSessionModel(events)
           if (recordedModel && !st.sessionModel) st.sessionModel = recordedModel
           if (recent.length) {
@@ -416,10 +437,11 @@ export const apply = (ctx, rawConfig = {}) => {
             },
           )
           if (!isCurrent()) return
+          if (ci > 0 && deadline - Date.now() < minFallbackMs) break
           const options = {
             ...call.config,
             messages: [{ role: 'user', content: [{ type: 'text', text: input }] }],
-            system: predictionPrompt(input, lang),
+            system: predictionPrompt(input, lang, st.firstTurn),
             signal,
           }
           let raw = ''
@@ -526,6 +548,7 @@ export const apply = (ctx, rawConfig = {}) => {
     const key = keyFor(st)
     if (st.status === 'generating') return
     if (st.triedKey === key) return
+    st.firstUntil = 0
     void generate(st, sid)
   }
 
@@ -555,6 +578,7 @@ export const apply = (ctx, rawConfig = {}) => {
     if (disposed || !event || typeof event.type !== 'string') return
     const sid = sessionIdOf(session)
     if (!sid) return
+    if (!enabled && !['model/selection', 'request/header'].includes(event.type)) return
     const st = stateOf(sid)
     if (['turn/start', 'user/message', 'assistant/message', 'turn/end'].includes(event.type)) {
       st.initialized = true
@@ -576,6 +600,8 @@ export const apply = (ctx, rawConfig = {}) => {
 
     switch (event.type) {
       case 'turn/start': {
+        st.firstUntil = 0
+        st.firstTurn = !st.exchanges.length && !(event.data?.turn > 1)
         cancelPending(st)
         st.currentUser = ''
         st.currentAssistant = ''
@@ -620,6 +646,8 @@ export const apply = (ctx, rawConfig = {}) => {
           const assistant = st.currentProvenance === 'reaction' ? '（略）' : st.currentAssistant
           const exchange = { user: st.currentUser, assistant, provenance: st.currentProvenance }
           if (detail) exchange.provenanceDetail = detail
+          st.firstTurn = st.firstTurn && !(event.data?.turn > 1) && !st.exchanges.length
+          if (st.firstTurn && !isPresent(sid)) st.firstUntil = Date.now() + presenceTtlMs
           st.exchanges.push(exchange)
           while (st.exchanges.length > MAX_STORED_EXCHANGES) st.exchanges.shift()
           st.completed = true
@@ -670,14 +698,7 @@ export const apply = (ctx, rawConfig = {}) => {
       const url = new URL(req.url || '/', 'http://localhost')
       const sid = url.searchParams.get('sessionId') || ''
       if (!sid) { sendJson(res, 400, { ok: false, error: 'sessionId is required' }); return }
-      if (enabled) {
-        touchPresence(sid)
-        if (predictOnOpen) {
-          const st = stateOf(sid)
-          if (st.initialized) maybeGenerate(sid, st)
-          else ensureHistory(sid, st)
-        }
-      }
+      syncSession(sid)
       sendJson(res, 200, suggestionPayloadFor(sid))
     })
 
@@ -685,14 +706,7 @@ export const apply = (ctx, rawConfig = {}) => {
       const url = new URL(req.url || '/', 'http://localhost')
       const sid = url.searchParams.get('sessionId') || ''
       if (!sid) { sendJson(res, 400, { ok: false, error: 'sessionId is required' }); return }
-      if (enabled) {
-        touchPresence(sid)
-        if (predictOnOpen) {
-          const st = stateOf(sid)
-          if (st.initialized) maybeGenerate(sid, st)
-          else ensureHistory(sid, st)
-        }
-      }
+      syncSession(sid)
       eventHub.subscribe(sid, req, res, suggestionPayloadFor(sid))
     })
 
@@ -719,7 +733,13 @@ export const apply = (ctx, rawConfig = {}) => {
         settingsReady = true
         settingsRevision += 1
         if (!next || changedContext) clearAll()
-        if (!next) presence.clear()
+        if (!next) {
+          presence.clear()
+          for (const [id, old] of states) {
+            if (old.sessionModel) states.set(id, { ...newState(), sessionModel: old.sessionModel })
+            else states.delete(id)
+          }
+        }
         enabled = next
         predictOnOpen = open
         contextTurns = turns

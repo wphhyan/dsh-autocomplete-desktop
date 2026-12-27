@@ -152,7 +152,7 @@ Adjust live in **Settings → Autocomplete** or on the plugin detail page. Upgra
 
 ## 🔒 Privacy, Costs & Troubleshooting
 
-- 🔐 **Data Sent**: Only plain text from completed turns in the current session — excluding unsent drafts, reasoning blocks, tool payloads, and images. Tries the current session model first by default, then lightweight chat candidates from DSH’s catalog if needed.
+- 🔐 **Data Sent**: Only plain text from completed turns in the current session — excluding unsent drafts, reasoning blocks, tool payloads, and images. Tries the current session model first by default, using the catalog if no model is known. Since 1.0.1 retries default to off. Choose same-provider or cross-provider fallback in Settings to opt in. Disabling clears cached exchanges. Re-enabling with prediction on open allows history to be read again.
 - 💳 **Model Costs**: Up to **4** candidates may be attempted per prediction. Any provider that receives a request may charge for it, even if the call abstains, times out, or is canceled.
 - 📊 **Statistics Privacy**: Local stats (`~/.dsh/composer-autocomplete-stats.json` by default) store **numeric counters only** — never prompts, suggestions, chat messages, or session IDs.
 

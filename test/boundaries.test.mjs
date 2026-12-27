@@ -24,7 +24,7 @@ test('Cordis can collect cleanup, even a partial startup releases registered rou
       routes.add(path)
       return () => routes.delete(path)
     } },
-  }, {statsFile:false}), /fixture route occupied/)
+  }, {configFile:false,statsFile:false}), /fixture route occupied/)
   assert.equal(routes.size, 0)
 })
 
@@ -42,7 +42,7 @@ test('old ideas stay out until sent, corrections take precedence, ambiguous appr
         yield {type:'finish',reason:{kind:calls.length===4?'max-tokens':'stop'}}
       }}
     }},
-  },{statsFile:false})
+  },{configFile:false,statsFile:false})
   t.after(stop)
   const sessionId = 'poster'
   async function http(route, body) {

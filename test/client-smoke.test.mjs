@@ -21,7 +21,7 @@ function render(comp, props) {
 
 const listeners = { window: {}, document: {} }
 const fetchLog = []
-const state = { settingsEpoch: 'test', settingsRevision: 0, settingsReady: false, enabled: false, predictOnOpen: true, contextTurns: 1, memory: false }
+const state = { settingsEpoch: 'test', settingsRevision: 0, settingsReady: false, enabled: false, predictOnOpen: true, contextTurns: 3, memory: true }
 let fetchImpl = async (url, init = {}) => {
   fetchLog.push({ url: String(url), method: init.method || 'GET', body: init.body })
   if (url === '/composer-autocomplete/state') {
@@ -96,6 +96,9 @@ assert.equal(button.props.title, 'composer-autocomplete:toggleOffTitle')
 
 await new Promise(resolve => setImmediate(resolve))
 assert.equal(state.settingsReady, true)
+const bootBody = JSON.parse(fetchLog.find(f => f.url.endsWith('/state')).body)
+assert.equal('memory' in bootBody, false)
+assert.equal('contextTurns' in bootBody, false)
 assert.equal(state.contextTurns, 3)
 assert.equal(state.memory, true)
 assert.equal(state.enabled, false)

@@ -34,7 +34,7 @@ function startHost() {
         } }
       },
     },
-  }, { provider: 'fake', model: 'test', statsFile: false })
+  }, { provider: 'fake', model: 'test', configFile: false, statsFile: false })
 }
 async function route(url, init = {}) {
   const path = url.split('?')[0]

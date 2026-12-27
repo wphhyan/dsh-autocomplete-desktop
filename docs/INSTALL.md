@@ -15,7 +15,7 @@
 ## 1. 前提与环境
 
 - 目标：**DSH Desktop**（支持 **macOS / Windows / Linux**，Web UI 桌面端）。profile 目录通常是 `~/.dsh/profiles/desktop`（Windows 为 `%USERPROFILE%\.dsh\profiles\desktop`）。
-- 插件包名：`dsh-autocomplete-desktop`，版本 `1.0.0`（已发布到 npm：[dsh-autocomplete-desktop](https://www.npmjs.com/package/dsh-autocomplete-desktop)）。
+- 插件包名：`dsh-autocomplete-desktop`，版本 `1.0.1`（源码版本，发布前请使用方式 B。包地址为 [dsh-autocomplete-desktop](https://www.npmjs.com/package/dsh-autocomplete-desktop)）。
 - **零第三方依赖**：Host 只用 Node 内置模块，Client 只从浏览器模块表取 `react`。不需要 `npm install`，不需要构建步骤，不要修改 DSH 安装目录本身。
 - 可通过 **DSH 插件市场 / CLI** 直接安装，或从 [仓库](https://github.com/wphhyan/dsh-autocomplete-desktop) 克隆源码本地链接。
 - 运行测试需要 Node.js 18+（可选）。
@@ -68,7 +68,7 @@ dsh plugin add dsh-autocomplete-desktop
 6. **如果用户以前装过旧名字**（例如 `@local/dsh-codex-like-composer-autocomplete` 等旧包名或旧目录联接），请先让用户确认，再把旧条目从 `dependencies`、`dsh.profile.bundles` 和 `node_modules` 中清理掉，避免重复或加载到旧代码。本地存储键没有改。
 
 7. **验证**：
-   - 左侧「插件」里出现 **像 Codex 那样的输入框自动补全**（English：Codex Like Composer Autocomplete），版本 `1.0.0`，状态运行中；
+   - 左侧「插件」里出现 **像 Codex 那样的输入框自动补全**（English：Codex Like Composer Autocomplete），版本 `1.0.1`，状态运行中；
    - 插件详情页的简短说明下方、包含的组件上方，直接有 **启用自动补全 / 按 Esc 忽略建议 / 打开会话时自动补全 / 短记忆（本会话早期摘要）** 四个开关、`1–5 轮` 上下文选择器，以及下方「预测质量（今日）」统计面板；
    - 输入框左侧工具行有对话气泡按钮。
    - 可选自检：有测试目录的源码包可运行 `npm run check` 和 `npm test`。
@@ -116,7 +116,7 @@ dsh plugin add dsh-autocomplete-desktop
    - `model` 是那个 provider 下**真实可调用的 model id**（就是平时聊天选用模型时的标识）。不要凭猜测写名字；照 DSH 模型设置里的原样抄。
    - 如果不知道自己 DSH 的 id，先**什么都别改，保持 `auto`**：插件会自动用当前会话正在用的模型，通常无需任何配置。
    - API key / 登录凭证仍然填在用户 DSH 自己的模型或提供商设置里，插件不读取、不保存，也不要写进 `cordis.patch.yml`。
-   - 同时指定两项时仍可能回退到当前会话模型。只指定一项时，候选必须满足这一项。请先确认可接收对话内容的服务范围。
+   - 默认只使用首选模型，设置页可选择同服务商或跨服务商回退。请先确认可接收对话内容的服务范围。
 4. **保存后完全重启 DSH Desktop**（改了 Host 配置只刷新页面不够）。
 5. **验证**：打开「启用自动补全」，完成一轮对话看是否出现灰字。若仍不行：
    - 看空输入框的 `⚠` 提示（包含错误码与尝试过的模型；按 `Esc` 收起）；
@@ -130,7 +130,7 @@ dsh plugin add dsh-autocomplete-desktop
 | 现象 | 处理 |
 |---|---|
 | 插件列表里看不到 / 还在显示旧名字 | 确认 profile 的 `dependencies`、`dsh.profile.bundles` 与 Junction 都指向新包名和新目录，然后**完全退出并重开** DSH |
-| 四个开关在设置里但没在插件详情页 | 旧版 Client bundle 或旧版 DSH：重启/刷新，确认运行的是 1.0.0；插件详情页应注册 `plugins.bundle.config` |
+| 四个开关在设置里但没在插件详情页 | 旧版 Client bundle 或旧版 DSH：重启/刷新，确认运行的是 1.0.1；插件详情页应注册 `plugins.bundle.config` |
 | 开关打开但一直不出灰字 | 输入框必须是空草稿；助手上一轮要正常完成；看输入框是否有 `⚠` 提示，或查 `/composer-autocomplete/status` 的 `error`。默认 `auto` 会用当前会话模型；若手动指定了 `provider` / `model`，按第 4 节核对 id 并重启 |
 | 空输入框出现 `⚠ 自动补全暂不可用：…` / 对话气泡按钮有红点 | 可能是超时或候选模型调用失败。提示可能带有错误码和试过的模型；按 `Esc` 可收起。按第 4 节检查 provider/model、登录状态、额度；改完重启 DSH |
 | 出现灰字但不是想要的风格 | 让用户到插件详情页或设置里调整开关即可，无需改代码 |
@@ -138,7 +138,7 @@ dsh plugin add dsh-autocomplete-desktop
 
 ## 6. 更新插件后
 
-升级到 1.0.0 时请同时更新宿主（含 `src/*.js`）、客户端、语言文件和配置，注意保留自己的模型与价格设置。按约定完全退出并重启 DSH，避免旧窗口继续使用旧脚本。新版本的初始值与当前保存的设置可能不同，请在插件页核对实际轮数和短记忆开关。
+升级到 1.0.1 时请同时更新宿主（含 `src/*.js`）、客户端、语言文件和配置，注意保留自己的模型与价格设置。按约定完全退出并重启 DSH，避免旧窗口继续使用旧脚本。新版本的初始值与当前保存的设置可能不同，请在插件页核对实际轮数和短记忆开关。
 
 - 改了 `client.js` / 说明文档：刷新页面或重开 DSH Desktop；
 - 改了 `index.js` / `cordis.patch.yml` / `locale`：重启 DSH Desktop。

@@ -8,7 +8,7 @@ import { apply as applyHost, analyzeProvenance, clampContextTurns, cleanSuggesti
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 // Keep the test suite from touching ~/.dsh: statistics stay in memory unless a
 // test explicitly opts into a temporary file (see the stats persistence test).
-const apply = (ctx, cfg = {}) => applyHost(ctx, { statsFile: false, ...cfg })
+const apply = (ctx, cfg = {}) => applyHost(ctx, { configFile: false, statsFile: false, ...cfg })
 
 /** Build a small event log for history tests. */
 function makeEvents(exchanges) {
@@ -668,7 +668,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
         ? { prepareFail: { 'deepseek-account': { code: 'NO_ADAPTER', message: 'no adapter registered for provider "deepseek-account"' } } }
         : { streamFail: { 'deepseek-account': { code: 'MISSING_CREDENTIAL', message: 'DeepSeek account is not signed in' } } }),
     })
-    const disposeC = apply(c.ctx, { provider: 'deepseek-account', model: 'deepseek-flash', timeoutMs: 2000 })
+    const disposeC = apply(c.ctx, { fallback: 'any', provider: 'deepseek-account', model: 'deepseek-flash', timeoutMs: 2000 })
     const callC = makeCaller(c.routes)
     await callC('/composer-autocomplete/state', { method: 'POST', body: { enabled: true, predictOnOpen: true } })
     await callC('/composer-autocomplete/suggestion', { query: { sessionId: 'fb-' + mode } })
@@ -1113,7 +1113,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
 
 // ---------- v0.8 four outcome states + quality statistics (rates, latency, saved chars, tokens, cost, variants) ----------
 {
-  assert.equal(PROMPT_VERSION, 'V2.5')
+  assert.equal(PROMPT_VERSION, 'V2.6')
   const c = makeCtx({ replies: ['先做备份，再改配置。', 'NO_PREDICTION', '第三个建议', '把风格改短一点。', '最后一轮预测'] })
   const disposeC = apply(c.ctx, { provider: 'p', model: 'm', timeoutMs: 2000, priceInputPerM: 2, priceOutputPerM: 8, priceCacheReadPerM: 1, currency: '¥' })
   const callC = makeCaller(c.routes)
@@ -1289,7 +1289,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   const file = path.join(dir, 'stats.json')
   try {
     const c1 = makeCtx({ replies: ['这是一条不应该进入统计文件的建议原文'] })
-    const dispose1 = applyHost(c1.ctx, { statsFile: file, provider: 'p', model: 'm', timeoutMs: 2000 })
+    const dispose1 = applyHost(c1.ctx, { configFile: false, statsFile: file, provider: 'p', model: 'm', timeoutMs: 2000 })
     const call1 = makeCaller(c1.routes)
     await call1('/composer-autocomplete/state', { method: 'POST', body: { enabled: true, contextTurns: 1, memory: false, predictOnOpen: true } })
     await call1('/composer-autocomplete/suggestion', { query: { sessionId: 'per', onOpen: '1', turns: '1', memory: '0' } })
@@ -1310,7 +1310,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
 
     // A fresh Host instance reloads the counters from disk.
     const c2 = makeCtx()
-    const dispose2 = applyHost(c2.ctx, { statsFile: file, provider: 'p', model: 'm', timeoutMs: 2000 })
+    const dispose2 = applyHost(c2.ctx, { configFile: false, statsFile: file, provider: 'p', model: 'm', timeoutMs: 2000 })
     const call2 = makeCaller(c2.routes)
     stats = (await call2('/composer-autocomplete/stats')).json
     assert.equal(stats.totals.predictions, 1)
@@ -1610,7 +1610,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
     const corrupt = '{broken json'
     fs.writeFileSync(file, corrupt)
     const c = makeCtx({ replies: ['一条建议'] })
-    const dispose = applyHost(c.ctx, { statsFile: file, provider: 'p', model: 'm', timeoutMs: 2000 })
+    const dispose = applyHost(c.ctx, { configFile: false, statsFile: file, provider: 'p', model: 'm', timeoutMs: 2000 })
     const call = makeCaller(c.routes)
     let stats = (await call('/composer-autocomplete/stats')).json
     assert.equal(stats.storage.loadedFromCorrupt, true)
@@ -1633,7 +1633,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
     fs.writeFileSync(blocker, 'not a directory')
     const badFile = path.join(blocker, 'stats.json')
     const c2 = makeCtx({ replies: ['好的。'] })
-    const dispose2 = applyHost(c2.ctx, { statsFile: badFile, provider: 'p', model: 'm', timeoutMs: 2000 })
+    const dispose2 = applyHost(c2.ctx, { configFile: false, statsFile: badFile, provider: 'p', model: 'm', timeoutMs: 2000 })
     const call2 = makeCaller(c2.routes)
     await call2('/composer-autocomplete/state', { method: 'POST', body: { enabled: true, predictOnOpen: true } })
     await call2('/composer-autocomplete/suggestion', { query: { sessionId: 'bad', onOpen: '1' } })
@@ -1658,7 +1658,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
       variants: { '__proto__': { predictions: 9 }, 'evil key': { predictions: 9 }, 'turns=1;memory=off;prompt=V2.2': { predictions: 3 } },
     }))
     const c3 = makeCtx()
-    const dispose3 = applyHost(c3.ctx, { statsFile: protoFile, provider: 'p', model: 'm' })
+    const dispose3 = applyHost(c3.ctx, { configFile: false, statsFile: protoFile, provider: 'p', model: 'm' })
     const call3 = makeCaller(c3.routes)
     const ps = (await call3('/composer-autocomplete/stats')).json
     assert.equal(ps.totals.predictions, 2)
@@ -1680,7 +1680,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   Date.now = () => now
   try {
     const c = makeCtx({ replies: ['跨日建议。', '下一轮建议。'] })
-    const dispose = applyHost(c.ctx, { statsFile: file, provider: 'p', model: 'm', timeoutMs: 2000 })
+    const dispose = applyHost(c.ctx, { configFile: false, statsFile: file, provider: 'p', model: 'm', timeoutMs: 2000 })
     const call = makeCaller(c.routes)
     await call('/composer-autocomplete/state', { method: 'POST', body: { enabled: true, predictOnOpen: true, contextTurns: 1, memory: false } })
     await call('/composer-autocomplete/suggestion', { query: { sessionId: 'mid', onOpen: '1' } })
@@ -1754,7 +1754,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
       variants: {},
     }))
     const c = makeCtx()
-    const dispose = applyHost(c.ctx, { statsFile: file, provider: 'p', model: 'm' })
+    const dispose = applyHost(c.ctx, { configFile: false, statsFile: file, provider: 'p', model: 'm' })
     const call = makeCaller(c.routes)
     const stats = (await call('/composer-autocomplete/stats')).json
     assert.equal(stats.totals.predictions, 15, 'pruning old days preserves lifetime totals')
@@ -1860,7 +1860,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   }
 }
 
-// ---------- v1.0.0: SSE (/events) real-time push + Prompt V2.5 English adaptation ----------
+// ---------- v1.0.0: SSE (/events) real-time push + Prompt V2.6 English adaptation ----------
 {
   const c = makeCtx({ replies: ['Show me a minimal DuckDB query example.'] })
   const dispose = apply(c.ctx, { provider: 'p', model: 'm', timeoutMs: 2000 })
@@ -1873,7 +1873,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   const req = {
     method: 'GET',
     url: '/composer-autocomplete/events?sessionId=sse1',
-    on(ev, fn) { if (ev === 'close') reqClose = fn },
+    on(ev, fn) { if (ev === 'aborted') reqClose = fn },
   }
   const res = {
     code: 0, headers: null, writableEnded: false, destroyed: false,
@@ -1891,7 +1891,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   const stBefore = (await call('/composer-autocomplete/status')).json
   assert.equal(stBefore.sseSubscribers, 1)
 
-  // English turn uses English V2.5 system prompt + English transcript labels, and pushes over SSE
+  // English turn uses English V2.6 system prompt + English transcript labels, and pushes over SSE
   const session = { id: 'sse1' }
   const emit = (event) => c.handlers.get('session/event')(session, event)
   emit({ type: 'turn/start', data: { turn: 1 } })
@@ -1901,7 +1901,8 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   await sleep(30)
 
   assert.equal(c.calls.length, 1)
-  assert.ok(c.calls[0].system.includes('You are an input predictor.'), 'English conversation selects English V2.5 system prompt')
+  assert.ok(c.calls[0].system.includes('You are an input predictor.'), 'English conversation selects English V2.6 system prompt')
+  assert.match(c.calls[0].system, /On the first turn/)
   const promptText = c.calls[0].messages[0].content[0].text
   assert.ok(promptText.includes('[Latest exchange]') && promptText.includes('User[typed]:') && promptText.includes('Assistant:'), 'English conversation uses English transcript labels')
   const stateEvents = frames
@@ -1915,6 +1916,45 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   const stAfter = (await call('/composer-autocomplete/status')).json
   assert.equal(stAfter.sseSubscribers, 0)
   dispose()
+}
+
+for (const fallback of [undefined, 'same', 'any']) {
+  const c = makeCtx({
+    streamFail: { pinned: { code: 'AUTH' } },
+    providers: [{ id: 'pinned' }], models: { pinned: ['other-mini'] },
+  })
+  const dispose = apply(c.ctx, { provider: 'pinned', model: 'first', fallback })
+  const call = makeCaller(c.routes)
+  await call('/composer-autocomplete/state', { method: 'POST', body: { enabled: true } })
+  await call('/composer-autocomplete/suggestion', { query: { sessionId: 'policy' } })
+  c.handlers.get('session/event')({ id: 'policy' }, { type: 'model/selection', data: { provider: 'external', model: 'chat' } })
+  for (const event of makeEvents([{ user: 'question', assistant: 'answer' }])) c.handlers.get('session/event')({ id: 'policy' }, event)
+  await waitSettled(call, 'policy')
+  assert.deepEqual(c.calls.map(v => v.model), ['first', ...(fallback === 'same' ? ['other-mini'] : fallback === 'any' ? ['chat'] : [])])
+  dispose()
+}
+
+// Exercise the default config location without ever touching a real profile.
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autocomplete-config-'))
+  const original = os.homedir
+  try {
+    os.homedir = () => dir
+    const { createConfigStore } = await import('../src/config.js')
+    const open = model => createConfigStore({ statsFile: false, model }, { warn() {} })
+    const first = open('old')
+    assert.equal(first.applyPatch({ priceInputPerM: 3 }).persisted, true)
+    const second = open('new')
+    assert.equal(second.current.model, 'new')
+    assert.equal(second.current.priceInputPerM, 3)
+    second.applyPatch({ model: 'chosen' })
+    assert.equal(open('new').current.model, 'chosen')
+    second.applyPatch({ reset: true })
+    assert.equal(open('latest').current.model, 'latest')
+  } finally {
+    os.homedir = original
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 }
 
 console.log('host tests passed ✔')

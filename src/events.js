@@ -41,7 +41,6 @@ export function createEventHub({ heartbeatMs = 3500, onHeartbeat } = {}) {
     set.add(entry)
     const cleanup = () => remove(sid, entry)
     if (typeof req?.on === 'function') {
-      req.on('close', cleanup)
       req.on('aborted', cleanup)
     }
     if (typeof res?.on === 'function') {
@@ -53,8 +52,8 @@ export function createEventHub({ heartbeatMs = 3500, onHeartbeat } = {}) {
       return cleanup
     }
     entry.timer = setInterval(() => {
-      if (typeof onHeartbeat === 'function') onHeartbeat(sid)
-      if (!safeWrite(res, `event: ping\ndata: ${Date.now()}\n\n`)) cleanup()
+      const state = onHeartbeat?.(sid)
+      if (!safeWrite(res, `event: ping\ndata: ${JSON.stringify(state ?? Date.now())}\n\n`)) cleanup()
     }, heartbeatMs)
     if (typeof entry.timer.unref === 'function') entry.timer.unref()
     return cleanup

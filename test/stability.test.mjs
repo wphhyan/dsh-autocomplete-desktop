@@ -50,7 +50,7 @@ function fixture(t, { stall, fail, timeoutMs = 2000 } = {}) {
         }
       },
     },
-  }, { ...model, timeoutMs, statsFile: false })
+  }, { ...model, timeoutMs, configFile: false, statsFile: false })
   t.after(() => { dispose(); release() })
 
   async function request(endpoint, body, query) {
@@ -215,4 +215,16 @@ test('wrapped refusal markers stay silent and ordinary mentions stay visible', (
   ]) assert.deepEqual(parsePrediction(raw), { text: '', abstained: true }, raw)
   const question = '为什么模型会输出 NO_PREDICTION？'
   assert.deepEqual(parsePrediction(question), { text: question, abstained: false })
+})
+
+test('late composer catches the first live turn once without reading history', async t => {
+  const { state, poll, live, reads, calls } = fixture(t)
+  await state({ enabled: true, predictOnOpen: false })
+  live()
+  assert.equal(calls.length, 0)
+  await Promise.all([poll(), poll()])
+  await tick()
+  assert.equal((await poll()).status, 'ready')
+  assert.equal(calls.length, 1)
+  assert.deepEqual(reads, [])
 })

@@ -19,7 +19,7 @@ function exchange(user, reply) {
 // Only synthetic events and a deterministic model are connected.
 async function host(t, { history, prefs = {} } = {}) {
   const routes = new Map()
-  const inputs = []
+  const inputs = [], systems = []
   let emit, candidate = question
   const dispose = apply({
     webServer: { register({ path, handler }) { routes.set(path, handler) } },
@@ -32,12 +32,13 @@ async function host(t, { history, prefs = {} } = {}) {
     },
     llm: { async prepareCall(config) {
       return { config, async *stream(options) {
+        systems.push(options.system)
         inputs.push(options.messages[0].content[0].text)
         yield { type: 'text-delta', text: candidate }
         yield { type: 'finish', reason: { kind: 'stop' } }
       } }
     } },
-  }, { statsFile: false, provider: 'fixture', model: 'offline' })
+  }, { configFile: false, statsFile: false, provider: 'fixture', model: 'offline' })
   t.after(dispose)
 
   async function request(endpoint, body, id = 'a') {
@@ -73,7 +74,7 @@ async function host(t, { history, prefs = {} } = {}) {
   }
   await request('state', { init: true, enabled: true, predictOnOpen: Boolean(history), ...prefs })
   await open()
-  return { inputs, request, send, open, accept }
+  return { inputs, systems, request, send, open, accept }
 }
 
 function transcript() {
@@ -196,4 +197,40 @@ test('an earlier comparison does not prevent new technical questions after a cho
   const followUp = 'B 版怎么配置？'
   const result = await h.send('我决定用 B，接着看参数。', 'B 版有两个可调参数。', followUp)
   assert.equal(result.suggestion?.text, followUp)
+})
+
+test('disabled text stays out of recent context and short memory', async t => {
+  const h = await host(t)
+  await h.send('before-disable', 'old-reply')
+  await h.request('state', { enabled: false })
+  await h.send('disabled-marker', 'disabled-answer')
+  await h.request('state', { enabled: true })
+  await h.open()
+  for (let i = 0; i < 5; i++) await h.send('fresh-' + i, 'ok')
+  assert.equal(h.inputs.length, 6)
+  for (const input of h.inputs.slice(1)) {
+    assert.match(input, /fresh-/)
+    assert.doesNotMatch(input, /before-disable|old-reply|disabled-/)
+  }
+})
+
+test('history requires human text and assistant text in the final turn', async t => {
+  for (const last of [exchange('', 'reply'), exchange('question', ''), exchange('agent', 'ok')]) {
+    if (last[1].data.content[0].text === 'agent') last[1].data.source.kind = 'agent'
+    const h = await host(t, { history: { a: [...exchange('old', 'old'), ...last] } })
+    assert.equal(h.inputs.length, 0)
+    await h.send('fresh', 'reply')
+    assert.equal(h.inputs.length, 1)
+  }
+})
+
+test('first-turn guidance only applies to the first exchange, abstention remains final', async t => {
+  const h = await host(t, { prefs: { contextTurns: 1 } })
+  const first = await h.send('分析项目', '有三点可以优化', 'NO_PREDICTION')
+  assert.equal(first.outcome, 'ABSTAIN')
+  await h.open()
+  assert.equal(h.inputs.length, 1)
+  assert.match(h.systems[0], /首轮/)
+  await h.send('展开第一点', '具体说明')
+  assert.doesNotMatch(h.systems[1], /首轮/)
 })
