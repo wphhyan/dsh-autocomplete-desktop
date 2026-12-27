@@ -2,6 +2,12 @@
 
 本项目基于 [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)（`v0.8.3`，MITNC-1.0）维护演进。
 
+## [1.1.5](https://github.com/wphhyan/dsh-autocomplete-desktop/releases/tag/v1.1.5) - 2026-12-28
+
+- 过滤与暂缓发布、合并、上线、修复冲突的短指令，窗口隐藏后丢弃在途轮询结果。
+- 区分推送连接与轮询在线期，每次派发前确认会话仍在线。目录单项超时后继续查询允许的候选。
+- 估算金额累计及旧数据读取统一保留 12 位小数，修复达到预算后多调用一次的问题。更新市场功能示意图。
+
 ## [1.1.4](https://github.com/wphhyan/dsh-autocomplete-desktop/releases/tag/v1.1.4) - 2026-12-28
 
 - 自动预测可从宿主读取当前会话模型。无法确定服务商时默认暂停，只有明确允许跨服务商才会从全目录选择。

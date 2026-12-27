@@ -83,3 +83,12 @@ test('unreadable statistics expose a fixed error without a path', t => {
   assert.equal(summary.storage.lastSaveError, 'STATS_READ_FAILED')
   assert.ok(!JSON.stringify(summary).includes(dir))
 })
+
+test('ten tenths reach the budget, including legacy float totals', () => {
+  const { reserve,store } = accounting({dailyBudget:1,priceInputPerM:100,priceOutputPerM:150})
+  for (let i=0;i<10;i++) reserve().usage({inputTokens:1000})
+  assert.equal(store.summary().today.spend,1)
+  assert.equal(reserve().error,'DAILY_BUDGET')
+  assert.equal(normalizeCounters({spend:0.9999999999999999}).spend,1)
+  assert.equal(normalizeCounters({spend:0.99999999}).spend,0.99999999)
+})

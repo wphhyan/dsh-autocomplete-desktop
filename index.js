@@ -216,8 +216,7 @@ export const apply = (ctx, rawConfig = {}) => {
 
   const eventHub = createEventHub({
     heartbeatMs: 3500,
-    onEmpty: sid => presence.delete(sid),
-    onHeartbeat: (sid) => { touchPresence(sid); return suggestionPayloadFor(sid) },
+    onHeartbeat: suggestionPayloadFor,
   })
   const notifySession = (sid) => eventHub.emitSession(sid, suggestionPayloadFor(sid))
   const notifyAllSessions = () => eventHub.emitAll(sid => {
@@ -229,7 +228,6 @@ export const apply = (ctx, rawConfig = {}) => {
 
   function syncSession(sid) {
     if (!enabled) return
-    touchPresence(sid)
     if (!predictOnOpen) {
       // The first live reply can finish before the composer gets a session ID.
       const pending = states.get(sid)
@@ -277,6 +275,7 @@ export const apply = (ctx, rawConfig = {}) => {
   }
 
   function isPresent(sid) {
+    if (eventHub.has(sid)) return true
     const at = presence.get(sid)
     return typeof at === 'number' && Date.now() - at < presenceTtlMs
   }
@@ -507,6 +506,11 @@ export const apply = (ctx, rawConfig = {}) => {
           }
           let raw = ''
           let finish = null
+          if (!isPresent(sid)) {
+            cancelPending(st)
+            if (!modelCalls) st.triedKey = ''
+            return
+          }
           const ticket = statsStore.reserve(variant, cand)
           if (ticket.error) return fail(ticket.error, cand)
           modelCalls += 1
@@ -735,6 +739,7 @@ export const apply = (ctx, rawConfig = {}) => {
       const url = new URL(req.url || '/', 'http://localhost')
       const sid = url.searchParams.get('sessionId') || ''
       if (!sid) { sendJson(res, 400, { ok: false, error: 'sessionId is required' }); return }
+      touchPresence(sid)
       syncSession(sid)
       sendJson(res, 200, suggestionPayloadFor(sid))
     })
@@ -743,8 +748,8 @@ export const apply = (ctx, rawConfig = {}) => {
       const url = new URL(req.url || '/', 'http://localhost')
       const sid = url.searchParams.get('sessionId') || ''
       if (!sid) { sendJson(res, 400, { ok: false, error: 'sessionId is required' }); return }
-      syncSession(sid)
       eventHub.subscribe(sid, req, res, suggestionPayloadFor(sid))
+      syncSession(sid)
     })
 
     route('POST', '/composer-autocomplete/state', async (req, res) => {
@@ -977,8 +982,8 @@ export const apply = (ctx, rawConfig = {}) => {
 
     route('GET', '/composer-autocomplete/status', async (_req, res) => {
       const now = Date.now()
-      const present = []
-      for (const [sid, at] of presence) if (now - at < presenceTtlMs) present.push(sid)
+      const present = eventHub.sessions()
+      for (const [sid, at] of presence) if (!eventHub.has(sid) && now - at < presenceTtlMs) present.push(sid)
       const sessions = []
       for (const [sid, st] of states) {
         sessions.push({

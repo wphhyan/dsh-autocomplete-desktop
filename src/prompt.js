@@ -194,6 +194,19 @@ const deferredActionsEn = [
 export function conflictsWithIntent(candidate, latest) {
   const request = latest.user
   const clauses = request.split(/[，,。！!?？；;\n]/u)
+  // The last explicit instruction for each operation supersedes earlier holds.
+  for (const verb of [/发布|\bpublish\b/i, /合并|\bmerge\b/i, /上线|\bdeploy\b/i, /修复|\bfix\b/i]) {
+    if (!verb.test(candidate)) continue
+    const hold = /暂缓|先不|不要|暂不|别|禁止|不用|暂停|do not|don['’]t|hold off/i
+    let paused = false
+    for (const clause of clauses) {
+      if (!verb.test(clause)) continue
+      if (hold.test(clause)) paused = true
+      else if (/现在可以|可以了|允许|现在就|go ahead|you may/i.test(clause)) paused = false
+    }
+    if (paused && candidate.split(/[，,。！!；;\n]/u).some(c =>
+      verb.test(c) && !hold.test(c) && !/[?？]|怎么|为什么|如何|之前|前还|是否|能否|吗$|^(how|why|what)\b/i.test(c))) return true
+  }
   const pausedZh = clauses.filter(c => /先别|暂时别|先不|暂不|暂时不|不要|不用|不许|禁止|别急着|别帮我|不着急/.test(c))
   const pausedEn = clauses.filter(c => /\b(?:don['’]t|do not|not yet|hold off|wait before|no need to|skip|avoid)\b/i.test(c))
   const readOnlyZh = /只(?:看|比较|对比|检查|分析|讨论|预览|列出)/.test(request)
