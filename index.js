@@ -178,7 +178,21 @@ export const apply = (ctx, rawConfig = {}) => {
     onHeartbeat: (sid) => { touchPresence(sid); return suggestionPayloadFor(sid) },
   })
   const notifySession = (sid) => eventHub.emitSession(sid, suggestionPayloadFor(sid))
-  const notifyAllSessions = () => eventHub.emitAll(suggestionPayloadFor)
+  const notifyAllSessions = () => eventHub.emitAll(sid => {
+    // A settings window can have no composer of its own. Reconcile each
+    // subscribed session just as a fresh polling request would.
+    syncSession(sid)
+    return suggestionPayloadFor(sid)
+  })
+
+  function syncSession(sid) {
+    if (!enabled) return
+    touchPresence(sid)
+    if (!predictOnOpen) return
+    const st = stateOf(sid)
+    if (st.initialized) maybeGenerate(sid, st)
+    else ensureHistory(sid, st)
+  }
 
   function sessionIdOf(session) {
     return session?.id ?? session?.header?.id ?? null
@@ -672,14 +686,7 @@ export const apply = (ctx, rawConfig = {}) => {
       const url = new URL(req.url || '/', 'http://localhost')
       const sid = url.searchParams.get('sessionId') || ''
       if (!sid) { sendJson(res, 400, { ok: false, error: 'sessionId is required' }); return }
-      if (enabled) {
-        touchPresence(sid)
-        if (predictOnOpen) {
-          const st = stateOf(sid)
-          if (st.initialized) maybeGenerate(sid, st)
-          else ensureHistory(sid, st)
-        }
-      }
+      syncSession(sid)
       sendJson(res, 200, suggestionPayloadFor(sid))
     })
 
@@ -687,14 +694,7 @@ export const apply = (ctx, rawConfig = {}) => {
       const url = new URL(req.url || '/', 'http://localhost')
       const sid = url.searchParams.get('sessionId') || ''
       if (!sid) { sendJson(res, 400, { ok: false, error: 'sessionId is required' }); return }
-      if (enabled) {
-        touchPresence(sid)
-        if (predictOnOpen) {
-          const st = stateOf(sid)
-          if (st.initialized) maybeGenerate(sid, st)
-          else ensureHistory(sid, st)
-        }
-      }
+      syncSession(sid)
       eventHub.subscribe(sid, req, res, suggestionPayloadFor(sid))
     })
 

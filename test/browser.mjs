@@ -74,11 +74,22 @@ try {
     { type: 'turn/end', data: { reason: { kind: 'completed' } } },
   ]) emit({ id: 'one' }, event)
   for (const page of [a,b]) await page.locator('.dsh-ca-ghost').filter({ hasText: '继续比较方案1' }).waitFor()
+  // Change configuration from outside the two active composers.
+  const changed = await fetch(url + '/composer-autocomplete/config', {
+    method: 'POST', body: JSON.stringify({ model: 'second' }),
+  })
+  assert.equal((await changed.json()).persisted, false)
+  for (const page of [a,b]) await page.locator('.dsh-ca-ghost').filter({ hasText: '继续比较方案2' }).waitFor()
   await a.locator('textarea').press('Tab')
-  assert.equal(await a.locator('textarea').inputValue(), '继续比较方案1')
+  assert.equal(await a.locator('textarea').inputValue(), '继续比较方案2')
   await b.locator('textarea').press('Escape')
   for (const page of [a,b]) await page.locator('.dsh-ca-ghost').waitFor({ state: 'detached' })
-  assert.equal(calls, 1)
+  assert.equal(calls, 2)
+  // A lost disable request must be retried even after the stream closes.
+  await a.route('**/composer-autocomplete/state', route => route.abort(), { times: 1 })
+  await a.locator('.dsh-ca-toggle').click()
+  await a.waitForFunction(async () => !(await (await fetch('/composer-autocomplete/status')).json()).enabled)
+  assert.equal((await status()).sessions.some(s => s.exchanges), false)
 } finally {
   await browser?.close()
   dispose()

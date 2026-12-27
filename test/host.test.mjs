@@ -1933,4 +1933,27 @@ for (const fallback of [undefined, 'same', 'any']) {
   dispose()
 }
 
+// Exercise the default config location without ever touching a real profile.
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autocomplete-config-'))
+  const original = os.homedir
+  try {
+    os.homedir = () => dir
+    const { createConfigStore } = await import('../src/config.js')
+    const open = model => createConfigStore({ statsFile: false, model }, { warn() {} })
+    const first = open('old')
+    assert.equal(first.applyPatch({ priceInputPerM: 3 }).persisted, true)
+    const second = open('new')
+    assert.equal(second.current.model, 'new')
+    assert.equal(second.current.priceInputPerM, 3)
+    second.applyPatch({ model: 'chosen' })
+    assert.equal(open('new').current.model, 'chosen')
+    second.applyPatch({ reset: true })
+    assert.equal(open('latest').current.model, 'latest')
+  } finally {
+    os.homedir = original
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 console.log('host tests passed ✔')
