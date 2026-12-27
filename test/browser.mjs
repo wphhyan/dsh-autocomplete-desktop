@@ -27,6 +27,16 @@ server.listen(0, '127.0.0.1')
 await once(server, 'listening')
 const url = 'http://127.0.0.1:' + server.address().port
 const status = async () => (await fetch(url + '/composer-autocomplete/status')).json()
+async function waitForStatus(predicate) {
+  const deadline = Date.now() + 12000
+  let snapshot
+  do {
+    snapshot = await status()
+    if (predicate(snapshot)) return snapshot
+    await new Promise(resolve => setTimeout(resolve, 100))
+  } while (Date.now() < deadline)
+  assert.fail(JSON.stringify(snapshot))
+}
 let browser
 try {
   browser = await chromium.launch({ channel: 'chrome' })
@@ -59,12 +69,12 @@ try {
       } }
     })
     await page.addScriptTag({ path: 'client.js' })
-    await page.waitForFunction(async () => (await (await fetch('/composer-autocomplete/status')).json()).sseSubscribers >= 1)
+    await waitForStatus(s => s.sseSubscribers >= 1)
     return page
   }
   const a = await mount()
   const b = await mount()
-  await b.waitForFunction(async () => (await (await fetch('/composer-autocomplete/status')).json()).sseSubscribers === 2)
+  await waitForStatus(s => s.sseSubscribers === 2)
   assert.equal((await status()).memory, false)
   assert.equal((await status()).contextTurns, 1)
   for (const event of [
@@ -86,10 +96,15 @@ try {
   for (const page of [a,b]) await page.locator('.dsh-ca-ghost').waitFor({ state: 'detached' })
   assert.equal(calls, 2)
   // A lost disable request must be retried even after the stream closes.
-  await a.route('**/composer-autocomplete/state', route => route.abort(), { times: 1 })
+  let attempts = 0
+  await a.route('**/composer-autocomplete/state', route => {
+    attempts++
+    return attempts === 1 ? route.abort() : route.continue()
+  })
   await a.locator('.dsh-ca-toggle').click()
-  await a.waitForFunction(async () => !(await (await fetch('/composer-autocomplete/status')).json()).enabled)
-  assert.equal((await status()).sessions.some(s => s.exchanges), false)
+  const disabled = await waitForStatus(s => s.enabled === false)
+  assert.equal(attempts, 2)
+  assert.equal(disabled.sessions.some(s => s.exchanges), false)
 } finally {
   await browser?.close()
   dispose()
