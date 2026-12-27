@@ -1,6 +1,6 @@
 <div align="center">
 
-# 💬 Codex Like Composer Autocomplete
+# 💬 Next Message Autocomplete
 
 **`dsh-autocomplete-desktop`** — Ghost-text next-message autocomplete plugin for DeepSeek Harness (DSH)  
 After a completed reply, the empty composer suggests your next message in subtle gray text. **<kbd>Tab</kbd> fills an editable draft — you decide when to send.**

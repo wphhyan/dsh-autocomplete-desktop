@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Codex Like Composer Autocomplete",
+    "title": "Next Message Autocomplete",
     "description": "Use the speech-bubble button to turn on suggestions in an empty composer. Tab fills an editable draft. Esc can dismiss it. The model should abstain when unsure. Predictions start off. Once enabled, the defaults include three recent rounds and excerpts from up to six earlier rounds in this session. You can adjust the depth or turn off excerpts. Predictions use additional model calls. See the settings and usage below.",
     "detail": "docs/DETAIL.en.md"
   }
