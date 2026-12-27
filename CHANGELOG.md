@@ -2,7 +2,7 @@
 
 本项目基于 [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)（`v0.8.3`，MITNC-1.0）维护演进。
 
-## [1.1.1] - 未发布
+## [1.1.1](https://github.com/wphhyan/dsh-autocomplete-desktop/releases/tag/v1.1.1) - 2026-12-27
 
 - 预测失败时显示简明的中英文处理建议。轮询、推送、诊断和日志只使用固定错误码及必要的模型信息，配置与统计写盘失败时隐藏本机路径。
 - 用宿主运行标识和建议或错误的 ID 校验回执，避免其他窗口延迟到达的 Esc 撤下新建议或误记忽略。

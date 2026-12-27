@@ -26,7 +26,7 @@
 
 ## 🙏 项目来源与致谢
 
-> **🌟 致谢原作者**：本项目基于 [@xKahnx](https://github.com/xKahnx) 的开源项目 **[xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)**（`v0.8.3`，MITNC-1.0 协议）创建，并作为 `dsh-autocomplete-desktop` 独立发布至 npm 与 DSH 插件市场持续维护。
+> **🌟 致谢原作者**：本项目基于 [@xKahnx](https://github.com/xKahnx) 的开源项目 **[xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)**（`v0.8.3`，MITNC-1.0 协议）创建，并作为 `dsh-autocomplete-desktop` 在 npm 独立发布和维护。
 >
 > 由衷感谢原作者在上下文预算分配、输入来源追踪（`⟦…⟧`）、防自模仿机制、主动留空（`NO_PREDICTION`）与高覆盖测试上的扎实工作！
 >
@@ -55,7 +55,7 @@
 
 ## 🚀 快速开始
 
-### 方式一：通过 DSH 插件市场 / CLI 安装（推荐）
+### 方式一：通过 DSH CLI 从 npm 安装（推荐）
 
 在终端运行：
 
@@ -64,7 +64,7 @@ dsh plugin add dsh-autocomplete-desktop
 ```
 
 安装完成后，**完全退出并重新打开 DSH Desktop** 即可生效。  
-<sub>💡 也可在 DSH 插件市场搜索 `dsh-autocomplete-desktop` 安装。要安装特定版本，可在包名后附加已发布的版本号（如 `@1.1.0`）。</sub>
+要安装特定版本，可在包名后附加版本号，例如 `dsh-autocomplete-desktop@1.1.1`。可在 [DSH 插件市场收录申请](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/26843) 查看审核状态。
 
 ### 方式二：让 DSH 帮你自动安装
 

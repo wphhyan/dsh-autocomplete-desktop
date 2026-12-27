@@ -26,7 +26,7 @@ After a completed reply, the empty composer suggests your next message in subtle
 
 ## 🙏 Origin & Acknowledgements
 
-> **🌟 Credit to the original author**: This project is forked from [@xKahnx](https://github.com/xKahnx)’s **[xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)** (`v0.8.3`, MITNC-1.0) and is independently packaged and maintained as `dsh-autocomplete-desktop` for npm and the DSH Plugin Market.
+> **🌟 Credit to the original author**: This project is forked from [@xKahnx](https://github.com/xKahnx)’s **[xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)** (`v0.8.3`, MITNC-1.0) and is independently packaged and maintained as `dsh-autocomplete-desktop` on npm.
 >
 > Huge thanks to the original author for the careful design of context budgeting, input provenance tracking (`⟦…⟧`), anti-self-imitation safeguards, explicit abstention (`NO_PREDICTION`), and thorough test coverage!
 >
@@ -55,7 +55,7 @@ After a completed reply, the empty composer suggests your next message in subtle
 
 ## 🚀 Getting Started
 
-### Option 1: Install via DSH Plugin Market / CLI (Recommended)
+### Option 1: Install from npm with the DSH CLI (Recommended)
 
 Run in your terminal:
 
@@ -64,7 +64,7 @@ dsh plugin add dsh-autocomplete-desktop
 ```
 
 Then **fully quit and reopen DSH Desktop**.  
-<sub>💡 You can also search for `dsh-autocomplete-desktop` in the DSH Plugin Market. Append a published version such as `@1.1.0` to install that specific release.</sub>
+To install a specific release, append its version to the package name, for example `dsh-autocomplete-desktop@1.1.1`. See the [DSH Plugin Market submission](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/26843) for listing status.
 
 ### Option 2: Ask DSH to Install It
 

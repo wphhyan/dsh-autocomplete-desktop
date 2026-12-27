@@ -17,18 +17,18 @@
 - 目标：**DSH Desktop**（支持 **macOS / Windows / Linux**，Web UI 桌面端）。profile 目录通常是 `~/.dsh/profiles/desktop`（Windows 为 `%USERPROFILE%\.dsh\profiles\desktop`）。
 - 正式版见 [npm 上的 dsh-autocomplete-desktop](https://www.npmjs.com/package/dsh-autocomplete-desktop)。要试用尚未发布的源码，请使用方式 B，以该目录 `package.json` 中的 `version` 为准。
 - **零第三方依赖**：Host 只用 Node 内置模块，Client 只从浏览器模块表取 `react`。不需要 `npm install`，不需要构建步骤，不要修改 DSH 安装目录本身。
-- 可通过 **DSH 插件市场 / CLI** 直接安装，或从 [仓库](https://github.com/wphhyan/dsh-autocomplete-desktop) 克隆源码本地链接。
+- 可通过 **DSH CLI** 从 npm 安装，或从 [仓库](https://github.com/wphhyan/dsh-autocomplete-desktop) 克隆源码本地链接。
 - 运行测试需要 Node.js 18+（可选）。
 
 ## 2. 安装步骤
 
-### 方式 A：通过 CLI / 插件市场直接安装（推荐）
+### 方式 A：通过 DSH CLI 从 npm 安装（推荐）
 
 ```bash
 dsh plugin add dsh-autocomplete-desktop
 ```
 
-安装后**完全退出并重新打开 DSH Desktop**，跳至第 7 步验证。
+安装后**完全退出并重新打开 DSH Desktop**，跳至第 7 步验证。若想从市场界面安装，请先查看 [DSH 插件市场收录申请](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/26843) 的状态。
 
 ### 方式 B：本地源码链接安装（适合开发或离线环境）
 
