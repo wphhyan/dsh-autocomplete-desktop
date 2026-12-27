@@ -2,6 +2,12 @@
 
 本项目基于 [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)（`v0.8.3`，MITNC-1.0）维护演进。
 
+## [1.2.0](https://github.com/wphhyan/dsh-autocomplete-desktop/releases/tag/v1.2.0) - 2026-12-28
+
+- 在输入栏暂停或恢复当前会话的预测，同一宿主的多个窗口同步，重启后解除暂停。
+- 有灰字时悬停预测开关可查看实际选中的服务商和模型，包括回退结果。
+- 今日、累计与策略分组新增已判定样本、综合采纳率和每次采纳估算费用。用量或计价不完整时隐藏单位成本。
+
 ## [1.1.5](https://github.com/wphhyan/dsh-autocomplete-desktop/releases/tag/v1.1.5) - 2026-12-28
 
 - 过滤与暂缓发布、合并、上线、修复冲突的短指令，窗口隐藏后丢弃在途轮询结果。

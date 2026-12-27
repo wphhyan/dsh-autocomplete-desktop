@@ -140,6 +140,9 @@ window.__ModuleLoader__.load({
       configSaveError: '无法确认配置是否已保存，请检查 DSH 连接后重试。',
       memoryOn: '短记忆开',
       memoryOff: '短记忆关',
+      pauseHere: '暂停本会话预测', resumeHere: '恢复本会话预测',
+      pauseFailed: '会话状态未确认，请重试', actualModel: '本次预测模型',
+      adoption: '综合采纳率', perAdoption: '每次采纳估算费用', samples: '已判定样本',
       variantTurns: '轮数',
       switchOn: '已开启',
       switchOff: '已关闭',
@@ -255,6 +258,9 @@ window.__ModuleLoader__.load({
       configSaveError: 'Could not confirm the change. Check your DSH connection and try again.',
       memoryOn: 'memory on',
       memoryOff: 'memory off',
+      pauseHere: 'Pause predictions here', resumeHere: 'Resume predictions here',
+      pauseFailed: 'Session change unconfirmed. Retry.', actualModel: 'Prediction model',
+      adoption: 'Adoption rate', perAdoption: 'Estimated cost per adoption', samples: 'Resolved samples',
       variantTurns: 'rounds',
       switchOn: 'On',
       switchOff: 'Off',
@@ -357,6 +363,39 @@ window.__ModuleLoader__.load({
     let settingsGeneration = 0
     let writing = null
     const pendingSettings = new Map()
+    const pausedSessions = new Set()
+    const changingPause = new Set()
+    const pauseErrors = new Set()
+    function reflectPause(sid, payload) {
+      if (payload.paused === pausedSessions.has(sid)) return
+      if (payload.paused) pausedSessions.add(sid)
+      else pausedSessions.delete(sid)
+      if (payload.paused) updateSuggestion(sid, null)
+      notifySug()
+    }
+    async function changePause(sid) {
+      if (changingPause.has(sid)) return
+      changingPause.add(sid)
+      pauseErrors.delete(sid)
+      notifySug()
+      const controller = new AbortController()
+      const timeout = setTimeout(() => controller.abort(), MAX_AGE_MS)
+      try {
+        const res = await fetch(API + '/pause', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+          body: JSON.stringify({ sessionId: sid, paused: !pausedSessions.has(sid), epoch: settingsEpoch }),
+        })
+        const j = await res.json()
+        if (!res.ok || j.settingsEpoch !== settingsEpoch || !receiveSettings(j)) throw new Error()
+        reflectPause(sid, j)
+      } catch {
+        pauseErrors.add(sid)
+      } finally {
+        clearTimeout(timeout)
+        changingPause.delete(sid)
+        notifySug()
+      }
+    }
     const pollOwners = new Map()
     const dismissed = new Map() // latest rejected suggestion id for each session
     const enabledListeners = new Set()
@@ -679,6 +718,7 @@ window.__ModuleLoader__.load({
       if (data.settingsEpoch !== settingsEpoch) {
         // A restarted Host may reuse both revision numbers and suggestion ids.
         settingsGeneration += 1
+        pausedSessions.clear()
         settingsEpoch = data.settingsEpoch
         settingsRevision = -1
         clearLocalSuggestions()
@@ -826,7 +866,10 @@ window.__ModuleLoader__.load({
           prev.expiresAt = expiresAt
           return
         }
-        suggestions.set(sid, { id: next.id, epoch: settingsEpoch, text: next.text, expiresAt })
+        const { provider, model } = next.resolved || {}
+        const safe = id => typeof id === 'string' && /^[\p{L}\p{N}._@:+-]{1,120}$/u.test(id)
+        const actual = safe(provider) && safe(model) ? provider + '/' + model : ''
+        suggestions.set(sid, { actual, id: next.id, epoch: settingsEpoch, text: next.text, expiresAt })
       } else {
         if (!prev) return
         suggestions.delete(sid)
@@ -1021,9 +1064,11 @@ window.__ModuleLoader__.load({
         const issue = sid ? issues.get(sid) : null
         const { syncFailed, disablePending } = useConfigUi()
         const busy = Boolean(on && sid && generatingSessions.has(sid))
+        const actual = suggestions.get(sid)?.actual
         const title = (disablePending ? t('disablePending') : on ? t('toggleOnTitle') : t('toggleOffTitle')) +
           (syncFailed ? ' ⚠ ' + t('syncError') : '') +
           (busy ? t('toggleBusySuffix') : '') +
+          (actual ? '\n' + t('actualModel') + ' · ' + actual : '') +
           (issue ? '\n' + t('errorPrefix') + shorten(issue.message, 160) : '')
 
         // Prefer same-origin SSE (/events) for instant push; automatically fall
@@ -1067,6 +1112,8 @@ window.__ModuleLoader__.load({
               clear()
               return POLL_MS
             }
+            if (typeof j.paused === 'boolean') reflectPause(sid, j)
+            if (j.paused) { clear(); return POLL_IDLE_MS }
             setGenerating(sid, j.status === 'generating')
             if (j.suggestion && typeof j.suggestion.text === 'string') {
               mutedIssues.delete(sid)
@@ -1211,6 +1258,13 @@ window.__ModuleLoader__.load({
               },
             }) : null,
           ),
+          on && sid ? h('button', {
+            type: 'button', className: 'dsh-ca-session-pause',
+            disabled: changingPause.has(sid), 'aria-pressed': pausedSessions.has(sid),
+            style: { color: 'inherit', background: 'transparent', border: 0, cursor: 'pointer', fontSize: '12px' },
+            onClick: () => changePause(sid),
+          }, t(pausedSessions.has(sid) ? 'resumeHere' : 'pauseHere')) : null,
+          pauseErrors.has(sid) ? h('span', { role: 'alert' }, t('pauseFailed')) : null,
         )
       }
     }
@@ -1379,6 +1433,9 @@ window.__ModuleLoader__.load({
             },
               statCell('predictions', t('statsPredictions'), String(activeBucket.predictions || 0)),
               statCell('abstain', t('statsAbstain'), pct(activeBucket.abstainRate)),
+              statCell('samples', t('samples'), activeBucket.resolved ?? '—'),
+              statCell('adoption', t('adoption'), pct(activeBucket.adoptionRate)),
+              statCell('perAdoption', t('perAdoption'), activeBucket.costPerAdoption == null ? '—' : liveStats.currency + activeBucket.costPerAdoption),
               statCell('unchanged', t('statsUnchanged'), pct(activeBucket.unchangedRate)),
               statCell('edited', t('statsEdited'), pct(activeBucket.editedRate)),
               statCell('ignored', t('statsIgnored'), pct(activeBucket.ignoredRate)),
@@ -1416,6 +1473,9 @@ window.__ModuleLoader__.load({
                   key: v.key, className: 'dsh-ca-stats-variant',
                   style: { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary, inherit)' },
                 }, formatVariant(v.key) + ' — ' +
+                  t('samples') + ' ' + v.resolved + ' · ' +
+                  t('adoption') + ' ' + pct(v.adoptionRate) + ' · ' +
+                  t('perAdoption') + ' ' + (v.costPerAdoption == null ? '—' : liveStats.currency + v.costPerAdoption) + ' · ' +
                   t('statsPredictions') + ' ' + v.predictions + ' · ' +
                   t('statsAbstain') + ' ' + pct(v.abstainRate) + ' · ' +
                   t('statsUnchanged') + ' ' + pct(v.unchangedRate) + ' · ' +

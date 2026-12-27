@@ -2354,3 +2354,28 @@ import { EventEmitter } from 'node:events'
     assert.notEqual(r.error,'NO_MODEL')
   })
 }
+
+// A pause affects only one session and stale clients cannot undo it.
+{
+  const c = makeCtx({ replies: ['再对比一下', '继续说明'] })
+  const dispose = apply(c.ctx, { provider: 'local', model: 'fast' })
+  try {
+    const call = makeCaller(c.routes)
+    const api = '/composer-autocomplete/'
+    const { json: { settingsEpoch: epoch } } = await call(api+'state', {method:'POST',body:{ enabled:true, predictOnOpen:false }})
+    const pause = (paused, token=epoch) => call(api+'pause', {method:'POST',body:{sessionId:'a', paused, epoch:token}})
+    const read = sessionId => call(api+'suggestion', {query:{sessionId}})
+    await read('a')
+    await read('b')
+    assert.equal((await pause(true)).json.paused,true)
+    assert.equal((await pause(false,'stale')).code,409)
+    for (const event of makeEvents([{user:'请比较', assistant:'各有优点'}])) c.handlers.get('session/event')({id:'a'},event)
+    assert.equal((await read('a')).json.paused,true)
+    assert.equal(c.calls.length,0)
+    const other = await turn(call,c.handlers,'b','请比较','各有优点')
+    assert.equal(other.suggestion.resolved.model,'fast')
+    assert.equal((await pause(false)).json.paused,false)
+    await turn(call,c.handlers,'a','继续比较','速度不同')
+    assert.equal(c.calls.length,2)
+  } finally { dispose() }
+}

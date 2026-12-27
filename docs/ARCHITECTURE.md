@@ -1,4 +1,4 @@
-# 架构与接口说明 · 1.1.5
+# 架构与接口说明 · 1.2.0
 
 `index.js`（及 `src/{provenance,prompt,config,stats,models,events}.js`）在 DSH 宿主内跟踪会话、调用 `ctx.llm` 和提供同源 HTTP / SSE 接口。`client.js` 通过 DSH 模块表使用 React，负责设置、占位文字和键盘交互。使用方法见 [README](../README.md)。
 
@@ -55,3 +55,7 @@
 ## 开发验证
 
 在源码目录执行 `npm run check` 和 `npm test`。按 [README](../README.md) 安装测试依赖即可运行 `npm run test:package` 检查真实压缩包和宿主版本范围。合成用例覆盖宿主事件、历史竞态、输入预算、短记忆范围、超时与迟到结果、来源比对、统计重置、拒绝标记、插件槽位、快捷键和窗口同步。真实模型的预测表现与桌面加载需要单独验证。
+
+## 会话暂停
+
+`POST /composer-autocomplete/pause` 接收 `{sessionId,paused,epoch}`，epoch 必须匹配当前宿主。暂停仅存于宿主内存，取消本轮生成并撤下建议。SSE 与轮询共享 paused 字段，恢复后按原有触发规则预测。suggestion.resolved 记录选中的候选，不推断服务商内部路由。

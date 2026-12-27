@@ -92,3 +92,16 @@ test('ten tenths reach the budget, including legacy float totals', () => {
   assert.equal(normalizeCounters({spend:0.9999999999999999}).spend,1)
   assert.equal(normalizeCounters({spend:0.99999999}).spend,0.99999999)
 })
+
+test('adoption includes edited sends, partial coverage suppresses unit costs', () => {
+  const {store,reserve} = accounting({priceInputPerM:100,priceOutputPerM:150})
+  reserve().usage({inputTokens:1000})
+  for (const kind of ['unchanged','edited','ignored']) store.recordChoice(kind,3,variant)
+  const summary = store.summary()
+  for (const row of [summary.today,summary.totals,summary.variants[0]]) {
+    assert.equal(row.adoptionRate,2/3)
+    assert.equal(row.costPerAdoption,0.05)
+  }
+  reserve()
+  assert.equal(store.summary().today.costPerAdoption,null)
+})

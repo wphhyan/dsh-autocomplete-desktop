@@ -404,6 +404,10 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
       ignored: c.ignored,
       dropped: c.dropped,
       resolved,
+      adoptionRate: rate(c.acceptedUnchanged + c.acceptedEdited, resolved),
+      costPerAdoption: c.dispatched && c.pricedCalls === c.dispatched && c.spend > 0 &&
+        c.acceptedUnchanged + c.acceptedEdited > 0
+        ? round(c.spend / (c.acceptedUnchanged + c.acceptedEdited), 8) : null,
       unchangedRate: rate(c.acceptedUnchanged, resolved),
       editedRate: rate(c.acceptedEdited, resolved),
       ignoredRate: rate(c.ignored, resolved),

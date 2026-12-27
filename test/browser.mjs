@@ -128,6 +128,7 @@ try {
   assert.equal((await status()).contextTurns, 1)
   for (const page of [a,b]) await page.locator('.dsh-ca-ghost').filter({ hasText: '继续比较方案1' }).waitFor()
   assert.equal(calls, 1)
+  assert.match(await a.locator('.dsh-ca-toggle').getAttribute('title'), /fixture\/fake/)
   const stats = async () => (await (await request('stats')).json()).today
   await a.waitForFunction(async () => (await (await fetch('/composer-autocomplete/stats')).json()).today.shown === 1)
   assert.equal((await stats()).shown, 1)
@@ -209,6 +210,14 @@ try {
   assert.equal((await (await request('config')).json()).config.dailyCalls, 40)
   assert.equal(calls, 3)
   console.log('Independent and conflicting settings edits passed.')
+
+  await a.getByRole('button', { name: '暂停本会话预测' }).click()
+  await b.getByRole('button', { name: 'Resume predictions here' }).waitFor()
+  reply()
+  assert.equal((await (await request('suggestion?sessionId=one')).json()).paused, true)
+  assert.equal(calls, 3)
+  await b.getByRole('button', { name: 'Resume predictions here' }).click()
+  await a.getByRole('button', { name: '暂停本会话预测' }).waitFor()
 
   // A lost disable request must be retried after an unrelated preference succeeds.
   let attempts = 0
