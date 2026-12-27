@@ -64,7 +64,15 @@ window.__ModuleLoader__.load({
       statsIgnored: '完全忽略率',
       statsLatency: '平均延迟',
       statsSaved: '实际节省输入',
-      statsCost: '每千次预测成本',
+      statsCost: '每千次预测（按通用价重估）',
+      displayRate: '展示率', perThousand: '每千次展示调用数',
+      shown: '实际展示', tabs: '按 Tab 采纳', unseen: '未展示即发送',
+      displayDelay: '展示耗时 P50 / P95', displayCost: '每千次展示估算费用',
+      retained: '每百次展示保留字数', coverage: '有价格及用量的调用', spend: '估算费用',
+      limits: '调用限制', limitHint: '每日上限填 0 表示不限。按已上报用量估算，达标后停止后续调用，可能超出预算。清空统计也会重置额度。',
+      timeout: '超时 (ms)', candidates: '最多候选', dailyCalls: '每日调用', dailyBudget: '每日预算',
+      modelRate: '所选模型单价', rateHint: '与通用价使用相同货币。三项都填 0 恢复通用价。',
+      DAILY_CALL_LIMIT: '已达到每日调用上限', DAILY_BUDGET: '已达到每日估算预算', PRICE_REQUIRED: '启用每日预算后需填写输入和输出单价',
       statsCostUnset: '未填单价',
       statsResolved: '已结算',
       statsDropped: '已撤销',
@@ -144,7 +152,15 @@ window.__ModuleLoader__.load({
       statsIgnored: 'Ignored',
       statsLatency: 'Avg latency',
       statsSaved: 'Typing saved',
-      statsCost: 'Cost / 1,000 predictions',
+      statsCost: 'Cost / 1,000 at general rates',
+      displayRate: 'Display rate', perThousand: 'Calls / 1,000 shown',
+      shown: 'Shown', tabs: 'Accepted by Tab', unseen: 'Unseen before send',
+      displayDelay: 'Display time P50 / P95', displayCost: 'Est. cost / 1,000 shown',
+      retained: 'Chars kept / 100 shown', coverage: 'Priced calls with usage', spend: 'Estimated cost',
+      limits: 'Call limits', limitHint: '0 disables daily limits. Reported usage stops subsequent calls after the estimate reaches the budget. Overruns are possible. Resetting statistics resets limits.',
+      timeout: 'Timeout (ms)', candidates: 'Candidates', dailyCalls: 'Calls/day', dailyBudget: 'Budget/day',
+      modelRate: 'Selected model rates', rateHint: 'Uses the same currency. Set all three to 0 for general rates.',
+      DAILY_CALL_LIMIT: 'Daily call limit reached', DAILY_BUDGET: 'Estimated daily budget reached', PRICE_REQUIRED: 'Set input and output prices for the daily budget',
       statsCostUnset: 'price unset',
       statsResolved: 'resolved',
       statsDropped: 'withdrawn',
@@ -343,6 +359,14 @@ window.__ModuleLoader__.load({
     function useStatsUi() { return useSyncExternalStore(subscribeStatsUi, () => statsUi) }
     function useConfigUi() { return useSyncExternalStore(subscribeConfigUi, () => configUi) }
 
+    function limitsView(c) {
+      const rates = c.rates?.[JSON.stringify([c.provider, c.model])] || [0, 0, 0]
+      return {
+        timeoutMs: String(c.timeoutMs ?? 25000), maxCandidates: String(c.maxCandidates ?? 4),
+        dailyCalls: String(c.dailyCalls ?? 0), dailyBudget: String(c.dailyBudget ?? 0),
+        rateInput: String(rates[0]), rateOutput: String(rates[1]), rateCache: String(rates[2]),
+      }
+    }
     function patchConfigUi(patch) {
       configUi = { ...configUi, ...patch }
       notifyConfigUi()
@@ -359,7 +383,7 @@ window.__ModuleLoader__.load({
         if (request !== configRequest || !j?.ok || !j.config) return
         const c = j.config
         patchConfigUi({
-          loaded: true, fallback: c.fallback || 'strict',
+          ...limitsView(c), loaded: true, fallback: c.fallback || 'strict',
           provider: String(c.provider || 'auto'),
           model: String(c.model || 'auto'),
           currency: String(c.currency || '¥'),
@@ -393,6 +417,10 @@ window.__ModuleLoader__.load({
         const c = j.config || {}
         const tr = runtime.t
         patchConfigUi({
+          ...(patch.timeoutMs !== undefined ? limitsView(c) : {}),
+          ...(patch.modelRate || patch.model !== undefined ? {
+            rateInput: limitsView(c).rateInput, rateOutput: limitsView(c).rateOutput, rateCache: limitsView(c).rateCache,
+          } : {}),
           loaded: true, fallback: c.fallback || 'strict',
           saving: false,
           provider: String(c.provider || 'auto'),
@@ -721,9 +749,15 @@ window.__ModuleLoader__.load({
         return false
       }
       try {
-        dom.actions.setDraft(current.text)
+        const actions = dom.actions
+        if (actions.captureInsertion && actions.insertText) {
+          const span = actions.captureInsertion()
+          if (!actions.insertText(current.text, span)) return false
+        } else {
+          actions.setDraft(current.text)
+        }
       } catch (error) {
-        warn('setDraft failed', error)
+        warn('insert failed', error)
         return false
       }
       // Tell the Host this text came from accepting the prediction, so the next
@@ -744,8 +778,8 @@ window.__ModuleLoader__.load({
 
     function isComposerEmpty(el) {
       if (!el) return true
-      if (typeof el.value === 'string') return el.value.trim() === ''
-      if (typeof el.textContent === 'string') return el.textContent.trim() === ''
+      if (typeof el.value === 'string') return el.value === ''
+      if (typeof el.textContent === 'string') return el.textContent === ''
       return true
     }
 
@@ -778,11 +812,21 @@ window.__ModuleLoader__.load({
         }
         if (!root) return undefined
         ghostDom.set(sid, { root, actions: props.inputActions })
+        const report = () => {
+          if (!entry || document.hidden || !el.isConnected || !el.getClientRects().length) return
+          fetch(API + '/shown', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sessionId: sid, id: entry.id, epoch: settingsEpoch }),
+          }).catch(() => {})
+        }
+        report()
+        document.addEventListener?.('visibilitychange', report)
         return () => {
+          document.removeEventListener?.('visibilitychange', report)
           const cur = ghostDom.get(sid)
           if (cur && cur.root === root) ghostDom.delete(sid)
         }
-      }, [sid, props.inputActions, Boolean(entry || issue)])
+      }, [sid, props.inputActions, entry?.id, Boolean(issue)])
 
       if (entry) {
         return h('span', { ref, className: 'dsh-ca-ghost' },
@@ -806,6 +850,8 @@ window.__ModuleLoader__.load({
         const on = useEnabled()
         useSugRevision()
         const sid = props.sessionId
+        const eligible = props.useInput ? props.useInput(input =>
+          input?.draft === '' && !input.attachmentIds?.length && input.phase === 'plain') : true
         const issue = sid ? issues.get(sid) : null
         const syncFailed = useConfigUi().syncFailed
         const busy = Boolean(on && sid && generatingSessions.has(sid))
@@ -818,7 +864,7 @@ window.__ModuleLoader__.load({
         // back to visibility-aware adaptive polling when EventSource is absent
         // or the stream drops. No local preference is ever sent in the URL.
         useEffect(() => {
-          if (!on || !sid) return undefined
+          if (!on || !sid || !eligible) return undefined
           const owner = {}
           pollOwners.set(sid, owner)
           const active = () => pollOwners.get(sid) === owner && enabled
@@ -858,7 +904,8 @@ window.__ModuleLoader__.load({
             }
             updateSuggestion(sid, null)
             if (j.status === 'error' && j.error) {
-              updateIssue(sid, String(j.error))
+              const code = String(j.error).split(' ')[0]
+              updateIssue(sid, ['DAILY_BUDGET', 'DAILY_CALL_LIMIT', 'PRICE_REQUIRED'].includes(code) ? t(code) : String(j.error))
               return POLL_IDLE_MS
             }
             mutedIssues.delete(sid)
@@ -969,7 +1016,7 @@ window.__ModuleLoader__.load({
             if (timer) clearTimeout(timer)
             if (ctrl) ctrl.abort()
           }
-        }, [on, sid])
+        }, [on, sid, eligible])
 
         return h(React.Fragment, null,
           h('button', {
@@ -1162,6 +1209,16 @@ window.__ModuleLoader__.load({
               statCell('latency', t('statsLatency'), fmtMs(activeBucket.avgLatencyMs)),
               statCell('saved', t('statsSaved'), (activeBucket.savedChars || 0) + t('statsSavedUnit')),
               statCell('cost', t('statsCost'), costText),
+              statCell('displayRate', t('displayRate'), pct(activeBucket.displayRate)),
+              statCell('perThousand', t('perThousand'), String(activeBucket.callsPer1000Shown ?? '—')),
+              statCell('shown', t('shown'), String(activeBucket.shown || 0)),
+              statCell('tabs', t('tabs'), String(activeBucket.tabs || 0)),
+              statCell('unseen', t('unseen'), String(activeBucket.unseen || 0)),
+              statCell('retained', t('retained'), activeBucket.shown ? (100 * activeBucket.displaySaved / activeBucket.shown).toFixed(1) : '—'),
+              statCell('delay', t('displayDelay'), fmtMs(activeBucket.displayP50) + ' / ' + fmtMs(activeBucket.displayP95)),
+              statCell('coverage', t('coverage'), (activeBucket.pricedCalls || 0) + ' / ' + (activeBucket.dispatched || 0)),
+              statCell('spend', t('spend'), activeBucket.spend == null ? '—' : liveStats.currency + activeBucket.spend),
+              statCell('displayCost', t('displayCost'), activeBucket.costPer1000Shown == null ? '—' : liveStats.currency + activeBucket.costPer1000Shown),
             ),
             h('div', { style: mutedText },
               t('statsOutcomeSuccess') + ' ' + (outcomes.PREDICTED || 0) + ' · ' +
@@ -1320,6 +1377,20 @@ window.__ModuleLoader__.load({
             style: { ...btnStyle, background: 'var(--dsw-alias-brand-primary, #111827)', color: 'var(--dsw-alias-bg-layer-1, #ffffff)', border: 0, fontWeight: 500 },
           }, t('pricingSave')),
         )
+        const controls = (fields, submit) => h('div', {
+          style: { display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'flex-end' },
+        }, ...fields.map(([key, label]) => priceField(key, t(label), cfgUi[key] ?? '', '80px',
+          value => patchConfigUi({ [key]: value }))),
+        h('button', { type: 'button', style: btnStyle, disabled: !cfgUi.loaded || cfgUi.saving ||
+          fields.some(([key]) => !cfgUi[key]?.trim() || !Number.isFinite(Number(cfgUi[key])) || Number(cfgUi[key]) < 0),
+          onClick: submit }, t('pricingSave')))
+        const limitFields = [['timeoutMs', 'timeout'], ['maxCandidates', 'candidates'], ['dailyCalls', 'dailyCalls'], ['dailyBudget', 'dailyBudget']]
+        const limitControls = controls(limitFields, () => saveRuntimeConfig(
+          Object.fromEntries(limitFields.map(([key]) => [key, Number(cfgUi[key])]))))
+        const rateFields = [['rateInput', 'pricingInput'], ['rateOutput', 'pricingOutput'], ['rateCache', 'pricingCacheRead']]
+        const rateControls = controls(rateFields, () => saveRuntimeConfig({ modelRate: {
+          provider: cfgUi.provider, model: cfgUi.model, prices: rateFields.map(([key]) => Number(cfgUi[key])),
+        } }))
         const modelSection = h('section', { className: 'dsh-ca-group dsh-ca-model-group', style: SETTINGS_STYLE.group },
           h('h3', { className: 'dsh-ca-group-title', style: SETTINGS_STYLE.groupTitle }, t('modelGroup')),
           h('div', { className: 'dsh-ca-card', style: SETTINGS_STYLE.card },
@@ -1329,6 +1400,9 @@ window.__ModuleLoader__.load({
               style: inputStyle, onChange: ev => saveRuntimeConfig({ fallback: ev.target.value }),
             }, ['strict', 'same', 'any'].map(key => h('option', { key, value: key }, t(key)))), false),
             row(t('pricingLabel'), t('pricingDesc'), pricingControl, false),
+            cfgUi.provider !== 'auto' && cfgUi.model !== 'auto'
+              ? row(t('modelRate'), t('rateHint'), rateControls, false) : null,
+            row(t('limits'), t('limitHint'), limitControls, false),
           ),
           ...(cfgUi.savedMessage ? [h('p', { key: 'cfg-saved', className: 'dsh-ca-note dsh-ca-cfg-saved', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-brand-primary, #4d6bfe)' } }, cfgUi.savedMessage)] : []),
           ...(cfgUi.error ? [h('p', { key: 'cfg-err', className: 'dsh-ca-note dsh-ca-cfg-error', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-state-error-primary, #c0392b)' } }, t('configSaveError') + cfgUi.error)] : []),
@@ -1433,7 +1507,7 @@ window.__ModuleLoader__.load({
             if (event.key !== 'Tab' && event.key !== 'Escape') return
             if (event.key === 'Tab' && event.shiftKey) return
             const active = document.activeElement
-            if (!active) return
+            if (!active || (active.matches && !active.matches('[contenteditable="true"], textarea'))) return
             let sid = null
             for (const [id, entry] of ghostDom) {
               if (entry.root && entry.root.contains(active)) { sid = id; break }

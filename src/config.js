@@ -39,9 +39,25 @@ export function normalizeCurrency(value, fallback = DEFAULTS.currency) {
   return s && Array.from(s).length <= 8 ? s : fallback
 }
 
+const limits = {
+  timeoutMs: [100, 120000, DEFAULTS.timeoutMs],
+  maxCandidates: [1, 4, 4],
+  dailyCalls: [0, 1000000, 0],
+  dailyBudget: [0, 1000000, 0],
+}
+function validLimit(key, value) {
+  const [min, max] = limits[key]
+  return Number.isFinite(value) && value >= min && value <= max &&
+    (key === 'dailyBudget' || Number.isInteger(value))
+}
+
 export function createConfigStore(cfg, { warn }) {
   const policies = ['strict', 'same', 'any']
   const base = {
+    ...Object.fromEntries(Object.entries(limits).map(([key, [, , fallback]]) =>
+      [key, validLimit(key, cfg[key]) ? cfg[key] : fallback])),
+    rates: {},
+    timeoutMs: Math.max(100, Math.min(120000, Math.round(Number(cfg.timeoutMs)) || DEFAULTS.timeoutMs)),
     fallback: policies.includes(cfg.fallback) ? cfg.fallback : 'strict',
     provider: normalizeConfigId(cfg.provider),
     model: normalizeConfigId(cfg.model),
@@ -83,6 +99,13 @@ export function createConfigStore(cfg, { warn }) {
       return
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return
+    for (const key of Object.keys(limits)) if (validLimit(key, parsed[key])) current[key] = parsed[key]
+    if (parsed.rates && typeof parsed.rates === 'object') {
+      for (const [id, rates] of Object.entries(parsed.rates)) {
+        if (id.startsWith('[') && Array.isArray(rates) && rates.length === 3 &&
+            rates.every(n => typeof n === 'number' && normalizePrice(n, null) !== null)) current.rates = { ...current.rates, [id]: rates }
+      }
+    }
     if (policies.includes(parsed.fallback)) current.fallback = parsed.fallback
     if (typeof parsed.provider === 'string') current.provider = normalizeConfigId(parsed.provider)
     if (typeof parsed.model === 'string') current.model = normalizeConfigId(parsed.model)
@@ -115,11 +138,31 @@ export function createConfigStore(cfg, { warn }) {
       return { status: 400, error: 'config object required' }
     }
     const next = { ...current }
+    const fields = new Set(Object.keys(body))
     if (body.reset === true) {
       Object.assign(next, base)
     } else {
-      const keys = ['fallback', 'provider', 'model', 'priceInputPerM', 'priceOutputPerM', 'priceCacheReadPerM', 'currency']
+      const keys = [...Object.keys(limits), 'modelRate', 'fallback', 'provider', 'model', 'priceInputPerM', 'priceOutputPerM', 'priceCacheReadPerM', 'currency']
       if (!keys.some((k) => body[k] !== undefined)) return { status: 400, error: 'no config fields provided' }
+      fields.delete('rates')
+      for (const key of Object.keys(limits)) {
+        if (!fields.has(key)) continue
+        if (!validLimit(key, body[key])) return { status: 400, error: 'invalid ' + key }
+        next[key] = body[key]
+      }
+      if (fields.has('modelRate')) {
+        const { provider, model, prices } = body.modelRate || {}
+        if (![provider, model].every(id => typeof id === 'string' && id && id.length <= 120 && id !== 'auto') ||
+            !Array.isArray(prices) || prices.length !== 3 ||
+            !prices.every(n => typeof n === 'number' && normalizePrice(n, null) !== null)) {
+          return { status: 400, error: 'invalid model rate' }
+        }
+        const id = JSON.stringify([provider, model])
+        next.rates = { ...current.rates }
+        if (prices.some(Boolean)) next.rates[id] = prices
+        else delete next.rates[id]
+        fields.add('rates')
+      }
       if (body.fallback !== undefined) {
         if (!policies.includes(body.fallback)) return { status: 400, error: 'invalid fallback' }
         next.fallback = body.fallback
@@ -156,7 +199,7 @@ export function createConfigStore(cfg, { warn }) {
     const prev = { ...current }
     const priorOverrides = overrides
     overrides = body.reset === true ? {} : { ...overrides }
-    if (body.reset !== true) for (const key of Object.keys(base)) if (key in body) overrides[key] = next[key]
+    if (body.reset !== true) for (const key of Object.keys(base)) if (fields.has(key)) overrides[key] = next[key]
     Object.assign(current, next)
     const saved = saveNow()
     if (configPath && (!saved || !saved.ok)) {

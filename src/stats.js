@@ -16,6 +16,8 @@ export function localDayKey(at = Date.now()) {
 
 export function emptyCounters() {
   return {
+    displayGenerated: 0, displaySaved: 0, shown: 0, tabs: 0, unseen: 0, dispatched: 0, pricedCalls: 0, spend: 0,
+    displayLatency: {},
     predictions: 0,
     outcomes: { PREDICTED: 0, ABSTAIN: 0, TIMEOUT: 0, ERROR: 0 },
     modelCalls: 0,
@@ -41,8 +43,11 @@ export function normalizeCounters(raw) {
   const c = emptyCounters()
   if (!raw || typeof raw !== 'object') return c
   const num = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0)
-  for (const key of ['predictions', 'modelCalls', 'callsWithUsage', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'latencyMsSum', 'acceptedUnchanged', 'acceptedEdited', 'ignored', 'dropped', 'savedChars']) {
+  for (const key of ['displayGenerated', 'displaySaved', 'shown', 'tabs', 'unseen', 'dispatched', 'pricedCalls', 'spend', 'predictions', 'modelCalls', 'callsWithUsage', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'latencyMsSum', 'acceptedUnchanged', 'acceptedEdited', 'ignored', 'dropped', 'savedChars']) {
     c[key] = num(raw[key])
+  }
+  for (const [ms, count] of Object.entries(raw.displayLatency || {})) {
+    if (/^\d{1,6}$/.test(ms)) c.displayLatency[ms] = num(count)
   }
   if (raw.outcomes && typeof raw.outcomes === 'object') {
     for (const outcome of ['PREDICTED', 'ABSTAIN', 'TIMEOUT', 'ERROR']) c.outcomes[outcome] = num(raw.outcomes[outcome])
@@ -238,13 +243,53 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
     return [data.totals, data.days[day], data.variants[variant]]
   }
 
-  function recordOutcome({ outcome, latencyMs, variant, modelCalls, usage }) {
+  function mark(variant, day, name, latency) {
+    for (const c of buckets(variant, day)) {
+      c[name]++
+      if (name === 'shown') {
+        const ms = Math.max(100, Math.min(120000, Math.ceil(latency / 100) * 100))
+        c.displayLatency[ms] = (c.displayLatency[ms] || 0) + 1
+      }
+    }
+    touch()
+  }
+
+  // Reserve synchronously before dispatch so concurrent sessions share the cap.
+  function reserve(variant, cand) {
+    const day = localDayKey()
+    const today = data.days[day]
+    const cfg = getPricing()
+    const [input, output, cache] = cfg.rates[JSON.stringify([cand.provider, cand.model])] ||
+      [cfg.priceInputPerM, cfg.priceOutputPerM, cfg.priceCacheReadPerM]
+    if (cfg.dailyCalls && today?.dispatched >= cfg.dailyCalls) return { error: 'DAILY_CALL_LIMIT' }
+    if (cfg.dailyBudget && (!input || !output)) return { error: 'PRICE_REQUIRED' }
+    if (cfg.dailyBudget && today?.spend >= cfg.dailyBudget) return { error: 'DAILY_BUDGET' }
+    mark(variant, day, 'dispatched')
+    const initial = epoch
+    let seen = false
+    return { usage(u) {
+      if (initial !== epoch) return
+      const clean = emptyCounters()
+      if (!addUsage(clean, u)) return
+      const cost = ((clean.inputTokens + clean.cacheWriteTokens) * input +
+        clean.cacheReadTokens * (cache || input) + clean.outputTokens * output) / 1e6
+      for (const c of buckets(variant, day)) {
+        if (!seen && (input || output || cache)) c.pricedCalls++
+        c.spend += cost
+      }
+      seen = true
+      touch()
+    } }
+  }
+
+  function recordOutcome({ outcome, latencyMs, variant, modelCalls, usage, usageCalls }) {
     for (const c of buckets(variant, localDayKey())) {
       c.predictions += 1
+      if (outcome === 'PREDICTED') c.displayGenerated++
       c.outcomes[outcome] = (c.outcomes[outcome] || 0) + 1
       c.modelCalls += Math.max(0, Number(modelCalls) || 0)
       c.latencyMsSum += Math.max(0, Number(latencyMs) || 0)
-      if (usage && addUsage(c, usage)) c.callsWithUsage += 1
+      if (usage && addUsage(c, usage)) c.callsWithUsage += usageCalls ?? 1
     }
     touch()
   }
@@ -254,7 +299,10 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
       if (kind === 'unchanged') c.acceptedUnchanged += 1
       else if (kind === 'edited') c.acceptedEdited += 1
       else c.ignored += 1
-      if (kind !== 'ignored') c.savedChars += Math.max(0, Number(savedChars) || 0)
+      if (kind !== 'ignored') {
+        c.savedChars += Math.max(0, Number(savedChars) || 0)
+        c.displaySaved += Math.max(0, Number(savedChars) || 0)
+      }
     }
     touch()
   }
@@ -269,10 +317,25 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
     const priced = priceInputPerM > 0 || priceOutputPerM > 0 || priceCacheReadPerM > 0
     const cacheRate = priceCacheReadPerM > 0 ? priceCacheReadPerM : priceInputPerM
     const cost = (c.inputTokens * priceInputPerM + c.cacheReadTokens * cacheRate + c.cacheWriteTokens * priceInputPerM + c.outputTokens * priceOutputPerM) / 1e6
+    const percentile = fraction => {
+      let remaining = Math.ceil(c.shown * fraction)
+      for (const [ms, count] of Object.entries(c.displayLatency)) {
+        remaining -= count
+        if (remaining <= 0) return Number(ms)
+      }
+      return null
+    }
     const resolved = c.acceptedUnchanged + c.acceptedEdited + c.ignored
     const rate = (part, whole) => (whole > 0 ? part / whole : null)
     const round = (v, digits) => (v == null ? null : Number(v.toFixed(digits)))
     return {
+      displayRate: rate(c.shown, c.displayGenerated),
+      callsPer1000Shown: c.shown ? Math.round(1000 * c.dispatched / c.shown) : null,
+      displaySaved: c.displaySaved, shown: c.shown, tabs: c.tabs, unseen: c.unseen, dispatched: c.dispatched,
+      displayP50: percentile(0.5), displayP95: percentile(0.95),
+      spend: c.pricedCalls ? round(c.spend, 6) : null,
+      pricedCalls: c.pricedCalls,
+      costPer1000Shown: c.shown && c.pricedCalls ? round(c.spend * 1000 / c.shown, 6) : null,
       predictions: c.predictions,
       outcomes: { ...c.outcomes },
       modelCalls: c.modelCalls,
@@ -336,7 +399,7 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
   return {
     get persistent() { return Boolean(statsPath) },
     get epoch() { return epoch },
-    recordOutcome,
+    mark, reserve, recordOutcome,
     recordChoice,
     recordDropped,
     summary,

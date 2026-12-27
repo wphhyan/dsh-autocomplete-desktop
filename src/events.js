@@ -3,7 +3,7 @@
  * updates to mounted clients with zero polling delay.
  */
 
-export function createEventHub({ heartbeatMs = 3500, onHeartbeat } = {}) {
+export function createEventHub({ heartbeatMs = 3500, onEmpty, onHeartbeat } = {}) {
   /** @type {Map<string, Set<{res:any,timer:any}>>} */
   const subscribers = new Map()
 
@@ -22,7 +22,10 @@ export function createEventHub({ heartbeatMs = 3500, onHeartbeat } = {}) {
     const set = subscribers.get(sid)
     if (set) {
       set.delete(entry)
-      if (!set.size) subscribers.delete(sid)
+      if (!set.size) {
+        subscribers.delete(sid)
+        onEmpty?.(sid)
+      }
     }
   }
 

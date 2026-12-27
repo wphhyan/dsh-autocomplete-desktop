@@ -1,5 +1,5 @@
 /**
- * Prompt construction (V2.6 bilingual adaptive), output cleaning, abstention
+ * Prompt construction (V2.7 bilingual adaptive), output cleaning, abstention
  * parsing, and post-generation safety/intent filters. Zero external deps.
  */
 
@@ -13,7 +13,7 @@ import {
 } from './provenance.js'
 
 /** Bump together with SYSTEM_PROMPT; stats group by this so prompt variants can be compared. */
-export const PROMPT_VERSION = 'V2.6'
+export const PROMPT_VERSION = 'V2.7'
 
 const SYSTEM_PROMPT_ZH = [
   '你是输入预测器。只猜用户接下来最可能亲自输入的一句话。用用户的语气和语言，简短，不加说明。',
@@ -42,6 +42,10 @@ export function detectPrimaryLanguage(exchanges) {
   if (!latest) return 'zh'
   const u = String(latest.user || '')
   const a = String(latest.assistant || '')
+  const typed = latest.provenanceDetail?.segments?.filter(s => s.source === 'typed').map(s => s.text).join(' ') || u
+  const plain = typed.replace(/`[^`]*`|“[^”]*”|"[^"]*"|^>.*$/gm, ' ')
+  if (CJK_RE.test(plain)) return 'zh'
+  if (LATIN_WORD_RE.test(plain)) return 'en'
   if (CJK_RE.test(u) || CJK_RE.test(a)) return 'zh'
   if (LATIN_WORD_RE.test(u) || LATIN_WORD_RE.test(a)) return 'en'
   return 'zh'
@@ -200,6 +204,12 @@ export function conflictsWithIntent(candidate, latest) {
   const directiveZh = /^(?:那就|就|还是|可以|请|帮我|直接|现在|马上|立刻|动手|我来|我会|按|把|给|好[,，的]|选|采用)|[吧啦][。！!]*$/u.test(candidate)
   const directiveEn = /^(?:go ahead|please|just|let['’]s|ok(?:ay)?[,\s]+(?:send|do|run|edit|apply|delete|pick|use|choose|go)|yes[,\s]+(?:send|do|run|edit|apply|delete|pick|use|choose)|send|publish|push|upload|apply|edit|modify|delete|remove|run|execute|install|pick|choose|use)\b/i.test(candidate)
   if (!directiveZh && !directiveEn) return false
+  // A change of language must not turn a deferred action into a command.
+  for (const [i, [action, proposed]] of deferredActions.entries()) {
+    const [enAction, enProposed] = deferredActionsEn[i]
+    if (directiveEn && pausedZh.some(c => action.test(c)) && enProposed.test(candidate)) return true
+    if (directiveZh && pausedEn.some(c => enAction.test(c)) && proposed.test(candidate)) return true
+  }
   if (directiveZh) {
     for (const [action, proposed] of deferredActions) {
       if (pausedZh.some(c => action.test(c)) && proposed.test(candidate)) return true
@@ -269,7 +279,7 @@ export function buildMemoryBlock(older, { memoryEnabled, memoryChars, memoryRoun
     const plain = String(ex.user || '').replace(/\s+/g, ' ').trim()
     const marked = promptUserText(ex, ex.user, false).replace(/\s+/g, ' ').trim()
     const omitted = isEn ? '(prior suggestion omitted)' : '（旧建议略）'
-    const userText = ex.provenance === 'accepted' ? omitted :
+    const userText = ex.provenance === 'accepted' ? excerpt(omitted, userBudget) :
       countChars(marked) <= userBudget ? marked : excerpt(plain, userBudget)
     let entry = prefix + userText
     const left = Math.min(gistBudget, share - countChars(entry) - countChars(gistPrefix))

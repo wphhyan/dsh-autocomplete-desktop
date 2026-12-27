@@ -234,3 +234,37 @@ test('first-turn guidance only applies to the first exchange, abstention remains
   await h.send('展开第一点', '具体说明')
   assert.doesNotMatch(h.systems[1], /首轮/)
 })
+
+test('language follows typed wording and intent survives language switches', async t => {
+  const h = await host(t)
+  await h.send('Explain “文件不存在” in English', '文件不存在 means the file is missing.')
+  assert.match(h.systems[0], /You are an input predictor/)
+  assert.equal((await h.send('先别发', '邮件写好了', 'Send it now.')).outcome, 'ABSTAIN')
+  assert.equal((await h.send("Don't delete this", 'OK', '直接删掉吧')).outcome, 'ABSTAIN')
+})
+
+test('daily dispatch cap is shared by concurrent sessions and includes attempts', async t => {
+  const h = await host(t)
+  await h.request('config', { dailyCalls: 1 })
+  await h.open('b')
+  await Promise.all(['a','b'].map(id => h.send('question', 'answer', 'Go on', id)))
+  assert.equal(h.inputs.length, 1)
+  const stats = (await h.request('stats')).today
+  assert.equal(stats.dispatched, 1)
+  assert.equal(stats.outcomes.ERROR, 1)
+})
+
+test('posted display receipts deduplicate, stale receipts do not count', async t => {
+  const h = await host(t)
+  const first = await h.send('问题', '答案')
+  const receipt = { sessionId: 'a', id: first.suggestion.id, epoch: first.settingsEpoch }
+  assert.equal((await h.request('shown', { ...receipt, epoch: 'old' })).ignored, true)
+  await h.request('shown', receipt)
+  await h.request('shown', receipt)
+  await h.send('新问题', '新答案')
+  assert.equal((await h.request('shown', receipt)).ignored, true)
+  const stats = (await h.request('stats')).today
+  assert.equal(stats.shown, 1)
+  assert.equal(stats.ignored, 1)
+  assert.ok(stats.displayP95 >= stats.displayP50 && stats.displayP50 > 0)
+})

@@ -98,7 +98,6 @@ export const apply = (ctx, rawConfig = {}) => {
   const cfg = { ...DEFAULTS, ...(rawConfig && typeof rawConfig === 'object' ? rawConfig : {}) }
   const maxSuggestionChars = Math.max(10, Math.min(400, Number(cfg.maxSuggestionChars) || DEFAULTS.maxSuggestionChars))
   const maxOutputTokens = Math.max(16, Math.min(1024, Number(cfg.maxOutputTokens) || DEFAULTS.maxOutputTokens))
-  const timeoutMs = Math.max(100, Math.min(120000, Number(cfg.timeoutMs) || DEFAULTS.timeoutMs))
   const maxInputChars = Math.max(400, Math.min(20000, Number(cfg.maxInputChars) || DEFAULTS.maxInputChars))
   const presenceTtlMs = DEFAULTS.presenceTtlMs
   let contextTurns = clampContextTurns(cfg.contextTurns)
@@ -175,6 +174,7 @@ export const apply = (ctx, rawConfig = {}) => {
 
   const eventHub = createEventHub({
     heartbeatMs: 3500,
+    onEmpty: sid => presence.delete(sid),
     onHeartbeat: (sid) => { touchPresence(sid); return suggestionPayloadFor(sid) },
   })
   const notifySession = (sid) => eventHub.emitSession(sid, suggestionPayloadFor(sid))
@@ -351,6 +351,7 @@ export const apply = (ctx, rawConfig = {}) => {
 
     const controller = new AbortController()
     st.abort = controller
+    const { timeoutMs, maxCandidates } = configStore.current
     const deadline = startedAt + timeoutMs
     const timer = setTimeout(expire, timeoutMs)
     st.timer = timer
@@ -376,7 +377,7 @@ export const apply = (ctx, rawConfig = {}) => {
     const failures = []
     let modelCalls = 0
     const usageTotals = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
-    let usageSeen = false
+    let usageCalls = 0
     let settled = false
     const settle = (outcome) => {
       if (settled) return
@@ -386,7 +387,7 @@ export const apply = (ctx, rawConfig = {}) => {
       st.outcomeAt = Date.now()
       st.lastLatencyMs = latencyMs
       if (generationStatsEpoch === statsStore.epoch) {
-        statsStore.recordOutcome({ outcome, latencyMs, variant, modelCalls, usage: usageSeen ? usageTotals : null })
+        statsStore.recordOutcome({ outcome, latencyMs, variant, modelCalls, usageCalls, usage: usageCalls ? usageTotals : null })
       }
       log('prediction outcome', { outcome, latencyMs, variant, modelCalls })
     }
@@ -412,7 +413,7 @@ export const apply = (ctx, rawConfig = {}) => {
       const candidates = modelResolver.buildKnownCandidates(st)
       let catalogLoaded = false
       const minFallbackMs = timeoutMs >= 3000 ? 2500 : Math.floor(timeoutMs * 0.25)
-      for (let ci = 0; ; ci += 1) {
+      for (let ci = 0; ci < maxCandidates; ci += 1) {
         if (!isCurrent()) return
         if (ci > 0 && deadline - Date.now() < minFallbackMs) {
           warn('skipping fallback candidate due to low remaining timeout budget', { outcome: 'TIMEOUT', modelCalls })
@@ -446,12 +447,22 @@ export const apply = (ctx, rawConfig = {}) => {
           }
           let raw = ''
           let finish = null
+          const ticket = statsStore.reserve(variant, cand)
+          if (ticket.error) {
+            failures.unshift({ cand, text: ticket.error, code: ticket.error })
+            break
+          }
+          let reported = false
           modelCalls += 1
           for await (const chunk of call.stream(options)) {
             if (!isCurrent()) return
             if (chunk?.type === 'text-delta') raw += chunk.text || ''
             else if (chunk?.type === 'usage') {
-              if (addUsage(usageTotals, chunk.usage)) usageSeen = true
+              if (addUsage(usageTotals, chunk.usage)) {
+                ticket.usage(chunk.usage)
+                if (!reported) usageCalls++
+                reported = true
+              }
             } else if (chunk?.type === 'finish') finish = chunk.reason
           }
           if (!isCurrent()) return
@@ -481,7 +492,7 @@ export const apply = (ctx, rawConfig = {}) => {
             }
           }
           st.suggestion = suggestion
-          st.pendingChoice = { suggestionId: suggestion.id, variantKey: variant, day, resolved: false, accepted: false, statsEpoch: generationStatsEpoch }
+          st.pendingChoice = { startedAt, shown: false, suggestionId: suggestion.id, variantKey: variant, day, resolved: false, accepted: false, statsEpoch: generationStatsEpoch }
           st.status = 'ready'
           st.error = null
           st.abstained = false
@@ -552,6 +563,12 @@ export const apply = (ctx, rawConfig = {}) => {
     void generate(st, sid)
   }
 
+  function markShown(pending) {
+    if (pending.shown || pending.statsEpoch !== statsStore.epoch) return
+    pending.shown = true
+    statsStore.mark(pending.variantKey, pending.day, 'shown', Date.now() - pending.startedAt)
+  }
+
   function classifyUserText(st, text) {
     const accepted = st.acceptedChoice
     st.acceptedChoice = null
@@ -562,7 +579,8 @@ export const apply = (ctx, rawConfig = {}) => {
       pending.resolved = true
       const isAcceptedOne = Boolean(accepted) && pending.suggestionId === accepted.suggestionId
       if (!isAcceptedOne && pending.statsEpoch === statsStore.epoch) {
-        statsStore.recordChoice('ignored', 0, pending.variantKey, pending.day)
+        if (pending.shown) statsStore.recordChoice('ignored', 0, pending.variantKey, pending.day)
+        else statsStore.mark(pending.variantKey, pending.day, 'unseen')
       }
     }
     if (accepted && accepted.statsEpoch === statsStore.epoch) {
@@ -750,6 +768,16 @@ export const apply = (ctx, rawConfig = {}) => {
       sendJson(res, 200, { ok: true, ...settings() })
     })
 
+    route('POST', '/composer-autocomplete/shown', async (req, res) => {
+      const body = await readJsonBody(req)
+      const st = states.get(body?.sessionId)
+      const pending = st?.pendingChoice
+      const valid = pending && !pending.resolved && st.suggestion?.id === body.id &&
+        pending.suggestionId === body.id && body.epoch === settingsEpoch
+      if (valid) markShown(pending)
+      sendJson(res, 200, { ok: true, ignored: !valid })
+    })
+
     route('POST', '/composer-autocomplete/provenance', async (req, res) => {
       const body = await readJsonBody(req)
       const sid = typeof body?.sessionId === 'string' ? body.sessionId : ''
@@ -771,6 +799,8 @@ export const apply = (ctx, rawConfig = {}) => {
         sendJson(res, 200, { ok: true, ignored: true })
         return
       }
+      markShown(pending)
+      if (!pending.accepted && pending.statsEpoch === statsStore.epoch) statsStore.mark(pending.variantKey, pending.day, 'tabs')
       st.acceptedChoice = {
         text: body.text, at: Date.now(), suggestionId: pending.suggestionId,
         variantKey: pending.variantKey, day: pending.day, statsEpoch: pending.statsEpoch,
@@ -797,6 +827,7 @@ export const apply = (ctx, rawConfig = {}) => {
             changed = true
             const pending = st.pendingChoice
             if (pending && !pending.resolved && !pending.accepted) {
+              markShown(pending)
               pending.resolved = true
               if (pending.statsEpoch === statsStore.epoch) statsStore.recordChoice('ignored', 0, pending.variantKey, pending.day)
             }
@@ -903,7 +934,7 @@ export const apply = (ctx, rawConfig = {}) => {
         config: {
           provider: cur.provider, model: cur.model, maxOutputTokens, maxSuggestionChars,
           maxInputChars, contextTurns, memory: memoryEnabled, memoryChars, memoryRounds,
-          timeoutMs, priceInputPerM: cur.priceInputPerM, priceOutputPerM: cur.priceOutputPerM,
+          timeoutMs: cur.timeoutMs, priceInputPerM: cur.priceInputPerM, priceOutputPerM: cur.priceOutputPerM,
           priceCacheReadPerM: cur.priceCacheReadPerM, currency: cur.currency,
           statsPersistent: statsStore.persistent, configPersistent: configStore.persistent,
         },
