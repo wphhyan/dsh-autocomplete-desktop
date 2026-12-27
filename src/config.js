@@ -87,8 +87,8 @@ export function createConfigStore(cfg, { warn }) {
     try {
       if (!fs.existsSync(configPath)) return
       raw = fs.readFileSync(configPath, 'utf8')
-    } catch (err) {
-      warn('user config unreadable; using cordis defaults', { code: err?.code || 'READ_FAILED' })
+    } catch {
+      warn('user config unreadable; using cordis defaults', { code: 'CONFIG_READ_FAILED' })
       return
     }
     let parsed
@@ -125,10 +125,10 @@ export function createConfigStore(cfg, { warn }) {
       fs.renameSync(tmp, configPath)
       lastSaveError = null
       return { ok: true, persistent: true }
-    } catch (err) {
+    } catch {
       try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp) } catch { /* ignore */ }
-      lastSaveError = String(err?.message || err)
-      warn('user config save failed', { code: err?.code || 'WRITE_FAILED' })
+      lastSaveError = 'CONFIG_WRITE_FAILED'
+      warn('user config save failed', { code: lastSaveError })
       return { ok: false, persistent: true, error: lastSaveError }
     }
   }
@@ -208,7 +208,7 @@ export function createConfigStore(cfg, { warn }) {
       return {
         status: 500,
         persisted: false,
-        error: 'failed to persist config: ' + (saved?.error || 'unknown error'),
+        error: 'CONFIG_WRITE_FAILED',
         config: snapshot(),
       }
     }

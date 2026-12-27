@@ -60,7 +60,7 @@ const cleanups = []
 let nextEffectId = 0
 const ctx = {
   locale: {
-    register(ns, lang, dict) { locales.push({ ns, lang, keys: Object.keys(dict) }); return () => {} },
+    register(ns, lang, dict) { locales.push({ ns, lang, dict }); return () => {} },
     bind(ns) { return (key) => ns + ':' + key },
   },
   slots: {
@@ -76,6 +76,14 @@ const ctx = {
 mod.apply(ctx)
 assert.ok(locales.some((l) => l.ns === 'composer-autocomplete' && l.lang === 'zh'))
 assert.ok(locales.some((l) => l.ns === 'composer-autocomplete' && l.lang === 'en'))
+for (const { lang, dict } of locales) {
+  for (const code of ['TIMEOUT', 'NO_MODEL', 'NO_RESULT', 'LLM_UNAVAILABLE', 'AUTH_FAILED', 'RATE_LIMITED',
+    'MODEL_UNAVAILABLE', 'PROVIDER_ERROR', 'ACCOUNT_QUOTA', 'DAILY_BUDGET', 'DAILY_CALL_LIMIT', 'PRICE_REQUIRED',
+    'CONFIG_WRITE_FAILED', 'STATS_READ_FAILED', 'STATS_WRITE_FAILED']) {
+    assert.ok(dict[code], lang + ' translation missing for ' + code)
+  }
+  assert.match(dict.statsVariants, /累计|all-time/i)
+}
 assert.ok(listeners.window.keydown, 'global keydown capture / bubble listener installed')
 const disposeInject = injectors.get('conversation.input.left')()
 const placeholderInject = injectors.get('conversation.input.placeholder')
@@ -168,7 +176,8 @@ assert.equal(prevented, true, 'Tab default is prevented only when accepted')
 // clearing the draft brings the ghost back. No /dismiss, placeholder entry stays.
 assert.ok(slotRegistrations.some((r) => r.id === ghostReg.id), 'placeholder registration survives accept')
 assert.ok(!fetchLog.some((f) => f.url === '/composer-autocomplete/dismiss'), 'no dismiss sent to host after accept')
-assert.ok(fetchLog.some((f) => f.url === '/composer-autocomplete/provenance' && JSON.parse(f.body).kind === 'accept' && JSON.parse(f.body).text === '继续测试 B。' && JSON.parse(f.body).sessionId === 's1'), 'accept reports provenance for the next sent message')
+assert.deepEqual(JSON.parse(fetchLog.find(f => f.url === '/composer-autocomplete/provenance').body),
+  { sessionId: 's1', kind: 'accept', suggestionId: 7, epoch: state.settingsEpoch, text: '继续测试 B。' })
 assert.equal(button.props['aria-pressed'], true)
 
 // ---- settings section: render, inspect switches, and toggle escDismiss ----
@@ -361,7 +370,8 @@ listeners.window.keydown({ defaultPrevented: false, isComposing: false, altKey: 
 assert.equal(prevented2, true, 'Esc is intercepted while the ghost is alive')
 assert.ok(!slotRegistrations.some((r) => r.id === refreshedGhost.id), 'placeholder registration removed after Esc')
 await new Promise((resolve) => setTimeout(resolve, 10))
-assert.ok(fetchLog.some((f) => f.url === '/composer-autocomplete/dismiss'), 'dismiss sent to host after Esc')
+assert.deepEqual(JSON.parse(fetchLog.find(f => f.url === '/composer-autocomplete/dismiss').body),
+  { sessionId: 's1', id: 7, epoch: state.settingsEpoch })
 
 // master switch in Settings drives the same enabled store as the toolbar button
 switches = findSwitches(render(settingsReg.component, {}).tree)
@@ -376,11 +386,11 @@ findSwitches(render(settingsReg.component, {}).tree)[0].props.onClick()
 assert.equal(storage.get('dsh-composer-autocomplete:enabled'), '1', 'master switch back on for error-hint test')
 const previousFetch = fetchImpl
 const errSid = 'err1'
-const errMessage = 'NO_ADAPTER: no adapter registered for provider "deepseek-account" (tried deepseek-account/deepseek-flash, local/local-chat)'
+const failure = { error: 'AUTH_FAILED', errorId: 12, errorModel: { provider: 'fixture', model: 'test-1' } }
 fetchImpl = async (url, init = {}) => {
   if (String(url).includes('/suggestion?sessionId=' + errSid)) {
     fetchLog.push({ url: String(url), method: init.method || 'GET', body: init.body })
-    return { ok: true, json: async () => ({ ok: true, ...state, status: 'error', suggestion: null, error: errMessage }) }
+    return { ok: true, json: async () => ({ ok: true, ...state, status: 'error', suggestion: null, ...failure }) }
   }
   return previousFetch(url, init)
 }
@@ -392,8 +402,8 @@ assert.ok(errReg, 'an error also registers a placeholder entry so the hint is vi
 assert.equal(errReg.options.select({ sessionId: 'someone-else' }), null)
 const errOut = render(errReg.component, { matched: { sessionId: errSid }, sessionId: errSid, inputActions: {} })
 assert.equal(errOut.tree.props.className, 'dsh-ca-ghost dsh-ca-issue')
-assert.ok(flatText(errOut.tree).includes('NO_ADAPTER'), 'inline hint shows the provider failure code')
-assert.ok(errOut.tree.props.title.includes('tried'), 'title carries the full error including tried models')
+assert.match(flatText(errOut.tree), /:AUTH_FAILED/)
+assert.match(errOut.tree.props.title, /fixture\/test-1/)
 assert.ok(/error-primary/.test(errOut.tree.props.style.color), 'error hint uses the theme error color')
 let errToggle = render(toggleReg.component, { sessionId: errSid, inputActions: {} })
 let errButton = errToggle.tree.children.find((c) => c && c.type === 'button')
@@ -424,7 +434,8 @@ listeners.window.keydown({ defaultPrevented: false, isComposing: false, altKey: 
 assert.equal(errEscPrevented, true, 'Esc dismisses the inline error hint')
 assert.ok(!slotRegistrations.some((r) => r.id === errReg.id), 'error hint removed after Esc')
 await new Promise((resolve) => setTimeout(resolve, 15))
-assert.ok(fetchLog.some((f) => f.url === '/composer-autocomplete/dismiss' && JSON.parse(f.body).sessionId === errSid), 'Esc on an error sends /dismiss to clear it on the Host')
+assert.deepEqual(JSON.parse(fetchLog.filter(f => f.url === '/composer-autocomplete/dismiss').at(-1).body),
+  { sessionId: errSid, errorId: failure.errorId, epoch: state.settingsEpoch })
 assert.ok(!slotRegistrations.some((r) => r.options.name === 'conversation.input.placeholder' && r.options.select({ sessionId: errSid })), 'dismissed error stays hidden immediately')
 await new Promise((resolve) => setTimeout(resolve, 700))
 assert.ok(!slotRegistrations.some((r) => r.options.name === 'conversation.input.placeholder' && r.options.select({ sessionId: errSid })), 'muted error does not flicker back on the next poll')
@@ -436,7 +447,7 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
 {
   const baseFetch = fetchImpl
   const sampleToday = {
-    date: '2026-12-23', predictions: 12,
+    date: '2026-12-23', predictions: 12, pricedCalls: 8, partialPricedCalls: 3, dispatched: 12,
     outcomes: { PREDICTED: 11, ABSTAIN: 1, TIMEOUT: 0, ERROR: 0 }, modelCalls: 12,
     abstainRate: 1 / 12, acceptedUnchanged: 2, acceptedEdited: 1, ignored: 1, resolved: 4,
     unchangedRate: 0.5, editedRate: 0.25, ignoredRate: 0.25, savedChars: 37, avgLatencyMs: 842.4,
@@ -447,7 +458,7 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   }
   const sampleStats = {
     ok: true, currency: '¥', persistent: true, promptVersion: 'V2.2',
-    storage: { persistent: true, lastSavedAt: 123, lastSaveError: 'disk full', loadedFromCorrupt: true },
+    storage: { persistent: true, lastSavedAt: 123, lastSaveError: 'disk full /Users/private', loadedFromCorrupt: true },
     pricing: { configured: true, inputPerM: 2, outputPerM: 8, cacheReadPerM: 2 },
     today: sampleToday, totals: sampleTotals,
     variants: [
@@ -486,7 +497,10 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   assert.ok(text.includes(':statsOutcomeAbstain') && text.includes(':statsTokensIn'), 'outcome breakdown and token counters')
   assert.ok(text.includes(':statsTokensIn') && text.includes('1384'), 'input token total includes uncached input + cache read + cache write')
   assert.ok(text.includes(':statsCacheRead') && text.includes(':statsCacheWrite'), 'cache read/write tokens are shown separately')
-  assert.ok(text.includes(':statsSaveError') && text.includes('disk full'), 'save errors reported by the host are visible')
+  assert.match(text, /:STATS_WRITE_FAILED/)
+  assert.doesNotMatch(text, /disk full|private/)
+  assert.match(text, /:coverage8 \/ 12/)
+  assert.match(text, /:partialCoverage3/)
   assert.ok(text.includes(':statsCorruptRecovered'), 'recovery from a corrupt stats file is visible')
   assert.ok(text.includes(':variantTurns') && text.includes(':memoryOff') && text.includes(':memoryOn') && text.includes('V2.2'), 'variant buckets show rounds, memory flag and prompt version')
   assert.equal(findSwitches(view.tree).length, 4, 'stats panel adds no extra switches')
@@ -559,6 +573,7 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   const baseFetch = fetchImpl
   let savedConfigPosts = []
   let modelsRefreshed = false
+  let failFirstRead = true
   let mockCfg = { provider: 'auto', model: 'auto', priceInputPerM: 0, priceOutputPerM: 0, priceCacheReadPerM: 0, currency: '¥' }
   fetchImpl = async (url, init = {}) => {
     const u = String(url)
@@ -584,6 +599,10 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
         mockCfg = { ...mockCfg, ...patch }
         return { ok: true, json: async () => ({ ok: true, persisted: true, config: mockCfg, ...state }) }
       }
+      if (failFirstRead) {
+        failFirstRead = false
+        throw new Error('PRIVATE_CONFIG_READ')
+      }
       return { ok: true, json: async () => ({ ok: true, persistent: true, config: mockCfg }) }
     }
     return baseFetch(url, init)
@@ -591,9 +610,19 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   let view = render(settingsReg.component, {})
   const stopCfg = view.effects[0].fn()
   effectCleanups.push(stopCfg)
-  await new Promise((resolve) => setTimeout(resolve, 30))
+  await new Promise(resolve => setImmediate(resolve))
+  const failedLoad = render(settingsReg.component, {}).tree
+  assert.match(flatText(failedLoad), /:configLoadError/)
+  assert.doesNotMatch(flatText(failedLoad), /PRIVATE_CONFIG_READ/)
+  const retry = findNodes(failedLoad, n => n.type === 'button' && flatText(n).includes(':retryConfig'))[0]
+  const reading = retry.props.onClick()
+  const pending = render(settingsReg.component, {}).tree
+  const pendingFields = findNodes(pending, n => n.type === 'select' || n.type === 'input' || n.props?.className?.includes('dsh-ca-pricing-save'))
+  assert.ok(pendingFields.length >= 7 && pendingFields.every(n => n.props.disabled))
+  await reading
   view = render(settingsReg.component, {})
   const select = findNodes(view.tree, (n) => n.type === 'select' && n.props?.className?.includes('dsh-ca-model-select'))[0]
+  assert.equal(select.props.disabled, false)
   assert.ok(select, 'model select dropdown present')
   assert.equal(select.props.value, 'auto')
   const options = findNodes(select, (n) => n.type === 'option')
@@ -625,6 +654,26 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   assert.deepEqual(savedConfigPosts[1], { currency: '$', priceInputPerM: 1.5, priceOutputPerM: 6, priceCacheReadPerM: 0.15 })
   view = render(settingsReg.component, {})
   assert.ok(flatText(view.tree).includes(':configSaved'), 'shows saved feedback after updating pricing')
+  const field = key => findNodes(render(settingsReg.component, {}).tree,
+    n => n.props?.className === 'dsh-ca-input dsh-ca-price-' + key)[0].props
+  const limits = () => findNodes(render(settingsReg.component, {}).tree,
+    n => n.type === 'button' && flatText(n).includes(':saveLimits'))[0].props
+  field('rateInput').onChange({ target: { value: '3.25' } })
+  field('dailyCalls').onChange({ target: { value: '20' } })
+  const saved = limits().onClick()
+  field('dailyCalls').onChange({ target: { value: '30' } })
+  await saved
+  assert.deepEqual(savedConfigPosts.at(-1), { timeoutMs: 25000, maxCandidates: 4, dailyCalls: 20, dailyBudget: 0 })
+  assert.equal(field('rateInput').value, '3.25', 'saving limits preserves a model price draft')
+  assert.equal(field('dailyCalls').value, '30', 'edits made after submission are retained')
+  for (const error of ['CONFIG_WRITE_FAILED', 'write failed /Users/private']) {
+    fetchImpl = async () => ({ ok: false, status: 500, json: async () => ({ ok: false, error }) })
+    await limits().onClick()
+    const text = flatText(render(settingsReg.component, {}).tree)
+    assert.match(text, error === 'CONFIG_WRITE_FAILED' ? /:CONFIG_WRITE_FAILED/ : /:configSaveError/)
+    assert.doesNotMatch(text, /private/)
+    assert.equal(field('rateInput').value, '3.25')
+  }
   stopCfg()
   fetchImpl = baseFetch
 }
@@ -661,6 +710,40 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   assert.equal(createdStreams.length, 1, 'opens EventSource when available')
   assert.ok(createdStreams[0].url.includes('/composer-autocomplete/events?sessionId=' + sseSid))
   assert.equal(pollFallbackCount, 0, 'no polling while SSE is active')
+
+  const pushError = payload => createdStreams[0].emit('state', { data: JSON.stringify({
+    ok: true, ...state, status: 'error', ...payload,
+  }) })
+  const errorHint = () => slotRegistrations.find(r =>
+    r.options.name === 'conversation.input.placeholder' && r.options.select({ sessionId: sseSid }))
+  const esc = () => listeners.window.keydown({ key: 'Escape', preventDefault() {}, stopPropagation() {} })
+  const sseActive = { isContentEditable: true }
+  const sseRoot = { contains: el => el === sseActive, querySelector: () => ({}) }
+  const mountHint = () => {
+    refs.length = 0
+    const hint = render(errorHint().component, { sessionId: sseSid, inputActions: {} })
+    refs[1].current = { parentElement: sseRoot, querySelector: () => null }
+    const cleanup = hint.effects[0].fn()
+    effectCleanups.push(cleanup)
+    document.activeElement = sseActive
+    return hint.tree
+  }
+  pushError({ error: 'AUTH_FAILED: provider echoed private request (tried private/secret)' })
+  const legacy = mountHint()
+  assert.match(flatText(legacy), /:PROVIDER_ERROR/)
+  assert.doesNotMatch(legacy.props.title + flatText(legacy) +
+    render(toggleReg.component, { sessionId: sseSid }).tree.children[0].props.title, /private|secret/)
+  const sent = fetchLog.filter(f => f.url.endsWith('/dismiss')).length
+  esc()
+  assert.ok(!errorHint())
+  assert.equal(fetchLog.filter(f => f.url.endsWith('/dismiss')).length, sent, 'no wildcard dismiss to old hosts')
+  pushError({ error: 'AUTH_FAILED', errorId: 13, errorModel: { provider: 'fixture', model: '/Users/private' } })
+  assert.doesNotMatch(mountHint().props.title, /private/)
+  esc()
+  pushError({ error: 'AUTH_FAILED', errorId: 13 })
+  assert.ok(!errorHint(), 'same error remains muted')
+  pushError({ error: 'AUTH_FAILED', errorId: 14 })
+  assert.ok(errorHint(), 'a new error with the same code is visible')
 
   // Push a suggestion directly through SSE
   createdStreams[0].emit('state', { data: JSON.stringify({ ok: true, ...state, status: 'ready', suggestion: { id: 201, text: 'SSE 推送建议' } }) })

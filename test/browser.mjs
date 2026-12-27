@@ -6,11 +6,15 @@ import assert from 'node:assert/strict'
 import { apply } from '../index.js'
 
 const routes = new Map()
-let emit, calls = 0
+let emit, calls = 0, failNext = false
 const dispose = apply({
   webServer: { register({ path, handler }) { routes.set(path, handler) } },
   on(_, fn) { emit = fn },
   llm: { async prepareCall(config) {
+    if (failNext) {
+      failNext = false
+      throw Object.assign(new Error('PRIVATE_PROVIDER_DETAILS'), { code: 'MISSING_CREDENTIAL' })
+    }
     return { config, async *stream() {
       yield { type: 'text-delta', text: '继续比较方案' + (++calls) }
       yield { type: 'finish', reason: { kind: 'stop' } }
@@ -26,7 +30,11 @@ const server = createServer((req, res) => {
 server.listen(0, '127.0.0.1')
 await once(server, 'listening')
 const url = 'http://127.0.0.1:' + server.address().port
-const status = async () => (await fetch(url + '/composer-autocomplete/status')).json()
+// Bound HTTP waits independently of Playwright's DOM timeout.
+const request = (path, options) => fetch(url + '/composer-autocomplete/' + path, {
+  ...options, signal: AbortSignal.timeout(12000),
+})
+const status = async () => (await request('status')).json()
 async function waitForStatus(predicate) {
   const deadline = Date.now() + 12000
   let snapshot
@@ -39,17 +47,24 @@ async function waitForStatus(predicate) {
 }
 let browser
 try {
+  for (const [body, code, error] of [['{private', 400, 'INVALID_JSON'], ['x'.repeat(65537), 413, 'BODY_TOO_LARGE']]) {
+    const response = await request('config', { method: 'POST', body })
+    assert.equal(response.status, code)
+    assert.deepEqual(await response.json(), { ok: false, error })
+  }
+  console.log('Invalid JSON and size limit checked. Launching Chrome.')
   browser = await chromium.launch({ channel: 'chrome' })
   const context = await browser.newContext()
-  async function mount() {
+  async function mount(language) {
     const page = await context.newPage()
     page.setDefaultTimeout(12000)
     page.on('pageerror', console.error)
     await page.goto(url)
     await page.addScriptTag({ path: 'node_modules/react/umd/react.production.min.js' })
     await page.addScriptTag({ path: 'node_modules/react-dom/umd/react-dom.production.min.js' })
-    await page.evaluate(() => {
+    await page.evaluate(language => {
       localStorage.setItem('dsh-composer-autocomplete:enabled', '1')
+      const messages = {}
       window.__ModuleLoader__ = { load(def) {
         const roots = { 'conversation.input.left': 'toggle', 'conversation.input.placeholder': 'ghost' }
         const editor = document.querySelector('textarea')
@@ -72,7 +87,10 @@ try {
         }
         def.factory(() => React).apply({
           effect: fn => fn(),
-          locale: { register() {}, bind: () => key => key },
+          locale: {
+            register(_, lang, dict) { if (language === lang) Object.assign(messages, dict) },
+            bind: () => key => messages[key] ?? key,
+          },
           slots: {
             inject: (_, fn) => fn(),
             register({ name }, Component) {
@@ -84,35 +102,38 @@ try {
           },
         })
       } }
-    })
+    }, language)
     await page.addScriptTag({ path: 'client.js' })
     await waitForStatus(s => s.sseSubscribers >= 1)
     return page
   }
-  const setOpen = predictOnOpen => fetch(url + '/composer-autocomplete/state', {
-    method: 'POST', body: JSON.stringify({ enabled: true, predictOnOpen }),
-  })
+  const setOpen = async predictOnOpen => {
+    const res = await request('state', { method: 'POST', body: JSON.stringify({ enabled: true, predictOnOpen }) })
+    assert.equal((await res.json()).predictOnOpen, predictOnOpen)
+  }
   await setOpen(false)
-  for (const event of [
+  const turn = [
     { type: 'turn/start' },
     { type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '比较方案' }] } },
     { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '两个方案' }] } } },
     { type: 'turn/end', data: { reason: { kind: 'completed' } } },
-  ]) emit({ id: 'one' }, event)
+  ]
+  const reply = () => turn.forEach(event => emit({ id: 'one' }, event))
+  reply()
   assert.equal(calls, 0)
-  const a = await mount()
-  const b = await mount()
+  const a = await mount('zh')
+  const b = await mount('en')
   await waitForStatus(s => s.sseSubscribers === 2)
   assert.equal((await status()).memory, false)
   assert.equal((await status()).contextTurns, 1)
   for (const page of [a,b]) await page.locator('.dsh-ca-ghost').filter({ hasText: '继续比较方案1' }).waitFor()
   assert.equal(calls, 1)
-  const stats = async () => (await (await fetch(url + '/composer-autocomplete/stats')).json()).today
+  const stats = async () => (await (await request('stats')).json()).today
   await a.waitForFunction(async () => (await (await fetch('/composer-autocomplete/stats')).json()).today.shown === 1)
   assert.equal((await stats()).shown, 1)
   await setOpen(true)
   // Change configuration from outside the two active composers.
-  const changed = await fetch(url + '/composer-autocomplete/config', {
+  const changed = await request('config', {
     method: 'POST', body: JSON.stringify({ model: 'second' }),
   })
   assert.equal((await changed.json()).persisted, false)
@@ -132,6 +153,35 @@ try {
   await b.locator('textarea').press('Escape')
   for (const page of [a,b]) await page.locator('.dsh-ca-ghost').waitFor({ state: 'detached' })
   assert.equal(calls, 2)
+  console.log('First turn, undo, and two-window dismissal passed.')
+
+  // A duplicate of an earlier error dismissal must not remove the next suggestion.
+  failNext = true
+  reply()
+  for (const [page, label] of [[a, '模型认证失败'], [b, 'Model authentication failed']]) {
+    const issue = page.locator('.dsh-ca-issue').filter({ hasText: label })
+    await issue.waitFor()
+    assert.match(await issue.getAttribute('title'), /fixture\/second/)
+    assert.ok(!(await page.content()).includes('PRIVATE_PROVIDER_DETAILS'))
+  }
+  const failure = (await status()).sessions[0]
+  assert.equal(failure.error, 'AUTH_FAILED')
+  const dismissed = a.waitForResponse('**/composer-autocomplete/dismiss')
+  await a.locator('textarea').press('Escape')
+  const previous = await dismissed
+  const body = previous.request().postDataJSON()
+  assert.equal(body.errorId, failure.errorId)
+  assert.equal(previous.status(), 200)
+  await waitForStatus(s => s.sessions[0].status === 'idle')
+  for (const page of [a,b]) await page.locator('.dsh-ca-issue').waitFor({ state: 'detached' })
+  reply()
+  for (const page of [a,b]) await page.locator('.dsh-ca-ghost').filter({ hasText: '继续比较方案3' }).waitFor()
+  const late = await request('dismiss', { method: 'POST', body: JSON.stringify(body) })
+  assert.equal((await late.json()).ignored, true)
+  assert.equal((await status()).sessions[0].hasSuggestion, true)
+  assert.equal((await stats()).ignored, 0)
+  console.log('Localized errors and stale dismissal passed.')
+
   // A lost disable request must be retried even after the stream closes.
   let attempts = 0
   await a.route('**/composer-autocomplete/state', route => {
@@ -143,7 +193,8 @@ try {
   assert.equal(attempts, 2)
   assert.equal(disabled.sessions.some(s => s.exchanges), false)
 } finally {
-  await browser?.close()
   dispose()
   server.close()
+  server.closeAllConnections()
+  await browser?.close()
 }

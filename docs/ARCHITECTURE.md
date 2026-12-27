@@ -1,4 +1,4 @@
-# 架构与接口说明 · 1.1.0
+# 架构与接口说明 · 1.1.1
 
 `index.js`（及 `src/{provenance,prompt,config,stats,models,events}.js`）在 DSH 宿主内跟踪会话、调用 `ctx.llm` 和提供同源 HTTP / SSE 接口。`client.js` 通过 DSH 模块表使用 React，负责设置、占位文字和键盘交互。使用方法见 [README](../README.md)。
 
@@ -31,21 +31,23 @@
 
 ## 同源 HTTP 接口
 
-以下路径均带前缀 `/composer-autocomplete`。设置快照包含 `settingsReady`、`settingsEpoch`、`settingsRevision`、`enabled`、`predictOnOpen`、`contextTurns`、`memory`。
+以下路径均带前缀 `/composer-autocomplete`。设置快照包含 `settingsReady`、`settingsEpoch`、`settingsRevision`、`enabled`、`predictOnOpen`、`contextTurns`、`memory`。回执中的 `epoch` 取自显示该条建议或错误时的 `settingsEpoch`。兼容旧客户端时仍接受未带 `epoch` 的建议采纳和按 ID 撤销请求。
+
+预测错误通过 `error` 返回固定错误码，`errorId` 标识本次失败，`errorModel` 给出对应的 `{provider, model}` 或 `null`。宿主丢弃原始报错文本，客户端根据错误码显示本地化提示。所有候选都失败且有候选超时时，优先报告超时。达到本地调用或预算上限时，直接报告对应限制。
 
 | 方法和路径 | 输入 | 行为 |
 |---|---|---|
 | `POST /state` | 首次可传 `{"init":true,"enabled":false,"predictOnOpen":true,"contextTurns":3,"memory":true}`，变更时如 `{"contextTurns":2}` | 返回设置快照。已初始化时忽略后续初始化。轮数只接受 1–5 的整数，开关只接受布尔值 |
-| `GET /suggestion` | `?sessionId=…` | 返回设置快照及 `status`、`suggestion`、`error`、`abstained`、`outcome`。可能按规则触发打开会话预测 |
+| `GET /suggestion` | `?sessionId=…` | 返回设置快照及 `status`、`suggestion`、`error`、`errorId`、`errorModel`、`abstained`、`outcome`。可能按规则触发打开会话预测 |
 | `GET /events` | `?sessionId=…` | 建立同源 SSE 长连接，实时推送 `event: state`（同 `/suggestion` 负载）与 `event: ping` 心跳 |
 | `POST /shown` | `{sessionId, id, epoch}` | 可见占位挂载后的展示回执，由宿主按当前建议去重 |
-| `POST /provenance` | `{sessionId, kind:"accept", suggestionId, text}` | 匹配当前建议并保存采纳快照。迟到或不匹配时返回 `ignored:true` |
-| `POST /dismiss` | `{sessionId,id}` | 撤下匹配建议。清理错误提示可不传 ID |
+| `POST /provenance` | `{sessionId, kind:"accept", suggestionId, text, epoch}` | 匹配当前建议并保存采纳快照。迟到或不匹配时返回 `ignored:true` |
+| `POST /dismiss` | `{sessionId, id, epoch}` 或 `{sessionId, errorId, epoch}` | 分别撤下匹配的建议或错误。缺少目标、过期或不匹配时返回 `ignored:true` |
 | `GET /models` | 可选 `?refresh=1` | 返回过滤非文本模型并按轻量优先排序的候选模型目录与当前生效的 `provider`/`model` |
 | `GET / POST /config` | `GET` 无参；`POST` 传 `{provider, model, fallback, priceInputPerM, priceOutputPerM, priceCacheReadPerM, currency}` 或 `{"reset":true}` | 读写 `~/.dsh/composer-autocomplete-config.json`（覆盖 `cordis.patch.yml` 默认值），实时生效免重启；切换模型时清除旧建议 |
 | `GET /status` | 无 | 返回设置、`promptVersion`、`config`、`present` 及 `sessions`。包含会话标识、模型和错误诊断，避免对外公开 |
 | `GET /stats` | 无 | 按 `today`、`totals`、`variants` 展示计数和比率，含 `pricing`、`storage` 和持久化状态 |
-| `POST /stats/reset` | `{"action":"reset"}` | 清空全部数字统计。未开启持久化时 `persisted:false`，写盘失败返回 HTTP 500 |
+| `POST /stats/reset` | `{"action":"reset"}` | 清空全部统计，取消生成中的预测，保留已显示的建议和草稿。未开启持久化时 `persisted:false`，写盘失败返回 HTTP 500 |
 
 统计文件只存汇总（按日明细自动保留最近 90 天，`totals` 保留累计总数，定时写盘走异步队列）。清空时切换统计代次，不删除草稿，也不让旧预测的迟到结果、采纳、忽略或撤销重新计入。插件的宿主日志只记录事件名与脱敏结构化元数据（含 `provider`、`model`、`code` 等），避免写出建议、聊天原文或提供商错误正文。详见 [统计口径与实验](./EXPERIMENT.md)。
 

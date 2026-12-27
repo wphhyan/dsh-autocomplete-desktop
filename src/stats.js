@@ -16,7 +16,8 @@ export function localDayKey(at = Date.now()) {
 
 export function emptyCounters() {
   return {
-    displayGenerated: 0, displaySaved: 0, shown: 0, tabs: 0, unseen: 0, dispatched: 0, pricedCalls: 0, spend: 0,
+    displayGenerated: 0, displaySaved: 0, shown: 0, tabs: 0, unseen: 0, dispatched: 0,
+    pricedCalls: 0, partialPricedCalls: 0, spend: 0,
     displayLatency: {},
     predictions: 0,
     outcomes: { PREDICTED: 0, ABSTAIN: 0, TIMEOUT: 0, ERROR: 0 },
@@ -43,7 +44,7 @@ export function normalizeCounters(raw) {
   const c = emptyCounters()
   if (!raw || typeof raw !== 'object') return c
   const num = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0)
-  for (const key of ['displayGenerated', 'displaySaved', 'shown', 'tabs', 'unseen', 'dispatched', 'pricedCalls', 'spend', 'predictions', 'modelCalls', 'callsWithUsage', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'latencyMsSum', 'acceptedUnchanged', 'acceptedEdited', 'ignored', 'dropped', 'savedChars']) {
+  for (const key of ['displayGenerated', 'displaySaved', 'shown', 'tabs', 'unseen', 'dispatched', 'pricedCalls', 'partialPricedCalls', 'spend', 'predictions', 'modelCalls', 'callsWithUsage', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'latencyMsSum', 'acceptedUnchanged', 'acceptedEdited', 'ignored', 'dropped', 'savedChars']) {
     c[key] = num(raw[key])
   }
   for (const [ms, count] of Object.entries(raw.displayLatency || {})) {
@@ -68,6 +69,17 @@ export function addUsage(target, usage) {
   target.cacheReadTokens += cacheReadTokens
   target.cacheWriteTokens += cacheWriteTokens
   return true
+}
+
+// Only the categories the provider actually reported require a price.
+function priceUsage(usage, input, output, cache) {
+  const uncached = usage.inputTokens + usage.cacheWriteTokens
+  const readRate = cache || input
+  return {
+    cost: (uncached * input + usage.cacheReadTokens * readRate + usage.outputTokens * output) / 1e6,
+    missing: (uncached > 0 && !input) || (usage.cacheReadTokens > 0 && !readRate) ||
+      (usage.outputTokens > 0 && !output),
+  }
 }
 
 export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVariant, isDisposed, warn }) {
@@ -96,7 +108,7 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
     }
   }
 
-  function quarantineCorrupt(reason) {
+  function quarantineCorrupt() {
     loadedCorrupt = true
     const backup = statsPath + '.corrupt-' + Date.now()
     try {
@@ -104,9 +116,9 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
       corruptBackup = backup
       corruptBackupPending = false
       warn('stats file was corrupt; backed it up and started fresh', { code: 'CORRUPT_STATS' })
-    } catch (err) {
+    } catch {
       corruptBackupPending = true
-      warn('stats file was corrupt and could not be backed up yet; will retry before overwriting', { code: err?.code || 'CORRUPT_BACKUP_FAILED' })
+      warn('stats file was corrupt and could not be backed up yet; will retry before overwriting', { code: 'STATS_WRITE_FAILED' })
     }
   }
 
@@ -117,19 +129,20 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
     try {
       if (!fs.existsSync(statsPath)) return fresh
       raw = fs.readFileSync(statsPath, 'utf8')
-    } catch (err) {
-      warn('stats file unreadable; starting with empty statistics', { code: err?.code || 'READ_FAILED' })
+    } catch {
+      lastSaveError = 'STATS_READ_FAILED'
+      warn('stats file unreadable; starting with empty statistics', { code: lastSaveError })
       return fresh
     }
     let parsed
     try {
       parsed = JSON.parse(raw)
-    } catch (err) {
-      quarantineCorrupt(String(err?.message || err))
+    } catch {
+      quarantineCorrupt()
       return fresh
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      quarantineCorrupt('stats root is not an object')
+      quarantineCorrupt()
       return fresh
     }
     fresh.updatedAt = Number(parsed.updatedAt) || 0
@@ -171,12 +184,12 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
         warned = false
       }
       return { ok: true, persistent: true, savedAt: lastSavedAt }
-    } catch (err) {
+    } catch {
       try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp) } catch { /* ignore */ }
-      lastSaveError = String(err?.message || err)
+      lastSaveError = 'STATS_WRITE_FAILED'
       if (!warned) {
         warned = true
-        warn('stats save failed; statistics stay in memory', { code: err?.code || 'WRITE_FAILED' })
+        warn('stats save failed; statistics stay in memory', { code: lastSaveError })
       }
       return { ok: false, persistent: true, error: lastSaveError }
     }
@@ -206,12 +219,12 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
         lastSavedAt = Date.now()
         lastSaveError = null
         warned = false
-      } catch (err) {
+      } catch {
         try { await fs.promises.unlink(tmp) } catch { /* ignore */ }
-        lastSaveError = String(err?.message || err)
+        lastSaveError = 'STATS_WRITE_FAILED'
         if (!warned) {
           warned = true
-          warn('stats save failed; statistics stay in memory', { code: err?.code || 'WRITE_FAILED' })
+          warn('stats save failed; statistics stay in memory', { code: lastSaveError })
         }
       }
     })
@@ -264,17 +277,34 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
     if (cfg.dailyCalls && today?.dispatched >= cfg.dailyCalls) return { error: 'DAILY_CALL_LIMIT' }
     if (cfg.dailyBudget && (!input || !output)) return { error: 'PRICE_REQUIRED' }
     if (cfg.dailyBudget && today?.spend >= cfg.dailyBudget) return { error: 'DAILY_BUDGET' }
-    mark(variant, day, 'dispatched')
+    // A dispatched stream can report usage before cancellation, or finish on
+    // another day. Charge its tokens and cost to this day even without an outcome.
+    for (const c of buckets(variant, day)) {
+      c.dispatched++
+      c.modelCalls++
+    }
+    touch()
     const initial = epoch
     let seen = false
+    let missingPrice = false
+    let coverage = null
     return { usage(u) {
-      if (initial !== epoch) return
+      if (initial !== epoch || isDisposed()) return
       const clean = emptyCounters()
       if (!addUsage(clean, u)) return
-      const cost = ((clean.inputTokens + clean.cacheWriteTokens) * input +
-        clean.cacheReadTokens * (cache || input) + clean.outputTokens * output) / 1e6
+      const { cost, missing } = priceUsage(clean, input, output, cache)
+      // A later chunk may introduce an unpriced category. Reclassify this
+      // call once, without counting each usage chunk as a separate request.
+      const previous = coverage
+      missingPrice ||= missing
+      if (cost > 0 || previous) coverage = missingPrice ? 'partialPricedCalls' : 'pricedCalls'
       for (const c of buckets(variant, day)) {
-        if (!seen && (input || output || cache)) c.pricedCalls++
+        addUsage(c, clean)
+        if (!seen) c.callsWithUsage++
+        if (coverage !== previous) {
+          if (previous) c[previous]--
+          c[coverage]++
+        }
         c.spend += cost
       }
       seen = true
@@ -282,14 +312,12 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
     } }
   }
 
-  function recordOutcome({ outcome, latencyMs, variant, modelCalls, usage, usageCalls }) {
+  function recordOutcome({ outcome, latencyMs, variant }) {
     for (const c of buckets(variant, localDayKey())) {
       c.predictions += 1
       if (outcome === 'PREDICTED') c.displayGenerated++
       c.outcomes[outcome] = (c.outcomes[outcome] || 0) + 1
-      c.modelCalls += Math.max(0, Number(modelCalls) || 0)
       c.latencyMsSum += Math.max(0, Number(latencyMs) || 0)
-      if (usage && addUsage(c, usage)) c.callsWithUsage += usageCalls ?? 1
     }
     touch()
   }
@@ -314,9 +342,7 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
 
   function summarizeCounters(c) {
     const { priceInputPerM, priceOutputPerM, priceCacheReadPerM } = getPricing()
-    const priced = priceInputPerM > 0 || priceOutputPerM > 0 || priceCacheReadPerM > 0
-    const cacheRate = priceCacheReadPerM > 0 ? priceCacheReadPerM : priceInputPerM
-    const cost = (c.inputTokens * priceInputPerM + c.cacheReadTokens * cacheRate + c.cacheWriteTokens * priceInputPerM + c.outputTokens * priceOutputPerM) / 1e6
+    const { cost } = priceUsage(c, priceInputPerM, priceOutputPerM, priceCacheReadPerM)
     const percentile = fraction => {
       let remaining = Math.ceil(c.shown * fraction)
       for (const [ms, count] of Object.entries(c.displayLatency)) {
@@ -333,9 +359,10 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
       callsPer1000Shown: c.shown ? Math.round(1000 * c.dispatched / c.shown) : null,
       displaySaved: c.displaySaved, shown: c.shown, tabs: c.tabs, unseen: c.unseen, dispatched: c.dispatched,
       displayP50: percentile(0.5), displayP95: percentile(0.95),
-      spend: c.pricedCalls ? round(c.spend, 6) : null,
+      spend: c.spend > 0 ? round(c.spend, 6) : null,
       pricedCalls: c.pricedCalls,
-      costPer1000Shown: c.shown && c.pricedCalls ? round(c.spend * 1000 / c.shown, 6) : null,
+      partialPricedCalls: c.partialPricedCalls,
+      costPer1000Shown: c.shown && c.spend > 0 ? round(c.spend * 1000 / c.shown, 6) : null,
       predictions: c.predictions,
       outcomes: { ...c.outcomes },
       modelCalls: c.modelCalls,
@@ -353,8 +380,8 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
       savedChars: c.savedChars,
       avgLatencyMs: c.predictions > 0 ? Math.round(c.latencyMsSum / c.predictions) : null,
       tokens: { input: c.inputTokens, output: c.outputTokens, cacheRead: c.cacheReadTokens, cacheWrite: c.cacheWriteTokens, callsWithUsage: c.callsWithUsage },
-      estimatedCost: priced ? round(cost, 6) : null,
-      costPer1000: priced && c.predictions > 0 ? round(cost / c.predictions * 1000, 6) : null,
+      estimatedCost: cost > 0 ? round(cost, 6) : null,
+      costPer1000: cost > 0 && c.predictions > 0 ? round(cost / c.predictions * 1000, 6) : null,
     }
   }
 

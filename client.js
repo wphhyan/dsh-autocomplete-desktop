@@ -10,7 +10,7 @@
  *    while a suggestion exists, so with no suggestion the built-in prompt
  *    still shows.
  * 3. Tab accepts the visible suggestion through the public inputActions
- *    setDraft (editable draft, never auto-sent). Accepting does not destroy
+ *    insertText or setDraft (editable draft, never auto-sent). Accepting does not destroy
  *    the suggestion: it stays alive for this round, so clearing the draft
  *    before sending brings the ghost back. Esc explicitly dismisses it; a new
  *    turn/start (or turning the toggle off) ends it too.
@@ -68,11 +68,23 @@ window.__ModuleLoader__.load({
       displayRate: '展示率', perThousand: '每千次展示调用数',
       shown: '实际展示', tabs: '按 Tab 采纳', unseen: '未展示即发送',
       displayDelay: '展示耗时 P50 / P95', displayCost: '每千次展示估算费用',
-      retained: '每百次展示保留字数', coverage: '有价格及用量的调用', spend: '估算费用',
+      retained: '每百次展示保留字数', coverage: '已完整计价 / 总调用', partialCoverage: '仅部分计价的调用', spend: '估算费用',
       limits: '调用限制', limitHint: '每日上限填 0 表示不限。按已上报用量估算，达标后停止后续调用，可能超出预算。清空统计也会重置额度。',
       timeout: '超时 (ms)', candidates: '最多候选', dailyCalls: '每日调用', dailyBudget: '每日预算',
       modelRate: '所选模型单价', rateHint: '与通用价使用相同货币。三项都填 0 恢复通用价。',
-      DAILY_CALL_LIMIT: '已达到每日调用上限', DAILY_BUDGET: '已达到每日估算预算', PRICE_REQUIRED: '启用每日预算后需填写输入和输出单价',
+      saveLimits: '保存限制',
+      DAILY_CALL_LIMIT: '已达到每日调用上限，可在设置中调整或明天再试。',
+      DAILY_BUDGET: '已达到每日估算预算，可在设置中调整或明天再试。',
+      PRICE_REQUIRED: '启用每日预算后，请填写输入和输出单价。',
+      TIMEOUT: '预测超时，请检查网络或调高超时时间。',
+      NO_MODEL: '没有可用模型，请在自动补全设置中选择预测模型。',
+      NO_RESULT: '未收到预测结果，请稍后再试。',
+      LLM_UNAVAILABLE: '模型服务不可用，请检查 DSH 的模型配置。',
+      AUTH_FAILED: '模型认证失败，请检查服务商的登录状态或密钥。',
+      RATE_LIMITED: '模型请求过于频繁，请稍后再试。',
+      ACCOUNT_QUOTA: '模型服务商额度不足，请检查账户余额或切换模型。',
+      MODEL_UNAVAILABLE: '所选模型不可用，请切换预测模型。',
+      PROVIDER_ERROR: '预测失败，请稍后重试或切换模型。',
       statsCostUnset: '未填单价',
       statsResolved: '已结算',
       statsDropped: '已撤销',
@@ -85,22 +97,24 @@ window.__ModuleLoader__.load({
       statsOutcomeAbstain: '主动沉默',
       statsOutcomeTimeout: '超时',
       statsOutcomeError: '错误',
-      statsVariants: '对照分组（轮数 · 短记忆 · 提示词版本）',
+      statsVariants: '累计对照分组（轮数 · 短记忆 · 提示词版本）',
       statsNoVariants: '暂无数据：开启自动补全并完成几轮对话后，这里会出现统计。',
       statsReset: '清空统计',
       statsResetConfirm: '确认清空？',
       statsResetTitle: '清空所有预测统计（不可恢复）',
-      statsError: '统计读取失败：',
-      statsSaveError: '统计写盘失败（仅保存在内存）：',
+      STATS_READ_FAILED: '统计读取失败，请检查文件权限后重试。',
+      STATS_WRITE_FAILED: '统计仅保留在内存中，请检查磁盘空间和写入权限。',
+      statsRequestError: '无法读取统计，请检查 DSH 连接后重试。',
+      statsResetError: '无法确认统计是否已清空，请刷新后查看。',
       statsCorruptRecovered: '统计文件曾损坏：旧文件已备份，统计已重新开始。',
-      statsCostHint: '成本按 token 用量估算；可在上方「模型与费用」直接设置单价并即时生效（也可在 cordis.patch.yml 设置默认单价），0 表示未配置。',
+      statsCostHint: '费用只统计已上报用量且有单价的部分。可在「模型与费用」设置单价，0 表示未配置。',
       modelGroup: '模型与费用',
       modelSelectLabel: '预测模型',
       modelSelectDesc: '默认自动优先使用当前会话模型；也可固定指定更轻、更便宜的模型，保存后立即生效，无需重启 DSH，升级不覆盖。',
       modelAutoOption: '自动（优先当前会话模型）',
       modelRefresh: '刷新列表',
       pricingLabel: '估算单价（每百万 token）',
-      pricingDesc: '仅用于下方「预测质量」卡片估算每千次预测成本，保存后立即生效。',
+      pricingDesc: '通用单价用于费用估算和每日预算。指定模型的单价优先。',
       pricingCurrency: '货币',
       pricingInput: '输入',
       pricingOutput: '输出',
@@ -110,7 +124,11 @@ window.__ModuleLoader__.load({
       syncError: '设置未同步，请重试',
       policy: '失败回退范围', strict: '仅首选模型', same: '同一服务商', any: '允许跨服务商',
       configSaved: '已保存并即时生效',
-      configSaveError: '配置保存失败：',
+      CONFIG_WRITE_FAILED: '配置未保存，请检查磁盘空间和写入权限后重试。',
+      configLoadError: '模型和费用设置读取失败。',
+      retryConfig: '重新读取设置',
+      configInvalid: '配置无效，请检查单价和调用限制的取值。',
+      configSaveError: '无法确认配置是否已保存，请检查 DSH 连接后重试。',
       memoryOn: '短记忆开',
       memoryOff: '短记忆关',
       variantTurns: '轮数',
@@ -156,11 +174,23 @@ window.__ModuleLoader__.load({
       displayRate: 'Display rate', perThousand: 'Calls / 1,000 shown',
       shown: 'Shown', tabs: 'Accepted by Tab', unseen: 'Unseen before send',
       displayDelay: 'Display time P50 / P95', displayCost: 'Est. cost / 1,000 shown',
-      retained: 'Chars kept / 100 shown', coverage: 'Priced calls with usage', spend: 'Estimated cost',
+      retained: 'Chars kept / 100 shown', coverage: 'Fully priced / total calls', partialCoverage: 'Partially priced calls', spend: 'Estimated cost',
       limits: 'Call limits', limitHint: '0 disables daily limits. Reported usage stops subsequent calls after the estimate reaches the budget. Overruns are possible. Resetting statistics resets limits.',
       timeout: 'Timeout (ms)', candidates: 'Candidates', dailyCalls: 'Calls/day', dailyBudget: 'Budget/day',
       modelRate: 'Selected model rates', rateHint: 'Uses the same currency. Set all three to 0 for general rates.',
-      DAILY_CALL_LIMIT: 'Daily call limit reached', DAILY_BUDGET: 'Estimated daily budget reached', PRICE_REQUIRED: 'Set input and output prices for the daily budget',
+      saveLimits: 'Save limits',
+      DAILY_CALL_LIMIT: 'Daily call limit reached. Adjust the limit in Settings or try tomorrow.',
+      DAILY_BUDGET: 'Estimated daily budget reached. Adjust the budget in Settings or try tomorrow.',
+      PRICE_REQUIRED: 'Set input and output prices to use the daily budget.',
+      TIMEOUT: 'Prediction timed out. Check your connection or increase the timeout.',
+      NO_MODEL: 'No model available. Select a prediction model in Autocomplete settings.',
+      NO_RESULT: 'No prediction received. Try again later.',
+      LLM_UNAVAILABLE: 'Model service unavailable. Check your DSH model settings.',
+      AUTH_FAILED: 'Model authentication failed. Check your provider sign-in or API key.',
+      RATE_LIMITED: 'Too many model requests. Try again later.',
+      ACCOUNT_QUOTA: 'Provider quota exhausted. Check your balance or switch models.',
+      MODEL_UNAVAILABLE: 'Model unavailable. Choose another prediction model.',
+      PROVIDER_ERROR: 'Prediction failed. Try again later or switch models.',
       statsCostUnset: 'price unset',
       statsResolved: 'resolved',
       statsDropped: 'withdrawn',
@@ -173,22 +203,24 @@ window.__ModuleLoader__.load({
       statsOutcomeAbstain: 'abstain',
       statsOutcomeTimeout: 'timeout',
       statsOutcomeError: 'error',
-      statsVariants: 'Comparison buckets (rounds · memory · prompt)',
+      statsVariants: 'All-time comparison (rounds · memory · prompt)',
       statsNoVariants: 'No data yet. Turn autocomplete on and complete a few turns; numbers will appear here.',
       statsReset: 'Reset stats',
       statsResetConfirm: 'Confirm reset?',
       statsResetTitle: 'Clear all prediction statistics (cannot be undone)',
-      statsError: 'Could not read stats: ',
-      statsSaveError: 'Could not save stats to disk (memory only): ',
+      STATS_READ_FAILED: 'Could not read the stats file. Check file permissions and try again.',
+      STATS_WRITE_FAILED: 'Stats are in memory only. Check disk space and write permissions.',
+      statsRequestError: 'Could not load stats. Check your DSH connection and try again.',
+      statsResetError: 'Could not confirm the reset. Refresh to check your stats.',
       statsCorruptRecovered: 'The stats file was corrupt: it was backed up and statistics restarted.',
-      statsCostHint: 'Cost is estimated from reported token usage. Set prices directly under "Model & Pricing" above (or defaults in cordis.patch.yml); 0 means not configured.',
+      statsCostHint: 'Estimates include only reported usage with a known price. Set prices under Model & Pricing. A zero means unset.',
       modelGroup: 'Model & Pricing',
       modelSelectLabel: 'Prediction model',
       modelSelectDesc: 'Defaults to following the current session model. Pin a lighter or cheaper model here to apply immediately without restarting DSH; overrides survive upgrades.',
       modelAutoOption: 'Auto (follow current session model)',
       modelRefresh: 'Refresh',
       pricingLabel: 'Pricing (per 1M tokens)',
-      pricingDesc: 'Used only to estimate cost per 1,000 predictions below; applies immediately.',
+      pricingDesc: 'General rates apply to cost estimates and the daily budget. Model rates take priority.',
       pricingCurrency: 'Currency',
       pricingInput: 'Input',
       pricingOutput: 'Output',
@@ -198,7 +230,11 @@ window.__ModuleLoader__.load({
       syncError: 'Settings not synced. Retry',
       policy: 'Fallback scope', strict: 'First model only', same: 'Same provider', any: 'Allow other providers',
       configSaved: 'Saved and applied',
-      configSaveError: 'Could not save config: ',
+      CONFIG_WRITE_FAILED: 'Settings were not saved. Check disk space and write permissions, then retry.',
+      configLoadError: 'Could not load model and pricing settings.',
+      retryConfig: 'Retry loading settings',
+      configInvalid: 'Invalid settings. Check your rates and call limits.',
+      configSaveError: 'Could not confirm the change. Check your DSH connection and try again.',
       memoryOn: 'memory on',
       memoryOff: 'memory off',
       variantTurns: 'rounds',
@@ -330,10 +366,10 @@ window.__ModuleLoader__.load({
     let statsRequest = 0
     let configRequest = 0
     let modelsRequest = 0
-    const suggestions = new Map()      // sessionId -> { id, text, expiresAt }
+    const suggestions = new Map()      // sessionId -> { id, epoch, text, expiresAt }
     const generatingSessions = new Set() // sessionIds currently generating on Host
-    const issues = new Map()           // sessionId -> { message } (last prediction failure)
-    const mutedIssues = new Map()      // sessionId -> message the user dismissed with Esc
+    const issues = new Map()           // sessionId -> { id, epoch, message }
+    const mutedIssues = new Map()      // sessionId -> dismissed error ID, or safe message for older hosts
     const ghostRegistrations = new Map() // sessionId -> { epoch, dispose } from ctx.slots.register
     const ghostDom = new Map()         // sessionId -> { root, actions }
     const runtime = { ctx: null, t: null }
@@ -360,12 +396,14 @@ window.__ModuleLoader__.load({
     function useConfigUi() { return useSyncExternalStore(subscribeConfigUi, () => configUi) }
 
     function limitsView(c) {
-      const rates = c.rates?.[JSON.stringify([c.provider, c.model])] || [0, 0, 0]
       return {
         timeoutMs: String(c.timeoutMs ?? 25000), maxCandidates: String(c.maxCandidates ?? 4),
         dailyCalls: String(c.dailyCalls ?? 0), dailyBudget: String(c.dailyBudget ?? 0),
-        rateInput: String(rates[0]), rateOutput: String(rates[1]), rateCache: String(rates[2]),
       }
+    }
+    function ratesView(c) {
+      const rates = c.rates?.[JSON.stringify([c.provider, c.model])] || [0, 0, 0]
+      return { rateInput: String(rates[0]), rateOutput: String(rates[1]), rateCache: String(rates[2]) }
     }
     function patchConfigUi(patch) {
       configUi = { ...configUi, ...patch }
@@ -375,24 +413,28 @@ window.__ModuleLoader__.load({
       if (configSavedTimer) { clearTimeout(configSavedTimer); configSavedTimer = null }
     }
     async function loadConfigView() {
+      if (configUi.saving) return
       const request = ++configRequest
+      patchConfigUi({ loaded: false, error: '' })
       try {
         const res = await fetch(API + '/config', { cache: 'no-store' })
-        if (!res.ok) return
         const j = await res.json()
-        if (request !== configRequest || !j?.ok || !j.config) return
+        if (request !== configRequest) return
+        if (!res.ok || !j?.ok || !j.config) return patchConfigUi({ error: 'configLoadError' })
         const c = j.config
         patchConfigUi({
-          ...limitsView(c), loaded: true, fallback: c.fallback || 'strict',
+          ...limitsView(c), ...ratesView(c), loaded: true, fallback: c.fallback || 'strict',
           provider: String(c.provider || 'auto'),
           model: String(c.model || 'auto'),
           currency: String(c.currency || '¥'),
           priceInputPerM: String(c.priceInputPerM ?? 0),
           priceOutputPerM: String(c.priceOutputPerM ?? 0),
           priceCacheReadPerM: String(c.priceCacheReadPerM ?? 0),
-          error: '',
+          error: j.lastSaveError ? 'CONFIG_WRITE_FAILED' : '',
         })
-      } catch { /* keep current form state */ }
+      } catch {
+        if (request === configRequest) patchConfigUi({ error: 'configLoadError' })
+      }
     }
     async function loadModelsView(refresh = false) {
       const request = ++modelsRequest
@@ -405,7 +447,9 @@ window.__ModuleLoader__.load({
       } catch { /* catalog unavailable */ }
     }
     async function saveRuntimeConfig(patch) {
+      if (!configUi.loaded || configUi.saving) return
       clearConfigSavedTimer()
+      const submitted = configUi
       patchConfigUi({ saving: true, savedMessage: '', error: '' })
       try {
         const res = await fetch(API + '/config', {
@@ -413,24 +457,31 @@ window.__ModuleLoader__.load({
           body: JSON.stringify(patch),
         })
         const j = await res.json().catch(() => null)
-        if (!res.ok || !j?.ok) throw new Error(String(j?.error || ('HTTP ' + res.status)))
-        const c = j.config || {}
+        if (!res.ok || !j?.ok || !j.config) {
+          const error = j?.error === 'CONFIG_WRITE_FAILED' ? 'CONFIG_WRITE_FAILED'
+            : res.status === 400 ? 'configInvalid' : 'configSaveError'
+          patchConfigUi({ saving: false, error })
+          return
+        }
+        const c = j.config
         const tr = runtime.t
+        // Each save button owns its own fields. Preserve edits made during a request.
+        const unchanged = fields => Object.fromEntries(Object.entries(fields)
+          .filter(([key]) => configUi[key] === submitted[key]))
+        const changedModel = c.provider !== submitted.provider || c.model !== submitted.model
         patchConfigUi({
-          ...(patch.timeoutMs !== undefined ? limitsView(c) : {}),
-          ...(patch.modelRate || patch.model !== undefined ? {
-            rateInput: limitsView(c).rateInput, rateOutput: limitsView(c).rateOutput, rateCache: limitsView(c).rateCache,
-          } : {}),
+          ...(patch.timeoutMs !== undefined ? unchanged(limitsView(c)) : {}),
+          ...(changedModel ? ratesView(c) : patch.modelRate ? unchanged(ratesView(c)) : {}),
           loaded: true, fallback: c.fallback || 'strict',
           saving: false,
           provider: String(c.provider || 'auto'),
           model: String(c.model || 'auto'),
-          ...(patch.currency !== undefined ? {
+          ...(patch.currency !== undefined ? unchanged({
             currency: String(c.currency || '¥'),
             priceInputPerM: String(c.priceInputPerM ?? 0),
             priceOutputPerM: String(c.priceOutputPerM ?? 0),
             priceCacheReadPerM: String(c.priceCacheReadPerM ?? 0),
-          } : {}),
+          }) : {}),
           savedMessage: tr ? tr(j.persisted === false ? 'configTemporary' : 'configSaved') : 'Saved',
           error: '',
         })
@@ -443,8 +494,8 @@ window.__ModuleLoader__.load({
           if (configUi.savedMessage) patchConfigUi({ savedMessage: '' })
         }, 2500)
         void loadStatsView()
-      } catch (error) {
-        patchConfigUi({ saving: false, savedMessage: '', error: String(error?.message || error) })
+      } catch {
+        patchConfigUi({ saving: false, savedMessage: '', error: 'configSaveError' })
       }
     }
 
@@ -514,14 +565,13 @@ window.__ModuleLoader__.load({
       const request = ++statsRequest
       try {
         const res = await fetch(API + '/stats', { cache: 'no-store' })
-        if (!res.ok) throw new Error('HTTP ' + res.status)
         const j = await res.json()
-        if (!j || !j.ok || !j.today) throw new Error(String(j?.error || 'invalid stats response'))
         if (request !== statsRequest) return
-        statsSnapshot = { data: j, error: '' }
-      } catch (error) {
+        if (res.ok && j?.ok && j.today) statsSnapshot = { data: j, error: '' }
+        else statsSnapshot = { ...statsSnapshot, error: j?.error === 'STATS_READ_FAILED' ? 'STATS_READ_FAILED' : 'statsRequestError' }
+      } catch {
         if (request !== statsRequest) return
-        statsSnapshot = { ...statsSnapshot, error: String(error?.message || error) }
+        statsSnapshot = { ...statsSnapshot, error: 'statsRequestError' }
       }
       notifyStats()
     }
@@ -532,19 +582,20 @@ window.__ModuleLoader__.load({
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'reset' }),
         })
-        if (!res.ok) {
-          let message = 'HTTP ' + res.status
-          try { const j = await res.json(); if (j && j.error) message = String(j.error) } catch { /* ignore */ }
-          throw new Error(message)
+        const j = await res.json()
+        if (!res.ok || !j?.ok) {
+          statsSnapshot = { ...statsSnapshot, error: j?.error === 'STATS_WRITE_FAILED' ? 'STATS_WRITE_FAILED' : 'statsResetError' }
+          notifyStats()
+          return
         }
         await loadStatsView()
-      } catch (error) {
-        statsSnapshot = { ...statsSnapshot, error: String(error?.message || error) }
+      } catch {
+        statsSnapshot = { ...statsSnapshot, error: 'statsResetError' }
         notifyStats()
       }
     }
 
-    function warn(...args) { try { console.warn('[composer-autocomplete]', ...args) } catch { /* ignore */ } }
+    function warn(message) { try { console.warn('[composer-autocomplete]', message) } catch { /* ignore */ } }
 
     function receiveSettings(data) {
       if (!data?.ok || !data.settingsReady || !Number.isInteger(data.settingsRevision) ||
@@ -603,8 +654,8 @@ window.__ModuleLoader__.load({
             failedPatch = null
             if (configUi.syncFailed) patchConfigUi({ syncFailed: false })
           }
-        } catch (error) {
-          warn('state update failed', error)
+        } catch {
+          warn('state update failed')
           if (generation === settingsGeneration && runtime.ctx) {
             failedPatch = body
             patchConfigUi({ syncFailed: true })
@@ -659,8 +710,8 @@ window.__ModuleLoader__.load({
         try {
           const dispose = ctx.slots.register({ name: 'conversation.input.placeholder', priority: -10, select }, GhostText)
           ghostRegistrations.set(sid, { epoch: ghostEpoch, dispose })
-        } catch (error) {
-          warn('placeholder registration failed', error)
+        } catch {
+          warn('placeholder registration failed')
         }
       }
     }
@@ -676,7 +727,7 @@ window.__ModuleLoader__.load({
           prev.expiresAt = expiresAt
           return
         }
-        suggestions.set(sid, { id: next.id, text: next.text, expiresAt })
+        suggestions.set(sid, { id: next.id, epoch: settingsEpoch, text: next.text, expiresAt })
       } else {
         if (!prev) return
         suggestions.delete(sid)
@@ -685,9 +736,19 @@ window.__ModuleLoader__.load({
       syncGhosts()
     }
 
-    // Surface a prediction failure in the empty composer (and as a dot on the
-    // toolbar button) instead of leaving the user wondering why nothing shows.
-    function updateIssue(sid, message) {
+    // Older hosts may include the original provider response, even in an error code.
+    const predictionErrors = new Set([
+      'DAILY_BUDGET', 'DAILY_CALL_LIMIT', 'PRICE_REQUIRED', 'TIMEOUT', 'NO_MODEL',
+      'NO_RESULT', 'LLM_UNAVAILABLE', 'AUTH_FAILED', 'RATE_LIMITED', 'ACCOUNT_QUOTA', 'MODEL_UNAVAILABLE', 'PROVIDER_ERROR',
+    ])
+    function predictionMessage(t, payload) {
+      if (!predictionErrors.has(payload.error)) return t('PROVIDER_ERROR')
+      const message = t(payload.error)
+      const { provider, model } = payload.errorModel || {}
+      const validId = id => typeof id === 'string' && /^[\p{L}\p{N}_][\p{L}\p{N}._/@:+-]{0,119}$/u.test(id) && !id.includes('//')
+      return validId(provider) && validId(model) ? message + ' (' + provider + '/' + model + ')' : message
+    }
+    function updateIssue(sid, message, errorId) {
       if (!sid || !enabled) return
       const text = typeof message === 'string' ? message.trim() : ''
       const prev = issues.get(sid)
@@ -698,10 +759,11 @@ window.__ModuleLoader__.load({
         syncGhosts()
         return
       }
-      if (mutedIssues.get(sid) === text) return
-      if (mutedIssues.has(sid)) mutedIssues.delete(sid)
-      if (prev && prev.message === text) return
-      issues.set(sid, { message: text })
+      const id = Number.isSafeInteger(errorId) && errorId > 0 ? errorId : null
+      if (mutedIssues.get(sid) === (id ?? text)) return
+      mutedIssues.delete(sid)
+      if (prev && prev.id === id && prev.message === text) return
+      issues.set(sid, { id, epoch: settingsEpoch, message: text })
       notifySug()
       syncGhosts()
     }
@@ -728,13 +790,16 @@ window.__ModuleLoader__.load({
       const current = suggestions.get(sid)
       const issue = issues.get(sid)
       if (current) dismissed.set(sid, current.id)
-      if (issue) mutedIssues.set(sid, issue.message)
+      if (issue) mutedIssues.set(sid, issue.id ?? issue.message)
       updateSuggestion(sid, null)
       updateIssue(sid, null)
+      // A dismissal without an ID can withdraw a newer suggestion on an older host.
+      if (!current && !issue?.id) return
+      const target = current ? { id: current.id, epoch: current.epoch } : { errorId: issue.id, epoch: issue.epoch }
       try {
         fetch(API + '/dismiss', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sessionId: sid, id: current ? current.id : undefined }),
+          body: JSON.stringify({ sessionId: sid, ...target }),
           keepalive: true,
         }).catch(() => {})
       } catch { /* ignore */ }
@@ -756,8 +821,8 @@ window.__ModuleLoader__.load({
         } else {
           actions.setDraft(current.text)
         }
-      } catch (error) {
-        warn('insert failed', error)
+      } catch {
+        warn('insert failed')
         return false
       }
       // Tell the Host this text came from accepting the prediction, so the next
@@ -765,7 +830,7 @@ window.__ModuleLoader__.load({
       try {
         fetch(API + '/provenance', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sessionId: sid, kind: 'accept', suggestionId: current.id, text: current.text }),
+          body: JSON.stringify({ sessionId: sid, kind: 'accept', suggestionId: current.id, epoch: current.epoch, text: current.text }),
           keepalive: true,
         }).catch(() => {})
       } catch { /* ignore */ }
@@ -816,7 +881,7 @@ window.__ModuleLoader__.load({
           if (!entry || document.hidden || !el.isConnected || !el.getClientRects().length) return
           fetch(API + '/shown', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ sessionId: sid, id: entry.id, epoch: settingsEpoch }),
+            body: JSON.stringify({ sessionId: sid, id: entry.id, epoch: entry.epoch }),
           }).catch(() => {})
         }
         report()
@@ -826,7 +891,7 @@ window.__ModuleLoader__.load({
           const cur = ghostDom.get(sid)
           if (cur && cur.root === root) ghostDom.delete(sid)
         }
-      }, [sid, props.inputActions, entry?.id, Boolean(issue)])
+      }, [sid, props.inputActions, entry?.id, entry?.epoch, Boolean(issue)])
 
       if (entry) {
         return h('span', { ref, className: 'dsh-ca-ghost' },
@@ -904,8 +969,7 @@ window.__ModuleLoader__.load({
             }
             updateSuggestion(sid, null)
             if (j.status === 'error' && j.error) {
-              const code = String(j.error).split(' ')[0]
-              updateIssue(sid, ['DAILY_BUDGET', 'DAILY_CALL_LIMIT', 'PRICE_REQUIRED'].includes(code) ? t(code) : String(j.error))
+              updateIssue(sid, predictionMessage(t, j), j.errorId)
               return POLL_IDLE_MS
             }
             mutedIssues.delete(sid)
@@ -1096,7 +1160,7 @@ window.__ModuleLoader__.load({
         const current = usePrefs()
         const ui = useStatsUi()
         const cfgUi = useConfigUi()
-        const { data: liveStats, error: statsErrorText } = useStats()
+        const { data: liveStats, error: statsError } = useStats()
         // Refresh while the settings/detail page is open; the Host keeps the
         // counters, this only reads them. In-flight polls stop after unmount.
         useEffect(() => {
@@ -1185,7 +1249,7 @@ window.__ModuleLoader__.load({
         let statsContent
         if (!activeBucket) {
           statsContent = h('div', { style: { ...mutedText, padding: '14px 0' } },
-            statsErrorText ? t('statsError') + statsErrorText : t('statsNoVariants'))
+            statsError ? t(statsError) : t('statsNoVariants'))
         } else {
           const outcomes = activeBucket.outcomes || {}
           const variants = Array.isArray(liveStats.variants) ? liveStats.variants : []
@@ -1217,6 +1281,7 @@ window.__ModuleLoader__.load({
               statCell('retained', t('retained'), activeBucket.shown ? (100 * activeBucket.displaySaved / activeBucket.shown).toFixed(1) : '—'),
               statCell('delay', t('displayDelay'), fmtMs(activeBucket.displayP50) + ' / ' + fmtMs(activeBucket.displayP95)),
               statCell('coverage', t('coverage'), (activeBucket.pricedCalls || 0) + ' / ' + (activeBucket.dispatched || 0)),
+              statCell('partialCoverage', t('partialCoverage'), String(activeBucket.partialPricedCalls ?? '—')),
               statCell('spend', t('spend'), activeBucket.spend == null ? '—' : liveStats.currency + activeBucket.spend),
               statCell('displayCost', t('displayCost'), activeBucket.costPer1000Shown == null ? '—' : liveStats.currency + activeBucket.costPer1000Shown),
             ),
@@ -1267,8 +1332,9 @@ window.__ModuleLoader__.load({
           )
         }
         const statsNotes = []
-        if (statsErrorText && activeBucket) statsNotes.push(t('statsError') + statsErrorText)
-        if (liveStats && liveStats.storage && liveStats.storage.lastSaveError) statsNotes.push(t('statsSaveError') + liveStats.storage.lastSaveError)
+        if (statsError && activeBucket) statsNotes.push(t(statsError))
+        const storageError = liveStats?.storage?.lastSaveError
+        if (storageError && storageError !== statsError) statsNotes.push(t(storageError === 'STATS_READ_FAILED' ? 'STATS_READ_FAILED' : 'STATS_WRITE_FAILED'))
         if (liveStats && liveStats.storage && liveStats.storage.loadedFromCorrupt) statsNotes.push(t('statsCorruptRecovered'))
         const scopeControl = h('div', {
           role: 'tablist', className: 'dsh-ca-stats-scope',
@@ -1327,7 +1393,7 @@ window.__ModuleLoader__.load({
             className: 'dsh-ca-select dsh-ca-model-select',
             'aria-label': t('modelSelectLabel'),
             value: selectedModelValue,
-            disabled: cfgUi.saving,
+            disabled: !cfgUi.loaded || cfgUi.saving,
             onChange: (ev) => {
               const val = String(ev?.target?.value ?? 'auto')
               if (val === 'auto') { void saveRuntimeConfig({ provider: 'auto', model: 'auto' }); return }
@@ -1352,6 +1418,7 @@ window.__ModuleLoader__.load({
             min: isText ? undefined : '0',
             maxLength: isText ? 8 : undefined,
             className: 'dsh-ca-input dsh-ca-price-' + key,
+            disabled: !cfgUi.loaded,
             'aria-label': label,
             value,
             onChange: (ev) => onChange(String(ev?.target?.value ?? '')),
@@ -1365,7 +1432,7 @@ window.__ModuleLoader__.load({
           priceField('cache', t('pricingCacheRead'), cfgUi.priceCacheReadPerM, '64px', (v) => patchConfigUi({ priceCacheReadPerM: v })),
           h('button', {
             type: 'button', className: 'dsh-ca-btn dsh-ca-pricing-save',
-            disabled: cfgUi.saving,
+            disabled: !cfgUi.loaded || cfgUi.saving,
             onClick: () => {
               void saveRuntimeConfig({
                 currency: cfgUi.currency.trim() || '¥',
@@ -1377,18 +1444,18 @@ window.__ModuleLoader__.load({
             style: { ...btnStyle, background: 'var(--dsw-alias-brand-primary, #111827)', color: 'var(--dsw-alias-bg-layer-1, #ffffff)', border: 0, fontWeight: 500 },
           }, t('pricingSave')),
         )
-        const controls = (fields, submit) => h('div', {
+        const controls = (fields, saveLabel, submit) => h('div', {
           style: { display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'flex-end' },
         }, ...fields.map(([key, label]) => priceField(key, t(label), cfgUi[key] ?? '', '80px',
           value => patchConfigUi({ [key]: value }))),
         h('button', { type: 'button', style: btnStyle, disabled: !cfgUi.loaded || cfgUi.saving ||
           fields.some(([key]) => !cfgUi[key]?.trim() || !Number.isFinite(Number(cfgUi[key])) || Number(cfgUi[key]) < 0),
-          onClick: submit }, t('pricingSave')))
+          onClick: submit }, t(saveLabel)))
         const limitFields = [['timeoutMs', 'timeout'], ['maxCandidates', 'candidates'], ['dailyCalls', 'dailyCalls'], ['dailyBudget', 'dailyBudget']]
-        const limitControls = controls(limitFields, () => saveRuntimeConfig(
+        const limitControls = controls(limitFields, 'saveLimits', () => saveRuntimeConfig(
           Object.fromEntries(limitFields.map(([key]) => [key, Number(cfgUi[key])]))))
         const rateFields = [['rateInput', 'pricingInput'], ['rateOutput', 'pricingOutput'], ['rateCache', 'pricingCacheRead']]
-        const rateControls = controls(rateFields, () => saveRuntimeConfig({ modelRate: {
+        const rateControls = controls(rateFields, 'pricingSave', () => saveRuntimeConfig({ modelRate: {
           provider: cfgUi.provider, model: cfgUi.model, prices: rateFields.map(([key]) => Number(cfgUi[key])),
         } }))
         const modelSection = h('section', { className: 'dsh-ca-group dsh-ca-model-group', style: SETTINGS_STYLE.group },
@@ -1396,7 +1463,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dsh-ca-card', style: SETTINGS_STYLE.card },
             row(t('modelSelectLabel'), t('modelSelectDesc'), modelControl, true),
             row(t('policy'), '', h('select', {
-              'aria-label': t('policy'), value: cfgUi.fallback, disabled: cfgUi.saving,
+              'aria-label': t('policy'), value: cfgUi.fallback, disabled: !cfgUi.loaded || cfgUi.saving,
               style: inputStyle, onChange: ev => saveRuntimeConfig({ fallback: ev.target.value }),
             }, ['strict', 'same', 'any'].map(key => h('option', { key, value: key }, t(key)))), false),
             row(t('pricingLabel'), t('pricingDesc'), pricingControl, false),
@@ -1405,7 +1472,10 @@ window.__ModuleLoader__.load({
             row(t('limits'), t('limitHint'), limitControls, false),
           ),
           ...(cfgUi.savedMessage ? [h('p', { key: 'cfg-saved', className: 'dsh-ca-note dsh-ca-cfg-saved', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-brand-primary, #4d6bfe)' } }, cfgUi.savedMessage)] : []),
-          ...(cfgUi.error ? [h('p', { key: 'cfg-err', className: 'dsh-ca-note dsh-ca-cfg-error', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-state-error-primary, #c0392b)' } }, t('configSaveError') + cfgUi.error)] : []),
+          ...(cfgUi.error ? [h('p', { key: 'cfg-err', className: 'dsh-ca-note dsh-ca-cfg-error', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-state-error-primary, #c0392b)' } }, t(cfgUi.error))] : []),
+          cfgUi.error === 'configLoadError' ? h('button', {
+            type: 'button', style: btnStyle, onClick: loadConfigView,
+          }, t('retryConfig')) : null,
         )
         return h('div', { className: 'dsh-ca-page', style: SETTINGS_STYLE.page },
           cfgUi.syncFailed ? h('button', { type: 'button', onClick: () => sendSettings(failedPatch) }, t('syncError')) : null,
