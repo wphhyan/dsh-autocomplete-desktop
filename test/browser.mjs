@@ -31,8 +31,11 @@ server.listen(0, '127.0.0.1')
 await once(server, 'listening')
 const url = 'http://127.0.0.1:' + server.address().port
 // Bound HTTP waits independently of Playwright's DOM timeout.
-const request = (path, options) => fetch(url + '/composer-autocomplete/' + path, {
-  ...options, signal: AbortSignal.timeout(12000),
+const request = (path, options = {}) => fetch(url + '/composer-autocomplete/' + path, {
+  ...options,
+  ...(options.method && options.method !== 'GET'
+    ? { headers: { 'content-type': 'application/json', ...options.headers } } : {}),
+  signal: options.signal || AbortSignal.timeout(12000),
 })
 const status = async () => (await request('status')).json()
 async function waitForStatus(predicate, timeoutMs = 12000) {
@@ -52,7 +55,11 @@ try {
     assert.equal(response.status, code)
     assert.deepEqual(await response.json(), { ok: false, error })
   }
-  console.log('Invalid JSON and size limit checked. Launching Chrome.')
+  const plainResponse = await request('config', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{}' })
+  assert.equal(plainResponse.status, 415)
+  const originResponse = await request('config', { method: 'POST', headers: { origin: 'https://evil.example' }, body: '{}' })
+  assert.equal(originResponse.status, 403)
+  console.log('Invalid JSON, content-type, origin and size limit checked. Launching Chrome.')
   browser = await chromium.launch({ channel: 'chrome' })
   const context = await browser.newContext()
   async function mount(language) {
