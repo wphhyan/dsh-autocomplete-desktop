@@ -230,8 +230,8 @@ const bundleOut = render(bundleCfgReg.component, { view: 'page' })
 assert.equal(typeof bundleOut.tree.type, 'function', 'bundle config renders the settings component')
 const bundleInner = render(bundleOut.tree.type, bundleOut.tree.props || {})
 const bundleSwitches = findSwitches(bundleInner.tree)
-assert.equal(bundleSwitches.length, 4, 'bundle page exposes all four switches directly')
-assert.deepEqual(bundleSwitches.map((b) => b.props['aria-checked']), [true, true, true, true])
+assert.equal(bundleSwitches.length, 5, 'bundle page exposes all five switches directly')
+assert.deepEqual(bundleSwitches.map((b) => b.props['aria-checked']), [true, true, true, true, true])
 assert.equal(findRadios(bundleInner.tree).length, 5, 'bundle page also exposes the 1–5 context-round selector')
 assert.ok(flatText(bundleInner.tree).includes('settingsTitle'))
 assert.ok(flatText(bundleInner.tree).includes('settingsOpenLabel'), 'third option labels the open-session prediction')
@@ -240,7 +240,7 @@ assert.ok(flatText(bundleInner.tree).includes('settingsMemoryLabel'), 'bundle pa
 
 let settingsOut = render(settingsReg.component, {})
 let switches = findSwitches(settingsOut.tree)
-assert.equal(switches.length, 4, 'settings page has four switches')
+assert.equal(switches.length, 5, 'settings page has five switches (incl. secret redaction)')
 assert.equal(switches[0].props['aria-checked'], true, 'master switch mirrors enabled=true')
 assert.equal(switches[1].props['aria-checked'], true, 'escDismiss defaults to true')
 assert.equal(switches[2].props['aria-checked'], true, 'openSession defaults to true')
@@ -504,7 +504,7 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   assert.match(text, /:partialCoverage3/)
   assert.ok(text.includes(':statsCorruptRecovered'), 'recovery from a corrupt stats file is visible')
   assert.ok(text.includes(':variantTurns') && text.includes(':memoryOff') && text.includes(':memoryOn') && text.includes('V2.2'), 'variant buckets show rounds, memory flag and prompt version')
-  assert.equal(findSwitches(view.tree).length, 4, 'stats panel adds no extra switches')
+  assert.equal(findSwitches(view.tree).length, 5, 'stats panel adds no extra switches')
   // Today / All-time scope toggle
   const totalsTab = findNodes(view.tree, (n) => n.type === 'button' && n.props?.className?.includes('dsh-ca-scope-totals'))[0]
   assert.ok(totalsTab, 'totals scope tab present')
@@ -843,6 +843,192 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   placeholderDisposer = placeholderInject()
   assert.ok(findReg(), 'a still-needed session is registered again when the slot declaration returns (no new poll needed)')
   fetchImpl = baseFetch
+}
+
+
+// ---- toolbar status label + click pauses/resumes this session ----
+{
+  const sid = 'status-label-session'
+  const baseFetchStatus = fetchImpl
+  const pauseBodies = []
+  fetchImpl = async (url, init = {}) => {
+    if (String(url).endsWith('/pause')) {
+      const b = JSON.parse(init.body)
+      pauseBodies.push(b)
+      const rev = ++state.settingsRevision
+      const outState = { ...state, settingsRevision: rev, enabled: true }
+      return { ok: true, json: async () => ({ ok: true, settingsReady: true, settingsEpoch: outState.settingsEpoch, settingsRevision: rev, enabled: true, predictOnOpen: outState.predictOnOpen, contextTurns: outState.contextTurns, memory: outState.memory, paused: b.paused }) }
+    }
+    return baseFetchStatus(url, init)
+  }
+  storage.set('dsh-composer-autocomplete:enabled', '0')
+  listeners.window.storage?.({ key: 'dsh-composer-autocomplete:enabled' })
+  state.enabled = false
+  // Turn on via the toolbar button when off.
+  let view = render(toggleReg.component, { sessionId: sid, inputActions: {} })
+  const btn0 = view.tree.children.find(c => c && c.type === 'button')
+  assert.equal(btn0, view.tree.children.filter(Boolean)[0], 'only one button rendered in toolbar')
+  assert.ok(!view.tree.children.some(c => c && c.props?.className === 'dsh-ca-session-pause'), 'long pause text button removed')
+  btn0.props.onClick()
+  await new Promise(r => setTimeout(r, 20))
+  view = render(toggleReg.component, { sessionId: sid, inputActions: {} })
+  const btn1 = view.tree.children.find(c => c && c.type === 'button')
+  assert.equal(btn1.props['data-status'], 'on')
+  assert.ok(flatText(btn1).includes(':statusEnabled'), 'label shows statusEnabled')
+
+  // Simulate host reporting paused for this session via SSE/poll payload.
+  view = render(toggleReg.component, { sessionId: sid, inputActions: {} })
+  const btnActive = view.tree.children.find(c => c && c.type === 'button')
+  btnActive.props.onClick() // session pause (POST /pause)
+  await new Promise(r => setTimeout(r, 20))
+  assert.ok(pauseBodies.some(b => b.paused === true && b.sessionId === sid), 'clicking active button pauses this session')
+  view = render(toggleReg.component, { sessionId: sid, inputActions: {} })
+  const btnPaused = view.tree.children.find(c => c && c.type === 'button')
+  assert.equal(btnPaused.props['data-status'], 'paused')
+  assert.ok(flatText(btnPaused).includes(':statusPaused'), 'label shows statusPaused')
+  btnPaused.props.onClick() // resume
+  await new Promise(r => setTimeout(r, 20))
+  view = render(toggleReg.component, { sessionId: sid, inputActions: {} })
+  assert.equal(view.tree.children.find(c => c && c.type === 'button').props['data-status'], 'on')
+  fetchImpl = baseFetchStatus
+}
+
+// ---- SSE backoff reconnect after stream error (fake timers, fast & deterministic) ----
+{
+  const origSetTimeout = globalThis.setTimeout
+  const origClearTimeout = globalThis.clearTimeout
+  const origNow = Date.now
+  const origES = globalThis.EventSource
+  const baseFetch = fetchImpl
+  const sid = 'sse-backoff-session'
+  const streams = []
+  const fakeTimers = []
+  let fakeNow = 1_000_000
+  let polls = 0
+  class RetryES {
+    constructor(url) { this.url = url; this.closed = false; this.listeners = new Map(); streams.push(this) }
+    addEventListener(type, fn) { this.listeners.set(type, fn) }
+    emit(type, payload) { this.listeners.get(type)?.(payload) }
+    close() { this.closed = true }
+  }
+  globalThis.EventSource = RetryES
+  Date.now = () => fakeNow
+  globalThis.setTimeout = (fn, ms) => { const t = { fn, ms, cleared: false }; fakeTimers.push(t); return t }
+  globalThis.clearTimeout = (t) => { if (t && typeof t === 'object' && 'cleared' in t) t.cleared = true }
+  state.enabled = true
+  fetchImpl = async (url, init = {}) => {
+    const u = String(url)
+    if (u.includes('/suggestion?sessionId=' + sid)) {
+      polls += 1
+      return { ok: true, json: async () => ({ ok: true, ...state, status: 'idle', suggestion: null }) }
+    }
+    return baseFetch(url, init)
+  }
+  let stopEffect = () => {}
+  try {
+    // Make sure client-side enabled is true for this sid.
+    const r0 = render(toggleReg.component, { sessionId: sid, inputActions: {} })
+    const b0 = r0.tree.children.find(c => c && c.type === 'button')
+    if (!b0.props['data-on']) { b0.props.onClick(); await new Promise(r => setImmediate(r)) }
+    state.enabled = true
+    const out = render(toggleReg.component, { sessionId: sid, inputActions: {} })
+    stopEffect = out.effects[0].fn() || (() => {})
+    assert.equal(streams.length, 1, 'initial SSE stream opened')
+    const stateFrame = () => ({ data: JSON.stringify({ ok: true, ...state, status: 'idle', suggestion: null }) })
+
+    streams[0].emit('state', stateFrame())
+    streams[0].emit('error', {})
+    assert.equal(streams[0].closed, true)
+    // Let the fallback tick() fetch settle.
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve()
+    const pendingTimer = () => fakeTimers.filter(t => !t.cleared && typeof t.fn === 'function' && t.fn.name === 'tick').at(-1)
+    assert.ok(pendingTimer(), 'polling fallback scheduled after SSE drop')
+
+    // Before backoff expires, waking only polls and does not open a new SSE stream.
+    fakeNow += 2000
+    const early = pendingTimer(); fakeTimers.splice(fakeTimers.indexOf(early), 1)
+    await early.fn()
+    assert.equal(streams.length, 1, 'does not reconnect SSE before backoff delay')
+
+    // Once backoff expires, a timer wake reconnects SSE instead of polling.
+    fakeNow += 4000
+    const due = pendingTimer(); fakeTimers.splice(fakeTimers.indexOf(due), 1)
+    await due.fn()
+    assert.equal(streams.length, 2, 'SSE reconnects after backoff')
+    assert.equal(streams[1].closed, false)
+
+    // If the reconnected stream fails again, a longer backoff is applied and recovers on retry.
+    streams[1].emit('error', {})
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve()
+    fakeNow += 8000
+    const due2 = pendingTimer(); fakeTimers.splice(fakeTimers.indexOf(due2), 1)
+    await due2.fn()
+    assert.equal(streams.length, 3, 'SSE reconnects again with increased backoff')
+  } finally {
+    stopEffect()
+    globalThis.setTimeout = origSetTimeout
+    globalThis.clearTimeout = origClearTimeout
+    Date.now = origNow
+    if (origES === undefined) delete globalThis.EventSource
+    else globalThis.EventSource = origES
+    fetchImpl = baseFetch
+  }
+}
+
+// ---- online reference price: load from /prices, fill into editable drafts, save ----
+{
+  const baseFetch = fetchImpl
+  const savedPosts = []
+  fetchImpl = async (url, init = {}) => {
+    const u = String(url)
+    if (u.endsWith('/prices') || u.includes('/prices?')) {
+      return { ok: true, json: async () => ({
+        ok: true, source: 'openrouter', currency: 'USD', fetchedAt: 1700000000000, stale: false,
+        models: [{ id: 'local/qwen-mini', name: 'Qwen Mini', prompt: 0.5, completion: 2, cacheRead: 0.1 }],
+      }) }
+    }
+    if (u.endsWith('/models')) {
+      return { ok: true, json: async () => ({ ok: true, models: [{ provider: 'local', id: 'qwen-mini', name: 'Qwen Mini' }] }) }
+    }
+    if (u.endsWith('/config')) {
+      if (init?.method === 'POST') {
+        savedPosts.push(JSON.parse(init.body))
+        const cfg = { provider: 'local', model: 'qwen-mini', ...Object.fromEntries(Object.entries(JSON.parse(init.body)).filter(([k]) => k !== 'baseRevision' && k !== 'baseEpoch')) }
+        return { ok: true, json: async () => ({ ok: true, persisted: true, configRevision: 2, settingsEpoch: state.settingsEpoch, config: cfg }) }
+      }
+      return { ok: true, json: async () => ({ ok: true, configRevision: 1, settingsEpoch: state.settingsEpoch, config: { provider: 'local', model: 'qwen-mini', redactSecrets: true, priceInputPerM: 0, priceOutputPerM: 0, priceCacheReadPerM: 0 } }) }
+    }
+    if (u.endsWith('/stats')) return { ok: true, json: async () => ({ ok: true, today: {}, totals: {} }) }
+    return baseFetch(url, init)
+  }
+  try {
+    const mountOut = render(settingsReg.component, {})
+    const cleanup = mountOut.effects[0].fn()
+    effectCleanups.push(cleanup)
+    for (let i = 0; i < 4; i++) await new Promise(r => setTimeout(r, 15))
+    const valueText = () => flatText(findNodes(render(settingsReg.component, {}).tree, n => n.props?.className?.includes('dsh-ca-ref-value'))[0])
+    assert.ok(valueText().includes('$0.5'), 'reference input price displayed: ' + valueText())
+    assert.ok(valueText().includes('$2'), 'reference output price displayed: ' + valueText())
+
+    // Fill into general rate drafts (user can still edit), then save.
+    const applyBtn = findNodes(render(settingsReg.component, {}).tree, n => n.props?.className?.includes('dsh-ca-ref-apply') && !n.props?.className?.includes('model'))[0]
+    applyBtn.props.onClick()
+    const fieldVal = key => findNodes(render(settingsReg.component, {}).tree, n => n.props?.className === 'dsh-ca-input dsh-ca-price-' + key)[0].props.value
+    assert.equal(fieldVal('input'), '0.5')
+    assert.equal(fieldVal('output'), '2')
+    assert.equal(fieldVal('currency'), '$')
+    // User edits manually after filling — manual edit wins.
+    findNodes(render(settingsReg.component, {}).tree, n => n.props?.className === 'dsh-ca-input dsh-ca-price-input')[0].props.onChange({ target: { value: '0.8' } })
+    findNodes(render(settingsReg.component, {}).tree, n => n.props?.className?.includes('dsh-ca-pricing-save'))[0].props.onClick()
+    await new Promise(r => setTimeout(r, 20))
+    assert.equal(savedPosts.at(-1).priceInputPerM, 0.8, 'user manual edit overrides reference value')
+    assert.equal(savedPosts.at(-1).priceOutputPerM, 2)
+
+    // Manual edit right after reference fill is preserved by backend POST body.
+    assert.equal(savedPosts.at(-1).currency, '$')
+  } finally {
+    fetchImpl = baseFetch
+  }
 }
 
 assert.ok(fetchLog.filter(f => f.url.includes('/suggestion?')).every(f => !f.url.includes('&')), 'polling cannot change preferences')

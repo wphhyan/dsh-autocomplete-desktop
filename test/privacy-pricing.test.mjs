@@ -1,0 +1,254 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import http from 'node:http'
+import { Readable } from 'node:stream'
+import { redactSecrets } from '../src/privacy.js'
+import { buildPredictionInput } from '../src/prompt.js'
+import {
+  compactExchange,
+  pickRecentExchanges,
+  trimExchangesToBudget,
+  STORED_EXCHANGE_CHARS,
+  STORED_SESSION_CHARS,
+} from '../src/provenance.js'
+import { createPriceReference, matchReferencePrice } from '../src/pricing.js'
+import { apply } from '../index.js'
+
+const S = {
+  sk: 's' + 'k-' + 'x1y2'.repeat(8),
+  gh: 'gh' + 'p_' + 'Ab3'.repeat(10),
+  aws: 'AK' + 'IA' + 'Q1'.repeat(8),
+  jwt: 'ey' + 'J' + 'a'.repeat(12) + '.' + 'b'.repeat(12) + '.' + 'c'.repeat(12),
+  pemBody: 'PRIVATE_KEY_BODY_' + 'm'.repeat(40),
+  bearerVal: 'tk' + '_' + 't'.repeat(24),
+  password: 'pw_' + 'p'.repeat(20),
+}
+S.pem = ['-----' + 'BEGIN ' + 'RSA PRIVATE KEY-----', S.pemBody, '-----' + 'END RSA PRIVATE KEY-----'].join('\n')
+
+function makeHost(overrides = {}, extraCfg = {}) {
+  const routes = new Map()
+  const handlers = new Map()
+  const calls = []
+  const ctx = {
+    webServer: { register({ path: p, handler }) { routes.set(p, handler); return () => routes.delete(p) } },
+    logger: { info() {}, warn() {}, debug() {} },
+    on(n, f) { handlers.set(n, f); return () => handlers.delete(n) },
+    llm: overrides.llm || {},
+  }
+  const dispose = apply(ctx, { configFile: false, statsFile: false, priceCacheFile: false, ...extraCfg })
+  async function call(route, { body, method = body !== undefined ? 'POST' : 'GET', headers = {} } = {}) {
+    const req = Readable.from(body === undefined ? [] : [Buffer.from(typeof body === 'string' ? body : JSON.stringify(body))])
+    req.method = method
+    req.url = route
+    req.headers = { host: '127.0.0.1:1234', ...headers }
+    const res = { code: 0, writeHead(c) { this.code = c }, end(text) { this.text = text } }
+    await routes.get(route.split('?')[0])(req, res)
+    return { code: res.code, json: res.text ? JSON.parse(res.text) : null }
+  }
+  return { routes, handlers, calls, dispose, call }
+}
+
+test('redactSecrets masks API keys, tokens, JWTs, bearer and PEM blocks but keeps ordinary text', () => {
+  const text = [
+    '请帮我排查这个配置：api_key = "' + S.sk + '"',
+    'token: ' + S.gh,
+    S.aws,
+    S.jwt,
+    S.pem,
+    'Authorization: Bearer ' + S.bearerVal,
+    'password: "' + S.password + '"',
+    '普通的 npm install 命令和短串 s' + 'k-abc 不要动',
+  ].join('\n')
+  const out = redactSecrets(text)
+  for (const secret of [S.sk, S.gh, S.aws, S.jwt, S.pemBody, S.bearerVal, S.password]) {
+    assert.ok(!out.includes(secret), 'secret leaked: ' + secret.slice(0, 8))
+  }
+  assert.ok(out.includes('Authorization: Bearer [REDACTED]'))
+  assert.ok(out.includes('普通的 npm install 命令和短串 s' + 'k-abc 不要动'))
+})
+
+test('buildPredictionInput redacts user, assistant and provenance segments by default', () => {
+  const exchanges = [{
+    user: '我的 key 是 ' + S.sk + '，别外泄',
+    assistant: '好的，' + S.bearer + ' 已收到',
+    provenance: 'typed',
+  }, {
+    user: '再改一下 ' + S.aws,
+    assistant: '收到',
+    provenance: 'edited',
+    provenanceDetail: { typedChars: 3, retainedChars: 2, segments: [{ source: 'predicted', text: S.aws }, { source: 'typed', text: '好的' }] },
+  }]
+  const opts = { contextTurns: 3, maxInputChars: 3600, memoryEnabled: true, memoryChars: 600, memoryRounds: 6 }
+  const { input } = buildPredictionInput(exchanges, opts)
+  assert.ok(!input.includes(S.sk), 'user secret leaked: ' + input)
+  assert.ok(!input.includes(S.aws), 'segment secret leaked: ' + input)
+  assert.ok(input.includes('我的 key 是 '))
+  assert.ok(input.includes('好的'))
+  const raw = buildPredictionInput(exchanges, { ...opts, redactSecrets: false })
+  assert.ok(raw.input.includes(S.sk), 'redactSecrets=false preserves user text')
+  assert.ok(!raw.input.includes('[REDACTED]'), 'redactSecrets=false disables masking')
+})
+
+test('stored exchanges are bounded per field and per session across long histories', () => {
+  const huge = '长文本'.repeat(20000)
+  const one = compactExchange({ user: huge, assistant: huge, provenance: 'typed', provenanceDetail: { segments: [{ source: 'typed', text: huge }] } })
+  assert.ok(one.user.length <= STORED_EXCHANGE_CHARS + 1)
+  assert.ok(one.assistant.length <= STORED_EXCHANGE_CHARS + 1)
+  assert.ok(one.provenanceDetail.segments[0].text.length <= STORED_EXCHANGE_CHARS)
+
+  const many = Array.from({ length: 40 }, () => ({ user: 'u'.repeat(30000), assistant: 'a'.repeat(30000), provenance: 'typed' })).map(ex => compactExchange(ex))
+  const trimmed = trimExchangesToBudget(many)
+  const totalChars = trimmed.reduce((s, ex) => s + ex.user.length + ex.assistant.length, 0)
+  assert.ok(totalChars <= STORED_SESSION_CHARS)
+  assert.equal(trimmed.at(-1).user, many.at(-1).user, 'keeps newest exchange')
+
+  const events = []
+  for (let i = 1; i <= 30; i += 1) {
+    events.push({ type: 'turn/start', data: { turn: i } })
+    events.push({ type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '问' + i + huge }] } })
+    events.push({ type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '答' + i + huge }] } } })
+    events.push({ type: 'turn/end', data: { reason: { kind: 'completed' } } })
+  }
+  const picked = pickRecentExchanges(events, 40)
+  assert.ok(picked.length <= 40)
+  assert.ok(picked.every(ex => ex.user.length <= STORED_EXCHANGE_CHARS + 1))
+})
+
+test('host keeps bounded exchanges and redacted prompt input for oversized turns', async t => {
+  const big = '很长的回答正文'.repeat(6000)
+  const prompts = []
+  const host = makeHost({
+    llm: {
+      async prepareCall(config) {
+        return { config, async *stream(options) {
+          prompts.push(options.messages[0].content[0].text)
+          yield { type: 'text-delta', text: '下一步继续' }
+          yield { type: 'finish', reason: { kind: 'stop' } }
+        } }
+      },
+    },
+  }, { provider: 'fixture', model: 'fake', maxInputChars: 3600 })
+  t.after(host.dispose)
+  await host.call('/composer-autocomplete/state', { method: 'POST', body: { init: true, enabled: true } })
+  const session = { id: 'mem-s1' }
+  const emit = e => host.handlers.get('session/event')(session, e)
+  for (let i = 1; i <= 45; i += 1) {
+    emit({ type: 'turn/start', data: { turn: i } })
+    emit({ type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '第' + i + '问 ' + big + ' ' + S.sk }] } })
+    emit({ type: 'assistant/message', data: { message: { content: [{ type: 'text', text: big }] } } })
+    emit({ type: 'turn/end', data: { turn: i, reason: { kind: 'completed' } } })
+  }
+  let last = null
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    last = (await host.call('/composer-autocomplete/suggestion?sessionId=mem-s1')).json
+    if (last.status === 'ready' || last.status === 'error') break
+    await new Promise(r => setTimeout(r, 10))
+  }
+  assert.equal(last?.status, 'ready', 'prediction succeeds on oversized history: ' + JSON.stringify(last))
+  assert.ok(prompts.length >= 1)
+  for (const p of prompts) {
+    assert.ok(!p.includes(S.sk), 'secret leaked in prompt input')
+    assert.ok(p.length <= 4000 + 600 + 200, 'prompt input bounded: ' + p.length)
+  }
+  const status = (await host.call('/composer-autocomplete/status')).json
+  assert.ok(status.sessions[0].exchanges <= 40)
+})
+
+test('write routes reject cross-site origins and non-JSON content types; oversized bodies get 413', async t => {
+  const host = makeHost()
+  t.after(host.dispose)
+  const p = '/composer-autocomplete/state'
+  assert.equal((await host.call(p, { body: { enabled: true }, headers: { 'content-type': 'text/plain' } })).code, 415)
+  assert.equal((await host.call(p, { body: { enabled: true }, headers: { origin: 'https://evil.example' } })).code, 403)
+  assert.equal((await host.call(p, { body: { enabled: true }, headers: { 'sec-fetch-site': 'cross-site' } })).code, 403)
+  assert.equal((await host.call(p, { body: 'x'.repeat(70000), headers: { 'content-type': 'application/json' } })).code, 413)
+  assert.equal((await host.call(p, { body: { enabled: true }, headers: { 'content-type': 'application/json; charset=utf-8', origin: 'http://127.0.0.1:1234' } })).code, 200)
+  assert.equal((await host.call(p, { body: { enabled: true }, headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin', origin: 'http://localhost:1234' } })).code, 403)
+  assert.equal((await host.call(p, { method: 'GET', headers: { origin: 'https://evil.example' } })).code, 405)
+})
+
+test('online reference pricing: fetch, cache, TTL refresh, offline fallback and match helper', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ca-prices-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const cacheFile = path.join(dir, 'prices.json')
+  let hits = 0
+  let failNext = false
+  const payload = {
+    data: [
+      { id: 'deepseek/deepseek-chat', name: 'DeepSeek: Chat', pricing: { prompt: '0.00000027', completion: '0.0000011', input_cache_read: '0.00000007' } },
+      { id: 'openai/gpt-4o-mini', name: 'OpenAI: GPT-4o-mini', pricing: { prompt: '0.00000015', completion: '0.0000006' } },
+      { id: 'broken/no-price', name: 'No price', pricing: {} },
+    ],
+  }
+  const server = http.createServer((req, res) => {
+    hits += 1
+    if (failNext) { res.writeHead(503); res.end('upstream down'); return }
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify(payload))
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  const sourceUrl = `http://127.0.0.1:${server.address().port}/models`
+
+  const ref = createPriceReference({ sourceUrl, cacheFile })
+  t.after(() => ref.dispose())
+  const r1 = await ref.getPrices()
+  assert.equal(r1.ok, true)
+  assert.equal(r1.stale, false)
+  assert.equal(r1.currency, 'USD')
+  assert.equal(r1.models.length, 2)
+  assert.equal(r1.models[0].prompt, 0.27)
+  assert.equal(r1.models[0].completion, 1.1)
+  assert.equal(r1.models[0].cacheRead, 0.07)
+  assert.equal(hits, 1)
+
+  await ref.getPrices()
+  assert.equal(hits, 1, 'fresh cache avoids network')
+  await ref.getPrices({ refresh: true })
+  assert.equal(hits, 2, 'refresh bypasses TTL')
+
+  failNext = true
+  const stale = await ref.getPrices({ refresh: true })
+  assert.equal(stale.ok, true)
+  assert.equal(stale.stale, true)
+  assert.equal(stale.error, 'PRICE_FETCH_FAILED')
+  assert.equal(stale.models.length, 2)
+  failNext = false
+
+  await new Promise(resolve => setTimeout(resolve, 150))
+  assert.ok(fs.existsSync(cacheFile), 'reference cache persisted')
+  assert.equal(fs.statSync(cacheFile).mode & 0o777, 0o600, 'cache file is 0600')
+  let networkUsed = false
+  const fromDisk = createPriceReference({ sourceUrl, cacheFile, fetchImpl: async () => { networkUsed = true; throw new Error('should not fetch') } })
+  t.after(() => fromDisk.dispose())
+  const r2 = await fromDisk.getPrices()
+  assert.equal(r2.models.length, 2)
+  assert.equal(networkUsed, false, 'fresh disk cache used without network')
+
+  const m = matchReferencePrice(r1.models, 'deepseek', 'deepseek-chat')
+  assert.equal(m.id, 'deepseek/deepseek-chat')
+  assert.equal(matchReferencePrice(r1.models, 'openai', 'gpt-4o-mini')?.completion, 0.6)
+  assert.equal(matchReferencePrice(r1.models, 'other', 'gpt-4o-mini')?.id, 'openai/gpt-4o-mini')
+  assert.equal(matchReferencePrice(r1.models, 'auto', 'auto'), null)
+  assert.equal(matchReferencePrice(r1.models, 'x', 'missing-model'), null)
+})
+
+test('/composer-autocomplete/prices route serves online reference prices with HTTP status', async t => {
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ data: [{ id: 'x/y', name: 'X Y', pricing: { prompt: '0.000001', completion: '0.000002' } }] }))
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  const sourceUrl = `http://127.0.0.1:${server.address().port}/models`
+  const host = makeHost({}, { priceSourceUrl: sourceUrl })
+  t.after(host.dispose)
+  const { code, json } = await host.call('/composer-autocomplete/prices')
+  assert.equal(code, 200)
+  assert.equal(json.ok, true)
+  assert.equal(json.models[0].id, 'x/y')
+  assert.equal(json.models[0].prompt, 1)
+})

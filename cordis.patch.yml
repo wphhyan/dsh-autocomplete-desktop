@@ -24,3 +24,5 @@
         priceOutputPerM: 0
         priceCacheReadPerM: 0
         currency: '¥'
+        # 发送给预测模型前在本地脱敏常见密钥/令牌（默认开）。
+        redactSecrets: true

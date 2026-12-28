@@ -22,7 +22,7 @@ After a completed reply, the empty composer suggests your next message in subtle
 
 ## Session controls and adoption
 
-Pause predictions for the current conversation across windows until resumed or the host restarts. Other sessions remain active. Pausing preserves context and cannot reverse charges for dispatched calls. Hover the prediction toggle while a suggestion is visible to see the selected provider and model.
+The composer toggle shows an icon with an adjacent status label ("Enabled" or "Paused"). Click it to pause or resume predictions for the current session across windows (or turn global predictions back on if globally off). Pausing preserves context and cannot reverse charges for dispatched calls. Hover the prediction toggle while a suggestion is visible to see the selected provider and model.
 
 Adoption counts unchanged and edited sends among resolved suggestions (including ignored suggestions). It measures use, not correctness. Estimated cost per adoption divides spend by adopted suggestions and requires complete pricing and at least one adoption. Strategy groups use lifetime totals.
 
@@ -161,7 +161,7 @@ Adjust live in **Settings → Autocomplete** or on the plugin detail page. Upgra
 
 ## 🔒 Privacy, Costs & Troubleshooting
 
-- 🔐 **Data Sent**: Only plain text from completed turns in the current session — excluding unsent drafts, reasoning blocks, tool payloads, and images. Auto follows the current session model. If the provider is unknown, suggestions pause unless you have explicitly allowed other providers. Since 1.0.1 retries default to off. Choose same-provider or cross-provider fallback in Settings to opt in. Disabling clears cached exchanges. Re-enabling with prediction on open allows history to be read again.
+- 🔐 **Data Sent**: Only plain text from completed turns in the current session, with common API keys and tokens redacted locally by default before sending — excluding unsent drafts, reasoning blocks, tool payloads, and images. Auto follows the current session model. If the provider is unknown, suggestions pause unless you have explicitly allowed other providers. Since 1.0.1 retries default to off. Choose same-provider or cross-provider fallback in Settings to opt in. Disabling clears cached exchanges. Re-enabling with prediction on open allows history to be read again.
 - 💳 **Model Costs**: Up to **4** candidates may be attempted per prediction. Any provider that receives a request may charge for it, even if the call abstains, times out, or is canceled.
 - 📊 **Statistics Privacy**: Local stats (`~/.dsh/composer-autocomplete-stats.json` by default) store **numeric counters only** — never prompts, suggestions, chat messages, or session IDs.
 

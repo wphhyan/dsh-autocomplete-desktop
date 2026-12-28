@@ -2,6 +2,20 @@
 
 本项目基于 [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)（`v0.8.3`，MITNC-1.0）维护演进。
 
+## [1.3.0](https://github.com/wphhyan/dsh-autocomplete-desktop/releases/tag/v1.3.0) - 2026-12-28
+
+### 新增
+- **在线参考价格**：设置页新增「参考价格（在线）」，Host 自动查询 OpenRouter 公开模型价格（24 小时内存与磁盘缓存、断网回退旧缓存、8 秒超时）。标明「仅供参考」，支持一键填入通用单价或所选模型单价，填入后仍可手动修改再保存；未匹配到公开价格时明确提示手动填写。
+- **发送前脱敏**：新增 `redactSecrets` 开关（默认开），把对话发给预测模型前在本地将常见 API key、GitHub/云令牌、JWT、Bearer 和私钥块替换为 `[REDACTED]`，可在设置页关闭。
+
+### 改进
+- **工具栏单按钮状态显示**：输入栏只保留一个「图标 + 紧邻状态文字」按钮，开启时显示「已开启」，暂停时显示「已暂停」；点击在开启与本会话暂停之间切换（全局关闭时点按开启全局），不再显示长文字按钮。
+- **SSE 断线退避重连**：SSE 出错回退轮询后，按 5 秒起步、1.5 倍递增（上限 60 秒）的退避自动重连 SSE；收到有效推送后重置退避并停止轮询。
+
+### 安全与性能
+- **上下文存储上界**：内存中的历史问答按字段（≤16000 字符/侧）与每会话总量（≤160000 字符）截断并丢弃最早轮，`keyFor` 去重键改用 SHA-256 哈希，避免长回复会话占用过多内存。
+- **写接口防护**：非 GET 写接口校验 `Sec-Fetch-Site` 与 `Origin`（拒绝跨站写入，HTTP 403）及 `Content-Type`（拒绝非 JSON 写入，HTTP 415），请求体超限停止缓冲并返回 413；统计、配置与价格缓存文件权限收紧为 0600（新写文件）。
+
 ## [1.2.0](https://github.com/wphhyan/dsh-autocomplete-desktop/releases/tag/v1.2.0) - 2026-12-28
 
 - 在输入栏暂停或恢复当前会话的预测，同一宿主的多个窗口同步，重启后解除暂停。

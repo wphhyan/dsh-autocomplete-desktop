@@ -65,6 +65,7 @@ export function createConfigStore(cfg, { warn }) {
     priceOutputPerM: normalizePrice(cfg.priceOutputPerM, 0),
     priceCacheReadPerM: normalizePrice(cfg.priceCacheReadPerM, 0),
     currency: normalizeCurrency(cfg.currency, DEFAULTS.currency),
+    redactSecrets: cfg.redactSecrets !== false,
   }
   const current = { ...base }
   const configPath = cfg.configFile === false || cfg.configFile === '' || cfg.configFile === null
@@ -92,6 +93,7 @@ export function createConfigStore(cfg, { warn }) {
         if (key in parsed && (typeof parsed[key] !== 'string' || !parsed[key].trim())) return null
       }
       if ('fallback' in parsed && !policies.includes(parsed.fallback)) return null
+      if ('redactSecrets' in parsed && typeof parsed.redactSecrets !== 'boolean') return null
       for (const key of ['dailyCalls', 'dailyBudget']) {
         if (key in parsed && !validLimit(key, parsed[key])) return null
       }
@@ -129,6 +131,7 @@ export function createConfigStore(cfg, { warn }) {
     if (parsed.priceOutputPerM !== undefined) current.priceOutputPerM = normalizePrice(parsed.priceOutputPerM, current.priceOutputPerM)
     if (parsed.priceCacheReadPerM !== undefined) current.priceCacheReadPerM = normalizePrice(parsed.priceCacheReadPerM, current.priceCacheReadPerM)
     if (typeof parsed.currency === 'string') current.currency = normalizeCurrency(parsed.currency, current.currency)
+    if (typeof parsed.redactSecrets === 'boolean') current.redactSecrets = parsed.redactSecrets
     for (const key of Object.keys(base)) if (key in parsed) overrides[key] = current[key]
   }
 
@@ -180,7 +183,7 @@ export function createConfigStore(cfg, { warn }) {
     if (body.reset === true) {
       Object.assign(next, base)
     } else {
-      const keys = [...Object.keys(limits), 'modelRate', 'fallback', 'provider', 'model', 'priceInputPerM', 'priceOutputPerM', 'priceCacheReadPerM', 'currency']
+      const keys = [...Object.keys(limits), 'modelRate', 'fallback', 'provider', 'model', 'priceInputPerM', 'priceOutputPerM', 'priceCacheReadPerM', 'currency', 'redactSecrets']
       if (!keys.some((k) => body[k] !== undefined)) return { status: 400, error: 'no config fields provided' }
       fields.delete('rates')
       for (const key of Object.keys(limits)) {
@@ -231,6 +234,10 @@ export function createConfigStore(cfg, { warn }) {
           return { status: 400, error: 'currency must be a non-empty string (<= 8 chars)' }
         }
         next.currency = body.currency.trim()
+      }
+      if (body.redactSecrets !== undefined) {
+        if (typeof body.redactSecrets !== 'boolean') return { status: 400, error: 'redactSecrets must be a boolean' }
+        next.redactSecrets = body.redactSecrets
       }
     }
     const modelChanged = next.fallback !== current.fallback || next.provider !== current.provider || next.model !== current.model

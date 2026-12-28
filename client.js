@@ -140,8 +140,23 @@ window.__ModuleLoader__.load({
       configSaveError: '无法确认配置是否已保存，请检查 DSH 连接后重试。',
       memoryOn: '短记忆开',
       memoryOff: '短记忆关',
-      pauseHere: '暂停本会话预测', resumeHere: '恢复本会话预测',
+      statusEnabled: '已开启', statusPaused: '已暂停',
+      statusOnTitle: '已开启：点击暂停本会话预测',
+      statusOffTitle: '已暂停：点击恢复预测',
       pauseFailed: '会话状态未确认，请重试', actualModel: '本次预测模型',
+      redactSecretsLabel: '发送前脱敏密钥/令牌',
+      redactSecretsDesc: '开启后，在把对话原文发给预测模型前，先在本地把常见 API key、Token 等替换为 [REDACTED]（默认开）。',
+      refPriceTitle: '参考价格（在线）',
+      refPriceHint: '自动查询 OpenRouter 公开模型价格（美元/百万 tokens，仅供参考，以服务商账单为准）。点击「填入」只填进下方输入框，可再手动修改后保存。',
+      refPriceSource: '来源：OpenRouter',
+      refPriceLoading: '查询中…',
+      refPriceEmpty: '选择要查看参考价的模型',
+      refPriceRefresh: '刷新价格',
+      refPriceApply: '填入通用单价',
+      refPriceApplyModel: '填入所选模型',
+      refPriceStale: '离线缓存',
+      refPriceNoMatch: '未找到该模型的公开参考价，可手动填写',
+      refPriceLoadError: '在线查询价格失败（可稍后重试或手动填写）',
       adoption: '综合采纳率', perAdoption: '每次采纳估算费用', samples: '已判定样本',
       variantTurns: '轮数',
       switchOn: '已开启',
@@ -258,8 +273,23 @@ window.__ModuleLoader__.load({
       configSaveError: 'Could not confirm the change. Check your DSH connection and try again.',
       memoryOn: 'memory on',
       memoryOff: 'memory off',
-      pauseHere: 'Pause predictions here', resumeHere: 'Resume predictions here',
+      statusEnabled: 'Enabled', statusPaused: 'Paused',
+      statusOnTitle: 'Enabled: click to pause predictions for this session',
+      statusOffTitle: 'Paused: click to resume predictions',
       pauseFailed: 'Session change unconfirmed. Retry.', actualModel: 'Prediction model',
+      redactSecretsLabel: 'Redact secrets before sending',
+      redactSecretsDesc: 'When on, common API keys and tokens in the conversation are replaced with [REDACTED] locally before the transcript is sent to the helper model (default on).',
+      refPriceTitle: 'Reference prices (online)',
+      refPriceHint: 'Fetched from OpenRouter public model pricing (USD per 1M tokens, reference only; provider bills apply). "Fill" only writes to the inputs below so you can edit before saving.',
+      refPriceSource: 'Source: OpenRouter',
+      refPriceLoading: 'Loading…',
+      refPriceEmpty: 'Pick a model to view reference prices',
+      refPriceRefresh: 'Refresh prices',
+      refPriceApply: 'Fill general rates',
+      refPriceApplyModel: 'Fill model rate',
+      refPriceStale: 'cached/offline',
+      refPriceNoMatch: 'No public reference price found for this model; you can enter it manually',
+      refPriceLoadError: 'Could not fetch online prices (retry or enter prices manually)',
       adoption: 'Adoption rate', perAdoption: 'Estimated cost per adoption', samples: 'Resolved samples',
       variantTurns: 'rounds',
       switchOn: 'On',
@@ -269,7 +299,8 @@ window.__ModuleLoader__.load({
 
     const CSS = `
 @keyframes dsh-ca-pulse{0%,100%{opacity:1}50%{opacity:.42}}
-.dsh-ca-toggle{position:relative;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;opacity:.82;transition:background-color .12s ease,color .12s ease,opacity .12s ease}
+.dsh-ca-toggle{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:4px;width:auto;min-width:28px;height:28px;padding:0 8px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;opacity:.82;transition:background-color .12s ease,color .12s ease,opacity .12s ease;white-space:nowrap}
+.dsh-ca-toggle-label{font-size:12px;line-height:16px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .dsh-ca-toggle:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);opacity:1}
 .dsh-ca-toggle:active{background:var(--dsw-alias-bg-layer-1)}
 .dsh-ca-toggle:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
@@ -412,6 +443,8 @@ window.__ModuleLoader__.load({
       provider: 'auto',
       model: 'auto',
       currency: '¥',
+      redactSecrets: true,
+      refModels: [], refFetchedAt: 0, refStale: false, refStatus: 'idle', refError: '', refKey: null,
       priceInputPerM: '0',
       priceOutputPerM: '0',
       priceCacheReadPerM: '0',
@@ -499,6 +532,7 @@ window.__ModuleLoader__.load({
         ...(!j.readError ? { confirmReset: null } : {}),
         ...view, readError: Boolean(j.readError), loaded: !j.readError,
         provider: c.provider || 'auto', model: c.model || 'auto', fallback: c.fallback || 'strict',
+        redactSecrets: c.redactSecrets !== false,
       })
     }
     async function loadConfigView(background = false) {
@@ -544,13 +578,51 @@ window.__ModuleLoader__.load({
         patchConfigUi({ models: j.models })
       } catch { /* catalog unavailable */ }
     }
+    let refRequest = 0
+    async function loadReferencePrices(refresh = false) {
+      const request = ++refRequest
+      patchConfigUi({ refLoading: true })
+      try {
+        const res = await fetch(API + '/prices' + (refresh ? '?refresh=1' : ''), { cache: 'no-store' })
+        const j = await res.json().catch(() => null)
+        if (request !== refRequest) return
+        if (!res.ok || !j?.ok || !Array.isArray(j.models)) {
+          patchConfigUi({ refStatus: 'error', refError: 'refPriceLoadError', refLoading: false })
+          return
+        }
+        patchConfigUi({
+          refStatus: 'ready', refModels: j.models, refFetchedAt: Number(j.fetchedAt) || 0,
+          refStale: Boolean(j.stale || j.error), refError: '', refLoading: false,
+        })
+      } catch {
+        if (request === refRequest) patchConfigUi({ refStatus: 'error', refError: 'refPriceLoadError', refLoading: false })
+      }
+    }
+    function findReferencePrice(models, provider, model) {
+      if (!Array.isArray(models) || typeof model !== 'string' || !model || model.toLowerCase() === 'auto') return null
+      const wantModel = model.toLowerCase()
+      const wantProvider = typeof provider === 'string' && provider.toLowerCase() !== 'auto' ? provider.toLowerCase() : ''
+      const segment = id => String(id).toLowerCase().split('/').pop()
+      const candidates = models.filter(m => {
+        const id = String(m?.id || '').toLowerCase()
+        return id === wantModel || (wantProvider && id === wantProvider + '/' + wantModel) || segment(id) === wantModel
+      })
+      if (!candidates.length) return null
+      if (wantProvider) {
+        const exactRoute = candidates.find(m => m.id.toLowerCase() === wantProvider + '/' + wantModel)
+        if (exactRoute) return exactRoute
+        const samePrefix = candidates.find(m => m.id.toLowerCase().startsWith(wantProvider + '/'))
+        if (samePrefix) return samePrefix
+      }
+      return candidates[0]
+    }
     async function saveRuntimeConfig(fields) {
       if (!configUi.loaded || configUi.saving || configUi.recovering) return
       const submitted = new Map()
       const patch = {}
       let base = configBase
       for (const [key, value] of Object.entries(fields)) {
-        if (['provider', 'model', 'fallback'].includes(key)) { patch[key] = value; continue }
+        if (['provider', 'model', 'fallback', 'redactSecrets'].includes(key)) { patch[key] = value; continue }
         const keys = key === 'modelRate' ? ['rateInput', 'rateOutput', 'rateCache'] : [key]
         for (const field of keys) {
           const id = draftKey(field, configUi)
@@ -1065,7 +1137,12 @@ window.__ModuleLoader__.load({
         const { syncFailed, disablePending } = useConfigUi()
         const busy = Boolean(on && sid && generatingSessions.has(sid))
         const actual = suggestions.get(sid)?.actual
-        const title = (disablePending ? t('disablePending') : on ? t('toggleOnTitle') : t('toggleOffTitle')) +
+        const sessionPaused = Boolean(on && sid && pausedSessions.has(sid))
+        const statusActive = Boolean(on && !sessionPaused)
+        const actionHint = !on ? t('toggleOffTitle') : sessionPaused ? t('statusOffTitle') : t('statusOnTitle')
+        const pauseError = sid && pauseErrors.has(sid) ? t('pauseFailed') : ''
+        const title = (disablePending ? t('disablePending') : actionHint) +
+          (pauseError ? ' ⚠ ' + pauseError : '') +
           (syncFailed ? ' ⚠ ' + t('syncError') : '') +
           (busy ? t('toggleBusySuffix') : '') +
           (actual ? '\n' + t('actualModel') + ' · ' + actual : '') +
@@ -1084,6 +1161,12 @@ window.__ModuleLoader__.load({
           let ctrl = null
           let es = null
           let watchdog = null
+          let sseRetryAt = 0
+          let sseBackoffMs = 5000
+          const noteSseFailure = () => {
+            sseRetryAt = Date.now() + sseBackoffMs
+            sseBackoffMs = Math.min(60000, Math.round(sseBackoffMs * 1.5))
+          }
           const clear = () => {
             updateSuggestion(sid, null)
             updateIssue(sid, null)
@@ -1134,12 +1217,14 @@ window.__ModuleLoader__.load({
           }
           const schedule = (ms) => {
             if (!active() || isHidden() || es) return
+            const delay = sseRetryAt > Date.now() ? Math.min(ms, sseRetryAt - Date.now()) : ms
             if (timer) clearTimeout(timer)
-            timer = setTimeout(tick, ms)
+            timer = setTimeout(tick, Math.max(0, delay))
           }
           const tick = async () => {
             timer = null
-            if (isHidden() || es) return
+            if (isHidden() || es || !active()) return
+            if (Date.now() >= sseRetryAt && connectSse()) return
             if (writing) await writing
             if (!active() || isHidden() || es) return
             const generation = settingsGeneration
@@ -1177,7 +1262,7 @@ window.__ModuleLoader__.load({
                 if (!active() || es !== stream || isHidden() || writing) return
                 try {
                   const j = JSON.parse(String(ev?.data || ''))
-                  if (j?.ok) { arm(); applyPayload(j) }
+                  if (j?.ok) { sseRetryAt = 0; sseBackoffMs = 5000; arm(); applyPayload(j) }
                 } catch { /* ignore malformed frame */ }
               }
               // Heartbeats carry the authoritative snapshot, never renew a stale ID blindly.
@@ -1185,6 +1270,7 @@ window.__ModuleLoader__.load({
               const onError = () => {
                 if (es !== stream) return
                 closeSse()
+                noteSseFailure()
                 if (active()) {
                   clear()
                   if (!isHidden()) void tick()
@@ -1197,6 +1283,7 @@ window.__ModuleLoader__.load({
               return true
             } catch {
               closeSse()
+              noteSseFailure()
               return false
             }
           }
@@ -1240,16 +1327,23 @@ window.__ModuleLoader__.load({
         return h(React.Fragment, null,
           h('button', {
             key: 'button', type: 'button', className: 'dsh-ca-toggle',
-            'data-on': on ? '1' : undefined,
+            'data-on': statusActive ? '1' : undefined,
+            'data-status': statusActive ? 'on' : 'paused',
             'data-busy': busy ? '1' : undefined,
-            'aria-pressed': on,
-            'aria-label': on ? t('toggleOnAria') : t('toggleOffAria'),
+            'aria-pressed': statusActive,
+            'aria-label': statusActive ? t('statusOnTitle') : t('statusOffTitle'),
+            disabled: Boolean(sid && changingPause.has(sid)),
             title,
-            onClick: () => setEnabled(!enabled),
+            onClick: () => {
+              if (!enabled) { setEnabled(true); return }
+              if (sid) { void changePause(sid); return }
+              setEnabled(false)
+            },
           },
             h(IconAutocomplete),
+            h('span', { key: 'status-label', className: 'dsh-ca-toggle-label' }, t(statusActive ? 'statusEnabled' : 'statusPaused')),
             syncFailed ? '⚠' : null,
-            issue ? h('span', {
+            issue || pauseError ? h('span', {
               key: 'issue-dot', className: 'dsh-ca-toggle-issue', 'aria-hidden': true,
               style: {
                 position: 'absolute', top: '2px', right: '2px', width: '7px', height: '7px',
@@ -1258,13 +1352,6 @@ window.__ModuleLoader__.load({
               },
             }) : null,
           ),
-          on && sid ? h('button', {
-            type: 'button', className: 'dsh-ca-session-pause',
-            disabled: changingPause.has(sid), 'aria-pressed': pausedSessions.has(sid),
-            style: { color: 'inherit', background: 'transparent', border: 0, cursor: 'pointer', fontSize: '12px' },
-            onClick: () => changePause(sid),
-          }, t(pausedSessions.has(sid) ? 'resumeHere' : 'pauseHere')) : null,
-          pauseErrors.has(sid) ? h('span', { role: 'alert' }, t('pauseFailed')) : null,
         )
       }
     }
@@ -1335,6 +1422,7 @@ window.__ModuleLoader__.load({
           void loadStatsView()
           void loadConfigView()
           void loadModelsView(false)
+          void loadReferencePrices(false)
           const timer = setInterval(refresh, 5000)
           return () => { stopped = true; clearInterval(timer) }
         }, [])
@@ -1630,6 +1718,76 @@ window.__ModuleLoader__.load({
         const rateControls = controls(rateFields, 'pricingSave', () => saveRuntimeConfig({ modelRate: {
           provider: cfgUi.provider, model: cfgUi.model, prices: rateFields.map(([key]) => Number(cfgUi[key])),
         } }))
+        const refModels = Array.isArray(cfgUi.refModels) ? cfgUi.refModels : []
+        const refOptions = [
+          { value: '', label: t('refPriceEmpty') },
+          ...cfgUi.models.map(m => ({ value: m.provider + '\u0000' + m.id, label: m.name && m.name !== m.id ? m.name + ' (' + m.provider + '/' + m.id + ')' : m.provider + '/' + m.id })),
+        ]
+        const fallbackRefKey = cfgUi.provider !== 'auto' && cfgUi.model !== 'auto' ? cfgUi.provider + '\u0000' + cfgUi.model : ''
+        if (fallbackRefKey && !refOptions.some(o => o.value === fallbackRefKey)) refOptions.push({ value: fallbackRefKey, label: cfgUi.provider + '/' + cfgUi.model })
+        const selectedRefValue = cfgUi.refKey !== null ? cfgUi.refKey : fallbackRefKey
+        const refSep = selectedRefValue.indexOf('\u0000')
+        const refRoute = refSep > 0 ? { provider: selectedRefValue.slice(0, refSep), model: selectedRefValue.slice(refSep + 1) } : { provider: '', model: '' }
+        const refMatch = selectedRefValue ? findReferencePrice(refModels, refRoute.provider, refRoute.model) : null
+        const fmtPrice = n => '$' + (Number.isInteger(n) ? String(n) : String(Number(n.toFixed(4))))
+        const refTime = cfgUi.refFetchedAt ? new Date(cfgUi.refFetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
+        const refValueText = cfgUi.refLoading && !refModels.length ? t('refPriceLoading')
+          : refMatch ? `${t('pricingInput')} ${fmtPrice(refMatch.prompt)} · ${t('pricingOutput')} ${fmtPrice(refMatch.completion)}${refMatch.cacheRead != null ? ' · ' + t('pricingCacheRead') + ' ' + fmtPrice(refMatch.cacheRead) : ''} / 1M`
+            : selectedRefValue && refModels.length ? t('refPriceNoMatch') : selectedRefValue ? t('refPriceLoading') : t('refPriceEmpty')
+        const refNote = [
+          t('refPriceSource') + (refTime ? ' · ' + refTime : '') + (cfgUi.refStale ? ' · ' + t('refPriceStale') : ''),
+          t('refPriceHint'),
+          cfgUi.refError ? t(cfgUi.refError) : '',
+        ].filter(Boolean).join(' ')
+        const fillReference = (target) => {
+          if (!refMatch) return
+          const input = String(refMatch.prompt)
+          const output = String(refMatch.completion)
+          const cache = String(refMatch.cacheRead != null ? refMatch.cacheRead : refMatch.prompt)
+          if (target === 'general') {
+            editField('currency', '$')
+            editField('priceInputPerM', input)
+            editField('priceOutputPerM', output)
+            editField('priceCacheReadPerM', cache)
+          } else {
+            editField('rateInput', input)
+            editField('rateOutput', output)
+            editField('rateCache', cache)
+          }
+        }
+        const refControls = h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', justifyContent: 'flex-end', maxWidth: '70%' } },
+          h('select', {
+            className: 'dsh-ca-select dsh-ca-ref-model', 'aria-label': t('refPriceTitle'),
+            value: selectedRefValue, disabled: !cfgUi.models.length || !cfgUi.loaded,
+            onChange: ev => patchConfigUi({ refKey: String(ev?.target?.value ?? '') }),
+            style: { ...inputStyle, maxWidth: '200px', cursor: 'pointer' },
+          }, refOptions.map(o => h('option', { key: o.value, value: o.value }, o.label))),
+          h('button', {
+            type: 'button', className: 'dsh-ca-btn dsh-ca-ref-refresh', style: btnStyle,
+            disabled: cfgUi.refLoading, onClick: () => { void loadReferencePrices(true) },
+          }, t('refPriceRefresh')),
+          h('button', {
+            type: 'button', className: 'dsh-ca-btn dsh-ca-ref-apply', style: btnStyle,
+            disabled: !refMatch || !cfgUi.loaded, onClick: () => fillReference('general'),
+          }, t('refPriceApply')),
+          cfgUi.provider !== 'auto' && cfgUi.model !== 'auto'
+            ? h('button', {
+              type: 'button', className: 'dsh-ca-btn dsh-ca-ref-apply-model', style: btnStyle,
+              disabled: !refMatch || !cfgUi.loaded, onClick: () => fillReference('model'),
+            }, t('refPriceApplyModel'))
+            : null,
+        )
+        const refRow = h('div', {
+          className: 'dsh-ca-row dsh-ca-ref-row',
+          style: { display: 'flex', alignItems: 'flex-start', flexWrap: 'wrap', justifyContent: 'space-between', gap: '12px', padding: '14px 0', borderTop: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.25))' },
+        },
+          h('div', { style: { ...SETTINGS_STYLE.rowText, flex: '1 1 220px' } },
+            h('span', { className: 'dsh-ca-row-title', style: SETTINGS_STYLE.rowTitle }, t('refPriceTitle')),
+            h('span', { className: 'dsh-ca-ref-value dsh-ca-row-desc', style: { ...SETTINGS_STYLE.rowDesc, color: 'var(--dsw-alias-label-primary, inherit)' } }, refValueText),
+            h('span', { className: 'dsh-ca-row-desc', style: SETTINGS_STYLE.rowDesc }, refNote),
+          ),
+          refControls,
+        )
         const modelSection = h('section', { className: 'dsh-ca-group dsh-ca-model-group', style: SETTINGS_STYLE.group },
           h('h3', { className: 'dsh-ca-group-title', style: SETTINGS_STYLE.groupTitle }, t('modelGroup')),
           h('div', { className: 'dsh-ca-card', style: SETTINGS_STYLE.card },
@@ -1638,6 +1796,7 @@ window.__ModuleLoader__.load({
               'aria-label': t('policy'), value: cfgUi.fallback, disabled: !cfgUi.loaded || cfgUi.saving,
               style: inputStyle, onChange: ev => saveRuntimeConfig({ fallback: ev.target.value }),
             }, ['strict', 'same', 'any'].map(key => h('option', { key, value: key }, t(key)))), false),
+            refRow,
             row(t('pricingLabel'), t('pricingDesc'), pricingControl, false),
             cfgUi.provider !== 'auto' && cfgUi.model !== 'auto'
               ? row(t('modelRate'), t('rateHint'), rateControls, false) : null,
@@ -1670,6 +1829,7 @@ window.__ModuleLoader__.load({
               row(t('settingsOpenLabel'), t('settingsOpenDesc'), switchButton(current.openSession !== false, t('settingsOpenLabel'), () => setPref('openSession', !(prefs.openSession !== false))), false),
               row(t('settingsTurnsLabel'), t('settingsTurnsDesc'), turnsControl, false),
               row(t('settingsMemoryLabel'), t('settingsMemoryDesc'), switchButton(current.memory === true, t('settingsMemoryLabel'), () => setPref('memory', prefs.memory !== true)), false),
+              row(t('redactSecretsLabel'), t('redactSecretsDesc'), switchButton(cfgUi.redactSecrets !== false, t('redactSecretsLabel'), () => saveRuntimeConfig({ redactSecrets: cfgUi.redactSecrets === false })), false),
             ),
           ),
           modelSection,

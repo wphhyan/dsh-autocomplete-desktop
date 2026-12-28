@@ -3,6 +3,7 @@
  * parsing, and post-generation safety/intent filters. Zero external deps.
  */
 
+import { redactSecrets } from './privacy.js'
 import {
   assistantGist,
   countChars,
@@ -306,8 +307,21 @@ export function buildMemoryBlock(older, { memoryEnabled, memoryChars, memoryRoun
   return header + '\n' + entriesNewestFirst.reverse().join('\n')
 }
 
-export function buildPredictionInput(exchanges, { contextTurns, maxInputChars, memoryEnabled, memoryChars, memoryRounds }) {
-  const all = Array.isArray(exchanges) ? exchanges : []
+function redactExchange(ex, enabled) {
+  if (!enabled || !ex || typeof ex !== 'object') return ex
+  const copy = { ...ex, user: redactSecrets(ex.user), assistant: redactSecrets(ex.assistant) }
+  if (ex.provenanceDetail && Array.isArray(ex.provenanceDetail.segments)) {
+    copy.provenanceDetail = {
+      ...ex.provenanceDetail,
+      segments: ex.provenanceDetail.segments.map(s => ({ ...s, text: redactSecrets(s.text) })),
+    }
+  }
+  return copy
+}
+
+export function buildPredictionInput(exchanges, { contextTurns, maxInputChars, memoryEnabled, memoryChars, memoryRounds, redactSecrets: redactEnabled = true }) {
+  const rawAll = Array.isArray(exchanges) ? exchanges : []
+  const all = redactEnabled ? rawAll.map(ex => redactExchange(ex, true)) : rawAll
   const picked = all.slice(-contextTurns)
   if (!picked.length) return { input: '', lang: 'zh' }
   const lang = detectPrimaryLanguage(picked)

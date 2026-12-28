@@ -35,8 +35,8 @@ const request = (path, options) => fetch(url + '/composer-autocomplete/' + path,
   ...options, signal: AbortSignal.timeout(12000),
 })
 const status = async () => (await request('status')).json()
-async function waitForStatus(predicate) {
-  const deadline = Date.now() + 12000
+async function waitForStatus(predicate, timeoutMs = 12000) {
+  const deadline = Date.now() + timeoutMs
   let snapshot
   do {
     snapshot = await status()
@@ -211,13 +211,35 @@ try {
   assert.equal(calls, 3)
   console.log('Independent and conflicting settings edits passed.')
 
-  await a.getByRole('button', { name: '暂停本会话预测' }).click()
-  await b.getByRole('button', { name: 'Resume predictions here' }).waitFor()
+  await a.locator('.dsh-ca-toggle-label').filter({ hasText: '已开启' }).waitFor()
+  await a.locator('.dsh-ca-toggle').click()
+  await b.locator('.dsh-ca-toggle-label').filter({ hasText: 'Paused' }).waitFor()
   reply()
   assert.equal((await (await request('suggestion?sessionId=one')).json()).paused, true)
   assert.equal(calls, 3)
-  await b.getByRole('button', { name: 'Resume predictions here' }).click()
-  await a.getByRole('button', { name: '暂停本会话预测' }).waitFor()
+  await b.locator('.dsh-ca-toggle').click()
+  await a.locator('.dsh-ca-toggle-label').filter({ hasText: '已开启' }).waitFor()
+
+  // A failed SSE connection falls back to polling, then reconnects by backoff.
+  const beforeStreams = (await status()).sseSubscribers
+  await a.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await waitForStatus(s => s.sseSubscribers < beforeStreams)
+  let blocked = true
+  await a.route('**/composer-autocomplete/events*', route => (blocked ? route.abort() : route.continue()))
+  await a.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await a.waitForTimeout(500)
+  assert.ok(blocked)
+  const droppedCount = (await status()).sseSubscribers
+  blocked = false
+  await waitForStatus(s => s.sseSubscribers >= beforeStreams, 20000)
+  await a.unroute('**/composer-autocomplete/events*')
+  await a.evaluate(() => { delete document.hidden })
 
   // A lost disable request must be retried after an unrelated preference succeeds.
   let attempts = 0
@@ -227,7 +249,7 @@ try {
     return attempts === 1 ? route.abort() : route.continue()
   })
   await a.evaluate(() => {
-    document.querySelector('.dsh-ca-toggle').click()
+    document.querySelector('[role="switch"][aria-label^="启用自动补全"]').click()
     document.querySelector('[role="switch"][aria-label^="短记忆"]').click()
   })
   const disabled = await waitForStatus(s => s.enabled === false && s.memory === true)

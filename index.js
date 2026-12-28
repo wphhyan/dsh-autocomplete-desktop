@@ -11,10 +11,11 @@
  * unless the user accepts it. Zero external runtime dependencies: Node builtins only.
  */
 
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { createConfigStore, DEFAULTS } from './src/config.js'
 import { createEventHub } from './src/events.js'
 import { createModelResolver, foldedRoute, sessionRoute } from './src/models.js'
+import { createPriceReference } from './src/pricing.js'
 import {
   buildPredictionInput,
   cleanSuggestion,
@@ -30,12 +31,14 @@ import {
 import {
   analyzeProvenance,
   clampContextTurns,
+  compactExchange,
   extractText,
   pickLastExchange,
   pickRecentExchanges,
   pickSessionModel,
   provenanceDetailOf,
   reactionAfterTab,
+  trimExchangesToBudget,
 } from './src/provenance.js'
 import { createStatsStore, localDayKey } from './src/stats.js'
 
@@ -66,23 +69,58 @@ function readJsonBody(req, limit = 65536) {
   return new Promise((resolveBody, reject) => {
     const chunks = []
     let size = 0
+    let settled = false
     req.on('data', (chunk) => {
-      if (size > limit) return
+      if (settled) return
       size += chunk.length
       if (size > limit) {
+        settled = true
+        chunks.length = 0
+        // Already-attached 'data' handler ignores further chunks once settled,
+        // so the stream keeps draining without buffering into memory.
         reject(new InvalidBody('BODY_TOO_LARGE'))
         return
       }
       chunks.push(chunk)
     })
     req.on('end', () => {
-      if (size > limit) return
+      if (settled) return
+      settled = true
       const raw = Buffer.concat(chunks).toString('utf8').trim()
       if (!raw) return resolveBody({})
       try { resolveBody(JSON.parse(raw)) } catch { reject(new InvalidBody('INVALID_JSON')) }
     })
-    req.on('error', (e) => reject(e))
+    req.on('error', (e) => { if (!settled) { settled = true; reject(e) } })
+    req.on('close', () => { if (!settled) { settled = true; reject(new InvalidBody('INVALID_JSON')) } })
   })
+}
+
+// Write endpoints accept same-origin browser requests and JSON bodies only.
+// Browsers send Origin/Sec-Fetch-Site on POST, blocking cross-site CSRF attempts
+// whose CORS preflight would fail. Non-browser callers with no Origin still work.
+function checkWriteRequest(req, res) {
+  const headers = req.headers || {}
+  if (String(headers['sec-fetch-site'] || '').toLowerCase() === 'cross-site') {
+    sendJson(res, 403, { ok: false, error: 'FORBIDDEN_ORIGIN' })
+    return false
+  }
+  const origin = headers.origin
+  if (typeof origin === 'string' && origin) {
+    if (!origin.startsWith('dsh-app://')) {
+      let parsedHost = ''
+      try { parsedHost = new URL(origin).host.toLowerCase() } catch { /* invalid origin */ }
+      if (!parsedHost || parsedHost !== String(headers.host || '').toLowerCase()) {
+        sendJson(res, 403, { ok: false, error: 'FORBIDDEN_ORIGIN' })
+        return false
+      }
+    }
+  }
+  const contentType = String(headers['content-type'] || '').split(';')[0].trim().toLowerCase()
+  if (contentType && contentType !== 'application/json') {
+    sendJson(res, 415, { ok: false, error: 'UNSUPPORTED_MEDIA_TYPE' })
+    return false
+  }
+  return true
 }
 
 // Provider messages and even their "code" fields can contain request bodies.
@@ -167,6 +205,12 @@ export const apply = (ctx, rawConfig = {}) => {
     warn,
   })
   const modelResolver = createModelResolver(ctx, () => configStore.current)
+  const priceReference = createPriceReference({
+    cacheFile: cfg.priceCacheFile === false || cfg.priceCacheFile === '' ? '' : (cfg.priceCacheFile || undefined),
+    ...(typeof cfg.priceSourceUrl === 'string' && cfg.priceSourceUrl ? { sourceUrl: cfg.priceSourceUrl } : {}),
+    ...(Number.isFinite(Number(cfg.priceTimeoutMs)) && Number(cfg.priceTimeoutMs) > 0 ? { timeoutMs: Number(cfg.priceTimeoutMs) } : {}),
+    warn,
+  })
 
   // One Host owns all windows. Keep the last write to each logical field,
   // not a history of values. A provider and its model form one route.
@@ -316,7 +360,8 @@ export const apply = (ctx, rawConfig = {}) => {
     const keep = clampContextTurns(contextTurns)
     const picked = (Array.isArray(st.exchanges) ? st.exchanges : []).slice(-keep)
     const meta = [String(keep), memoryEnabled ? 'memory' : 'plain', String(memoryChars), String(memoryRounds)].join('\u0000')
-    return meta + '\u0000' + picked.map((ex) => (ex.provenance || '') + '\u0001' + ex.user + '\u0001' + ex.assistant).join('\u0002')
+    const raw = meta + '\u0000' + picked.map((ex) => (ex.provenance || '') + '\u0001' + ex.user + '\u0001' + ex.assistant).join('\u0002')
+    return createHash('sha256').update(raw).digest('hex')
   }
 
   async function readSessionEvents(sid) {
@@ -353,7 +398,7 @@ export const apply = (ctx, rawConfig = {}) => {
           const { events, route } = history
           const hx = pickLastExchange(events)
           const recent = pickRecentExchanges(events, MAX_STORED_EXCHANGES)
-          st.exchanges = recent
+          st.exchanges = trimExchangesToBudget(recent.map(ex => compactExchange(ex)))
           st.currentUser = ''
           st.currentAssistant = ''
           st.completed = Boolean(hx.completed && hx.user && hx.assistant && recent.length)
@@ -462,6 +507,7 @@ export const apply = (ctx, rawConfig = {}) => {
       if (latest.provenance === 'reaction' || handsFloorToPredictor(latest.assistant)) return abstain()
       const { input, lang } = buildPredictionInput(st.exchanges, {
         contextTurns, maxInputChars, memoryEnabled, memoryChars, memoryRounds,
+        redactSecrets: configStore.current.redactSecrets !== false,
       })
       if (!ctx.llm || typeof ctx.llm.prepareCall !== 'function') {
         return fail('LLM_UNAVAILABLE')
@@ -686,8 +732,9 @@ export const apply = (ctx, rawConfig = {}) => {
           if (detail) exchange.provenanceDetail = detail
           st.firstTurn = st.firstTurn && !(event.data?.turn > 1) && !st.exchanges.length
           if (st.firstTurn && !isPresent(sid)) st.firstUntil = Date.now() + presenceTtlMs
-          st.exchanges.push(exchange)
+          st.exchanges.push(compactExchange(exchange))
           while (st.exchanges.length > MAX_STORED_EXCHANGES) st.exchanges.shift()
+          st.exchanges = trimExchangesToBudget(st.exchanges)
           st.completed = true
         } else {
           st.completed = false
@@ -724,6 +771,7 @@ export const apply = (ctx, rawConfig = {}) => {
               sendJson(res, 405, { ok: false, error: 'method not allowed' })
               return
             }
+            if (m !== 'GET' && m !== 'HEAD' && !checkWriteRequest(req, res)) return
             await fn(req, res, m)
           } catch (e) {
             if (res.headersSent) return res.end()
@@ -958,6 +1006,12 @@ export const apply = (ctx, rawConfig = {}) => {
       sendJson(res, 200, { ok: true, persisted: Boolean(saved?.persistent), ...statsStore.summary() })
     })
 
+    route('GET', '/composer-autocomplete/prices', async (req, res) => {
+      const url = new URL(req.url || '/', 'http://localhost')
+      const result = await priceReference.getPrices({ refresh: url.searchParams.get('refresh') === '1' })
+      sendJson(res, result.ok ? 200 : 502, result)
+    })
+
     route('GET', '/composer-autocomplete/models', async (req, res) => {
       const url = new URL(req.url || '/', 'http://localhost')
       const refresh = url.searchParams.get('refresh') === '1'
@@ -1056,6 +1110,7 @@ export const apply = (ctx, rawConfig = {}) => {
     if (disposed) return
     disposed = true
     eventHub.closeAll()
+    priceReference.dispose()
     for (const st of states.values()) cancelPending(st)
     statsStore.flush()
     for (const d of disposers.reverse()) { try { if (typeof d === 'function') d() } catch { /* ignore */ } }

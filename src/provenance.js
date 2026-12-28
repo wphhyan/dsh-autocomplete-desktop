@@ -285,7 +285,7 @@ export function pickRecentExchanges(events, maxTurns = 5) {
       if (text) assistant = text
     } else if (ev.type === 'turn/end') {
       if (ev.data?.reason?.kind === 'completed' && hasHuman && user && assistant) {
-        list.push({ user, assistant, provenance: 'unknown' })
+        list.push(compactExchange({ user, assistant, provenance: 'unknown' }))
         if (list.length > limit) list.shift()
       }
       user = ''
@@ -306,6 +306,39 @@ export function pickSessionModel(events) {
     if (ev?.type === 'request/header') model = sessionRoute(ev.data?.header?.config)
   }
   return model
+}
+
+/** Per-exchange stored text ceiling (chars). Input budgets are <= 20k, so 16k per side is ample. */
+export const STORED_EXCHANGE_CHARS = 16000
+/** Total stored user+assistant characters per session so 40 long turns cannot grow unbounded. */
+export const STORED_SESSION_CHARS = 160000
+
+/** Bound an exchange's stored text (and provenance segment copies) without losing head/tail. */
+export function compactExchange(exchange, fieldLimit = STORED_EXCHANGE_CHARS) {
+  if (!exchange || typeof exchange !== 'object') return { user: '', assistant: '', provenance: 'unknown' }
+  const user = excerpt(String(exchange.user || ''), fieldLimit)
+  const assistant = excerpt(String(exchange.assistant || ''), fieldLimit)
+  const copy = { ...exchange, user, assistant }
+  const detail = exchange.provenanceDetail
+  if (detail && Array.isArray(detail.segments)) {
+    const share = Math.max(200, Math.floor(fieldLimit / Math.max(1, detail.segments.length)))
+    copy.provenanceDetail = {
+      ...detail,
+      segments: detail.segments.map(s => ({ ...s, text: excerpt(String(s.text || ''), share) })),
+    }
+  }
+  return copy
+}
+
+/** Drop oldest exchanges while the total stored characters exceed `maxChars` (keep at least the newest). */
+export function trimExchangesToBudget(list, maxChars = STORED_SESSION_CHARS) {
+  let total = list.reduce((sum, ex) => sum + countChars(ex?.user) + countChars(ex?.assistant), 0)
+  let start = 0
+  while (start < list.length - 1 && total > maxChars) {
+    total -= countChars(list[start]?.user) + countChars(list[start]?.assistant)
+    start += 1
+  }
+  return start > 0 ? list.slice(start) : list
 }
 
 /** Clamp a user-supplied context-round count to the supported 1–5 range. */

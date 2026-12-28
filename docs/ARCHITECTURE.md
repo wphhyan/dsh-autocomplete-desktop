@@ -1,4 +1,4 @@
-# 架构与接口说明 · 1.2.0
+# 架构与接口说明 · 1.3.0
 
 `index.js`（及 `src/{provenance,prompt,config,stats,models,events}.js`）在 DSH 宿主内跟踪会话、调用 `ctx.llm` 和提供同源 HTTP / SSE 接口。`client.js` 通过 DSH 模块表使用 React，负责设置、占位文字和键盘交互。使用方法见 [README](../README.md)。
 
@@ -31,7 +31,7 @@
 
 ## 同源 HTTP 接口
 
-以下路径均带前缀 `/composer-autocomplete`。设置快照包含 `settingsReady`、`settingsEpoch`、`settingsRevision`、`enabled`、`predictOnOpen`、`contextTurns`、`memory`。回执中的 `epoch` 取自显示该条建议或错误时的 `settingsEpoch`。兼容旧客户端时仍接受未带 `epoch` 的建议采纳和按 ID 撤销请求。
+以下路径均带前缀 `/composer-autocomplete`。非 GET 写接口校验 `Sec-Fetch-Site`/`Origin`（拒绝跨站来源，返回 403）与 `Content-Type`（非 JSON 返回 415），请求体超过 64 KiB 返回 413 并停止缓冲。。设置快照包含 `settingsReady`、`settingsEpoch`、`settingsRevision`、`enabled`、`predictOnOpen`、`contextTurns`、`memory`。回执中的 `epoch` 取自显示该条建议或错误时的 `settingsEpoch`。兼容旧客户端时仍接受未带 `epoch` 的建议采纳和按 ID 撤销请求。
 
 预测错误通过 `error` 返回固定错误码，`errorId` 标识本次失败，`errorModel` 给出对应的 `{provider, model}` 或 `null`。宿主丢弃原始报错文本，客户端根据错误码显示本地化提示。所有候选都失败且有候选超时时，优先报告超时。达到本地调用或预算上限时，直接报告对应限制。
 
@@ -43,6 +43,7 @@
 | `POST /shown` | `{sessionId, id, epoch}` | 可见占位挂载后的展示回执，由宿主按当前建议去重 |
 | `POST /provenance` | `{sessionId, kind:"accept", suggestionId, text, epoch}` | 匹配当前建议并保存采纳快照。迟到或不匹配时返回 `ignored:true` |
 | `POST /dismiss` | `{sessionId, id, epoch}` 或 `{sessionId, errorId, epoch}` | 分别撤下匹配的建议或错误。缺少目标、过期或不匹配时返回 `ignored:true` |
+| `GET /prices` | 可选 `?refresh=1` | 返回在线查询的 OpenRouter 公开参考价格（美元/百万 tokens），24 小时缓存；源不可达时回退旧缓存并标 `stale:true`，无缓存返回 502 |
 | `GET /models` | 可选 `?refresh=1` | 返回过滤非文本模型并按轻量优先排序的候选模型目录与当前生效的 `provider`/`model` |
 | `GET / POST /config` | GET 返回配置、`settingsEpoch` 和 `configRevision`。POST 只提交修改项，携带对应的 `baseEpoch` 与 `baseRevision` | 不同字段可合并。同一字段或宿主代次冲突返回 409 和最新配置。旧客户端可省略两个版本字段。读失败时拒绝保存 |
 | `POST /storage/retry` | `{"action":"retry"}` 重读异常文件。`{"action":"backup-reset","target":"config"}` 仅适用于已确认损坏的配置 | 原配置可正常读取时拒绝复位。备份失败则保持锁定。配置或受限额约束的统计不可读时暂停预测，重读不直接触发请求 |
