@@ -17,6 +17,9 @@
         memory: true
         memoryChars: 600
         memoryRounds: 6
+        # 预测时的思考强度：auto（自动选模型支持的最低开销档）/ none / low / medium / high
+        # 所选强度不被当前模型支持时回退到 auto。
+        reasoningEffort: auto
         timeoutMs: 25000
         # 预测质量统计默认写入 ~/.dsh/composer-autocomplete-stats.json；设 statsFile: false 可只保留在内存。
         # 成本估算单价（每百万 token）；默认 0 表示不估算金额，只记录实际 token 用量。

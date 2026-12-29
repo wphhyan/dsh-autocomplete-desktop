@@ -6,9 +6,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+export const REASONING_EFFORTS = ['auto', 'none', 'low', 'medium', 'high']
+
 export const DEFAULTS = {
   provider: 'auto',
   model: 'auto',
+  reasoningEffort: 'auto',
   maxOutputTokens: 512,
   maxSuggestionChars: 120,
   maxInputChars: 3600,
@@ -61,6 +64,7 @@ export function createConfigStore(cfg, { warn }) {
     fallback: policies.includes(cfg.fallback) ? cfg.fallback : 'strict',
     provider: normalizeConfigId(cfg.provider),
     model: normalizeConfigId(cfg.model),
+    reasoningEffort: REASONING_EFFORTS.includes(cfg.reasoningEffort) ? cfg.reasoningEffort : 'auto',
     priceInputPerM: normalizePrice(cfg.priceInputPerM, 0),
     priceOutputPerM: normalizePrice(cfg.priceOutputPerM, 0),
     priceCacheReadPerM: normalizePrice(cfg.priceCacheReadPerM, 0),
@@ -93,6 +97,7 @@ export function createConfigStore(cfg, { warn }) {
         if (key in parsed && (typeof parsed[key] !== 'string' || !parsed[key].trim())) return null
       }
       if ('fallback' in parsed && !policies.includes(parsed.fallback)) return null
+      if ('reasoningEffort' in parsed && !REASONING_EFFORTS.includes(parsed.reasoningEffort)) return null
       if ('redactSecrets' in parsed && typeof parsed.redactSecrets !== 'boolean') return null
       for (const key of ['dailyCalls', 'dailyBudget']) {
         if (key in parsed && !validLimit(key, parsed[key])) return null
@@ -125,6 +130,7 @@ export function createConfigStore(cfg, { warn }) {
       }
     }
     if (policies.includes(parsed.fallback)) current.fallback = parsed.fallback
+    if (REASONING_EFFORTS.includes(parsed.reasoningEffort)) current.reasoningEffort = parsed.reasoningEffort
     if (typeof parsed.provider === 'string') current.provider = normalizeConfigId(parsed.provider)
     if (typeof parsed.model === 'string') current.model = normalizeConfigId(parsed.model)
     if (parsed.priceInputPerM !== undefined) current.priceInputPerM = normalizePrice(parsed.priceInputPerM, current.priceInputPerM)
@@ -183,7 +189,7 @@ export function createConfigStore(cfg, { warn }) {
     if (body.reset === true) {
       Object.assign(next, base)
     } else {
-      const keys = [...Object.keys(limits), 'modelRate', 'fallback', 'provider', 'model', 'priceInputPerM', 'priceOutputPerM', 'priceCacheReadPerM', 'currency', 'redactSecrets']
+      const keys = [...Object.keys(limits), 'modelRate', 'fallback', 'provider', 'model', 'reasoningEffort', 'priceInputPerM', 'priceOutputPerM', 'priceCacheReadPerM', 'currency', 'redactSecrets']
       if (!keys.some((k) => body[k] !== undefined)) return { status: 400, error: 'no config fields provided' }
       fields.delete('rates')
       for (const key of Object.keys(limits)) {
@@ -220,6 +226,10 @@ export function createConfigStore(cfg, { warn }) {
         }
         next.model = normalizeConfigId(body.model)
       }
+      if (body.reasoningEffort !== undefined) {
+        if (!REASONING_EFFORTS.includes(body.reasoningEffort)) return { status: 400, error: 'invalid reasoningEffort' }
+        next.reasoningEffort = body.reasoningEffort
+      }
       for (const field of ['priceInputPerM', 'priceOutputPerM', 'priceCacheReadPerM']) {
         if (body[field] !== undefined) {
           const n = Number(body[field])
@@ -240,7 +250,8 @@ export function createConfigStore(cfg, { warn }) {
         next.redactSecrets = body.redactSecrets
       }
     }
-    const modelChanged = next.fallback !== current.fallback || next.provider !== current.provider || next.model !== current.model
+    const modelChanged = next.fallback !== current.fallback || next.provider !== current.provider
+      || next.model !== current.model || next.reasoningEffort !== current.reasoningEffort
     const prev = { ...current }
     const priorOverrides = overrides
     overrides = body.reset === true ? {} : { ...overrides }

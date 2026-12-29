@@ -26,6 +26,7 @@ window.__ModuleLoader__.load({
     const { useEffect, useRef, useCallback } = React
 
     const API = '/composer-autocomplete'
+    const REASONING_EFFORTS = ['auto', 'none', 'low', 'medium', 'high']
     const ENABLED_KEY = 'dsh-composer-autocomplete:enabled'
     const PREFS_KEY = 'dsh-composer-autocomplete:prefs'
     const NS = 'composer-autocomplete'
@@ -113,6 +114,13 @@ window.__ModuleLoader__.load({
       modelSelectLabel: '预测模型',
       modelSelectDesc: '自动模式优先使用当前会话模型。无法确认服务商时，只有选择「允许跨服务商」才会从模型列表中自动选择。也可固定指定模型，保存后立即生效。',
       modelAutoOption: '自动（优先当前会话模型）',
+      reasoningEffortLabel: '思考强度',
+      reasoningEffortDesc: '预测时的思考强度；「自动」优先选模型支持的最低档，选定强度不被当前模型支持时回退到自动。',
+      reasoningEffortAuto: '自动（最低开销）',
+      reasoningEffortNone: '关闭思考',
+      reasoningEffortLow: '低',
+      reasoningEffortMedium: '中',
+      reasoningEffortHigh: '高',
       modelRefresh: '刷新列表',
       pricingLabel: '估算单价（每百万 token）',
       pricingDesc: '通用单价用于费用估算和每日预算。指定模型的单价优先。',
@@ -246,6 +254,13 @@ window.__ModuleLoader__.load({
       modelSelectLabel: 'Prediction model',
       modelSelectDesc: 'Auto follows the current session model. If its provider is unknown, Auto can choose from the catalog only with “Allow other providers”. You can also pin a model here. Changes take effect immediately.',
       modelAutoOption: 'Auto (follow current session model)',
+      reasoningEffortLabel: 'Reasoning effort',
+      reasoningEffortDesc: 'Effort used for predictions. Auto picks the cheapest supported tier; a chosen tier unsupported by the current model falls back to Auto.',
+      reasoningEffortAuto: 'Auto (lowest cost)',
+      reasoningEffortNone: 'None',
+      reasoningEffortLow: 'Low',
+      reasoningEffortMedium: 'Medium',
+      reasoningEffortHigh: 'High',
       modelRefresh: 'Refresh',
       pricingLabel: 'Pricing (per 1M tokens)',
       pricingDesc: 'General rates apply to cost estimates and the daily budget. Model rates take priority.',
@@ -442,6 +457,7 @@ window.__ModuleLoader__.load({
       models: [],
       provider: 'auto',
       model: 'auto',
+      reasoningEffort: 'auto',
       currency: '¥',
       redactSecrets: true,
       refModels: [], refFetchedAt: 0, refStale: false, refStatus: 'idle', refError: '', refKey: null,
@@ -532,6 +548,7 @@ window.__ModuleLoader__.load({
         ...(!j.readError ? { confirmReset: null } : {}),
         ...view, readError: Boolean(j.readError), loaded: !j.readError,
         provider: c.provider || 'auto', model: c.model || 'auto', fallback: c.fallback || 'strict',
+        reasoningEffort: REASONING_EFFORTS.includes(c.reasoningEffort) ? c.reasoningEffort : 'auto',
         redactSecrets: c.redactSecrets !== false,
       })
     }
@@ -622,7 +639,7 @@ window.__ModuleLoader__.load({
       const patch = {}
       let base = configBase
       for (const [key, value] of Object.entries(fields)) {
-        if (['provider', 'model', 'fallback', 'redactSecrets'].includes(key)) { patch[key] = value; continue }
+        if (['provider', 'model', 'fallback', 'redactSecrets', 'reasoningEffort'].includes(key)) { patch[key] = value; continue }
         const keys = key === 'modelRate' ? ['rateInput', 'rateOutput', 'rateCache'] : [key]
         for (const field of keys) {
           const id = draftKey(field, configUi)
@@ -671,7 +688,7 @@ window.__ModuleLoader__.load({
           savedMessage: tr ? tr(j.persisted === false ? 'configTemporary' : 'configSaved') : 'Saved',
           error: '',
         })
-        if (patch.provider !== undefined || patch.model !== undefined || patch.fallback !== undefined) {
+        if (patch.provider !== undefined || patch.model !== undefined || patch.fallback !== undefined || patch.reasoningEffort !== undefined) {
           receiveSettings(j)
           refreshStreams()
         }
@@ -1792,6 +1809,14 @@ window.__ModuleLoader__.load({
           h('h3', { className: 'dsh-ca-group-title', style: SETTINGS_STYLE.groupTitle }, t('modelGroup')),
           h('div', { className: 'dsh-ca-card', style: SETTINGS_STYLE.card },
             row(t('modelSelectLabel'), t('modelSelectDesc'), modelControl, true),
+            row(t('reasoningEffortLabel'), t('reasoningEffortDesc'), h('select', {
+              role: 'select', 'aria-label': t('reasoningEffortLabel'),
+              value: REASONING_EFFORTS.includes(cfgUi.reasoningEffort) ? cfgUi.reasoningEffort : 'auto',
+              disabled: !cfgUi.loaded || cfgUi.saving,
+              style: inputStyle,
+              onChange: ev => saveRuntimeConfig({ reasoningEffort: String(ev?.target?.value ?? 'auto') }),
+            }, REASONING_EFFORTS.map(key => h('option', { key, value: key },
+              t('reasoningEffort' + key.charAt(0).toUpperCase() + key.slice(1))))), false),
             row(t('policy'), '', h('select', {
               'aria-label': t('policy'), value: cfgUi.fallback, disabled: !cfgUi.loaded || cfgUi.saving,
               style: inputStyle, onChange: ev => saveRuntimeConfig({ fallback: ev.target.value }),

@@ -452,6 +452,32 @@ const enabledKey = 'dsh-composer-autocomplete:enabled'
   stopHost()
 }
 
+// Reasoning effort is persisted as a runtime setting and immediately saved.
+{
+  storage.clear()
+  storage.set(enabledKey, '1')
+  stopHost = startHost()
+  const view = openWindow('a')
+  view.stats()
+  for (let i = 0; i < 20 && view.control('select', 0).disabled; i++) await settle()
+  const select = view.control('select', 0)
+  assert.equal(select.disabled, false)
+  assert.equal(select['aria-label'], 'reasoningEffortLabel')
+  assert.equal(select.value, 'auto')
+  assert.match(code, /REASONING_EFFORTS = \['auto', 'none', 'low', 'medium', 'high'\]/)
+  select.onChange({ target: { value: 'high' } })
+  await settle()
+  const post = view.posts.filter(p => p.endpoint === '/config').at(-1).body
+  assert.equal(post.reasoningEffort, 'high')
+  assert.equal((await route(api + '/config')).config.reasoningEffort, 'high')
+  assert.equal((await route(api + '/status')).config.reasoningEffort, 'high')
+  view.control('select', 0).onChange({ target: { value: 'low' } })
+  await settle()
+  assert.equal((await route(api + '/config')).config.reasoningEffort, 'low')
+  view.close()
+  stopHost()
+}
+
 const policy = /const MIGRATE_LEGACY_CONTEXT = (?:false|true)/
 assert.match(code, policy)
 for (const migrate of [false, true]) {

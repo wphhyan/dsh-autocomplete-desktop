@@ -54,12 +54,17 @@ export {
   PROMPT_VERSION,
 }
 
-// Short predictions must never opt into expensive reasoning: choose the
-// cheapest declared effort, or leave reasoningEffort unset when the model only
-// advertises medium/high/max tiers so the adapter's own default applies.
+// Short predictions default to the cheapest declared reasoning effort; a user-
+// selected effort is honored only when the model advertises it, otherwise the
+// low-cost default applies so an unsupported explicit effort never fails the call.
 const LOW_EFFORT_RANK = { none: 0, off: 0, minimal: 1, low: 2 }
-export function pickPredictionEffort(efforts) {
+export function pickPredictionEffort(efforts, preferred = 'auto') {
   if (!Array.isArray(efforts)) return undefined
+  if (typeof preferred === 'string' && preferred && preferred !== 'auto') {
+    const want = preferred.trim().toLowerCase()
+    const match = efforts.find(item => typeof item?.id === 'string' && item.id.trim().toLowerCase() === want)
+    if (match) return match.id
+  }
   let best
   let rank = Infinity
   for (const item of efforts) {
@@ -557,7 +562,7 @@ export const apply = (ctx, rawConfig = {}) => {
             { provider: cand.provider, model: cand.model, maxTokens: maxOutputTokens },
             signal,
             (controls, model) => {
-              const effort = pickPredictionEffort(model?.reasoning?.efforts)
+              const effort = pickPredictionEffort(model?.reasoning?.efforts, configStore.current.reasoningEffort)
               return effort === undefined ? controls : { ...controls, reasoningEffort: effort }
             },
           )
@@ -1111,7 +1116,8 @@ export const apply = (ctx, rawConfig = {}) => {
         ok: true, ...settings(), promptVersion: PROMPT_VERSION,
         sseSubscribers: eventHub.size(),
         config: {
-          provider: cur.provider, model: cur.model, maxOutputTokens, maxSuggestionChars,
+          provider: cur.provider, model: cur.model, reasoningEffort: cur.reasoningEffort,
+          maxOutputTokens, maxSuggestionChars,
           maxInputChars, contextTurns, memory: memoryEnabled, memoryChars, memoryRounds,
           timeoutMs: cur.timeoutMs, priceInputPerM: cur.priceInputPerM, priceOutputPerM: cur.priceOutputPerM,
           priceCacheReadPerM: cur.priceCacheReadPerM, currency: cur.currency,

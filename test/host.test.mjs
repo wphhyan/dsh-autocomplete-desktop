@@ -2380,6 +2380,40 @@ import { EventEmitter } from 'node:events'
   } finally { dispose() }
 }
 
+// Optional reasoning effort: honor an explicitly supported tier, fall back to
+// the low-cost default when unsupported, and reject invalid config values.
+assert.equal(pickPredictionEffort([{ id: 'high' }, { id: 'low' }], 'high'), 'high')
+assert.equal(pickPredictionEffort([{ id: 'low' }, { id: 'high' }], 'none'), 'low')
+assert.equal(pickPredictionEffort([{ id: 'low' }], 'high'), 'low')
+{
+  const c = makeCtx({ replies: ['继续说明'], efforts: [{ id: 'low' }, { id: 'high' }] })
+  const dispose = apply(c.ctx, { provider: 'p', model: 'm' })
+  try {
+    const call = makeCaller(c.routes)
+    assert.equal((await call('/composer-autocomplete/config', { method: 'POST', body: { reasoningEffort: 'ultra' } })).code, 400)
+    const patch = await call('/composer-autocomplete/config', { method: 'POST', body: { reasoningEffort: 'high', predictOnOpen: false } })
+    assert.equal(patch.json.config.reasoningEffort, 'high')
+    assert.equal((await call('/composer-autocomplete/status')).json.config.reasoningEffort, 'high')
+    await call('/composer-autocomplete/state', { method: 'POST', body: { enabled: true } })
+    await call('/composer-autocomplete/suggestion', { query: { sessionId: 's-eff' } })
+    const r = await turn(call, c.handlers, 's-eff', '请解释', '好的')
+    assert.equal(r.status, 'ready')
+    assert.equal(c.calls[0].reasoningEffort, 'high')
+  } finally { dispose() }
+}
+{
+  const c = makeCtx({ replies: ['继续说明'], efforts: [{ id: 'low' }] })
+  const dispose = apply(c.ctx, { provider: 'p', model: 'm', reasoningEffort: 'high' })
+  try {
+    const call = makeCaller(c.routes)
+    await call('/composer-autocomplete/state', { method: 'POST', body: { enabled: true, predictOnOpen: false } })
+    await call('/composer-autocomplete/suggestion', { query: { sessionId: 's-fallback' } })
+    const r = await turn(call, c.handlers, 's-fallback', '请解释', '好的')
+    assert.equal(r.status, 'ready')
+    assert.equal(c.calls[0].reasoningEffort, 'low')
+  } finally { dispose() }
+}
+
 // Helper predictions only opt into low-cost reasoning tiers; a high-only model
 // must not be forced into high reasoning that exhausts maxOutputTokens.
 assert.equal(pickPredictionEffort([{ id: 'high' }, { id: 'low' }, { id: 'medium' }]), 'low')
