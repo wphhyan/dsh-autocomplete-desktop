@@ -2,6 +2,15 @@
 
 本项目基于 [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)（`v0.8.3`，MITNC-1.0）维护演进。
 
+## [1.4.0](https://github.com/wphhyan/dsh-autocomplete-desktop/releases/tag/v1.4.0) - 2026-12-29
+
+### 新增
+- **可选思考强度**：预测模型下方新增「思考强度」设置（`auto` / `none` / `low` / `medium` / `high`，默认 `auto`），保存后立即生效并持久化；选定强度不被当前模型支持时自动回退到低开销策略，避免调用失败。
+
+### 修复
+- **不再强制高推理**：预测调用不再取模型声明的首个 reasoning effort，改为优先选择低开销档；当模型仅提供 `medium` / `high` / `max` 时不显式开启推理，避免 512 token 预算被推理耗尽导致持续沉默。
+- **测试沙箱**：`client-sync` 测试的 vm 沙箱补齐 `Date` 构造函数，兼容设置页的参考价格时间格式化。
+
 ## [1.3.0](https://github.com/wphhyan/dsh-autocomplete-desktop/releases/tag/v1.3.0) - 2026-12-28
 
 ### 新增
