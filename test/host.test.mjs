@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
-import { apply as applyHost, analyzeProvenance, clampContextTurns, cleanSuggestion, parsePrediction, pickLastExchange, pickRecentExchanges, pickSessionModel, PROMPT_VERSION } from '../index.js'
+import { apply as applyHost, analyzeProvenance, clampContextTurns, cleanSuggestion, parsePrediction, pickLastExchange, pickPredictionEffort, pickRecentExchanges, pickSessionModel, PROMPT_VERSION } from '../index.js'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 // Keep the test suite from touching ~/.dsh: statistics stay in memory unless a
@@ -33,7 +33,7 @@ function makeEvents(exchanges) {
   return events
 }
 
-function makeCtx({ replies = [], delayMs = 0, history = null, historyDelayMs = 0, live = null, providers = null, models = null, prepareFail = null, streamFail = null, usage = { inputTokens: 120, outputTokens: 20 } } = {}) {
+function makeCtx({ replies = [], delayMs = 0, history = null, historyDelayMs = 0, live = null, providers = null, models = null, prepareFail = null, streamFail = null, efforts = [{ id: 'low' }], usage = { inputTokens: 120, outputTokens: 20 } } = {}) {
   const routes = new Map()
   const handlers = new Map()
   const calls = []
@@ -54,7 +54,7 @@ function makeCtx({ replies = [], delayMs = 0, history = null, historyDelayMs = 0
           err.code = typeof spec === 'string' ? 'NO_ADAPTER' : (spec.code || 'NO_ADAPTER')
           throw err
         }
-        const configured = configure ? configure({ ...config }, { reasoning: { efforts: [{ id: 'low' }] } }) : config
+        const configured = configure ? configure({ ...config }, { reasoning: { efforts } }) : config
         return {
           config: { ...configured },
           async *stream(options) {
@@ -2377,5 +2377,27 @@ import { EventEmitter } from 'node:events'
     assert.equal((await pause(false)).json.paused,false)
     await turn(call,c.handlers,'a','继续比较','速度不同')
     assert.equal(c.calls.length,2)
+  } finally { dispose() }
+}
+
+// Helper predictions only opt into low-cost reasoning tiers; a high-only model
+// must not be forced into high reasoning that exhausts maxOutputTokens.
+assert.equal(pickPredictionEffort([{ id: 'high' }, { id: 'low' }, { id: 'medium' }]), 'low')
+assert.equal(pickPredictionEffort([{ id: 'max' }, { id: 'minimal' }]), 'minimal')
+assert.equal(pickPredictionEffort([{ id: 'high' }]), undefined)
+assert.equal(pickPredictionEffort([]), undefined)
+for (const [efforts, expected] of [
+  [[{ id: 'high' }, { id: 'low' }, { id: 'medium' }], 'low'],
+  [[{ id: 'high' }], undefined],
+]) {
+  const c = makeCtx({ replies: ['继续说明'], efforts })
+  const dispose = apply(c.ctx, { provider: 'p', model: 'm' })
+  try {
+    const call = makeCaller(c.routes)
+    await call('/composer-autocomplete/state', { method: 'POST', body: { enabled: true, predictOnOpen: false } })
+    await call('/composer-autocomplete/suggestion', { query: { sessionId: 's-effort' } })
+    const r = await turn(call, c.handlers, 's-effort', '请解释', '好的')
+    assert.equal(r.status, 'ready')
+    assert.equal(c.calls[0].reasoningEffort, expected)
   } finally { dispose() }
 }

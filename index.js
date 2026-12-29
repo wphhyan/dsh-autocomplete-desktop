@@ -54,6 +54,23 @@ export {
   PROMPT_VERSION,
 }
 
+// Short predictions must never opt into expensive reasoning: choose the
+// cheapest declared effort, or leave reasoningEffort unset when the model only
+// advertises medium/high/max tiers so the adapter's own default applies.
+const LOW_EFFORT_RANK = { none: 0, off: 0, minimal: 1, low: 2 }
+export function pickPredictionEffort(efforts) {
+  if (!Array.isArray(efforts)) return undefined
+  let best
+  let rank = Infinity
+  for (const item of efforts) {
+    const id = item?.id
+    if (typeof id !== 'string') continue
+    const r = LOW_EFFORT_RANK[id.trim().toLowerCase()]
+    if (r !== undefined && r < rank) { rank = r; best = id }
+  }
+  return best
+}
+
 function sendJson(res, code, payload) {
   const body = JSON.stringify(payload)
   res.writeHead(code, {
@@ -540,7 +557,7 @@ export const apply = (ctx, rawConfig = {}) => {
             { provider: cand.provider, model: cand.model, maxTokens: maxOutputTokens },
             signal,
             (controls, model) => {
-              const effort = model?.reasoning?.efforts?.[0]?.id
+              const effort = pickPredictionEffort(model?.reasoning?.efforts)
               return effort === undefined ? controls : { ...controls, reasoningEffort: effort }
             },
           )
