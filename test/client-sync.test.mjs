@@ -26,6 +26,13 @@ const priceServer = http.createServer((req, res) => {
 await new Promise(resolve => priceServer.listen(0, '127.0.0.1', resolve))
 priceServer.unref()
 const priceSourceUrl = `http://127.0.0.1:${priceServer.address().port}/models`
+const fxServer = http.createServer((req, res) => {
+  res.writeHead(200, { 'content-type': 'application/json' })
+  res.end(JSON.stringify({ result: 'success', base_code: 'USD', rates: { CNY: 7.5 }, time_last_update_unix: 1700000000 }))
+})
+await new Promise(resolve => fxServer.listen(0, '127.0.0.1', resolve))
+fxServer.unref()
+const fxSourceUrl = `http://127.0.0.1:${fxServer.address().port}/latest/USD`
 function startHost() {
   return apply({
     logger: { info() {}, warn() {} },
@@ -48,7 +55,7 @@ function startHost() {
         } }
       },
     },
-  }, { provider: 'fake', model: 'test', configFile: false, statsFile: false, priceCacheFile: false, priceSourceUrl })
+  }, { provider: 'fake', model: 'test', configFile: false, statsFile: false, priceCacheFile: false, priceSourceUrl, fxCacheFile: false, fxSourceUrl })
 }
 async function dispatch(url, init = {}) {
   const path = url.split('?')[0]
@@ -535,6 +542,14 @@ const enabledKey = 'dsh-composer-autocomplete:enabled'
   assert.equal(view.field('output').value, '0.8')
   assert.equal(view.action('$')['aria-checked'], true)
   assert.equal(view.action('¥')['aria-checked'], false)
+  // Switching to yuan converts the drafts at the live rate from /fx (0.4*7.5=3, 0.8*7.5=6).
+  view.action('¥').onClick()
+  assert.ok(await waitFor(() => view.field('input').value === '3' && view.field('output').value === '6'), 'yuan conversion applied')
+  assert.equal(view.action('¥')['aria-checked'], true)
+  assert.match(view.text('dsh-ca-fx-info'), /fxRateLabel: 1 USD = 7\.5 CNY/)
+  view.action('$').onClick()
+  assert.ok(await waitFor(() => view.field('input').value === '0.4' && view.field('output').value === '0.8'), 'dollar conversion restored')
+  assert.equal(view.action('$')['aria-checked'], true)
   // No match keeps the price inputs editable and explains manual entry.
   view.byClass('dsh-ca-ref-query').onChange({ target: { value: 'zzz-no-such-model' } })
   view.debounce()

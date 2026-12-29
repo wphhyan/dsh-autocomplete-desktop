@@ -123,10 +123,15 @@ window.__ModuleLoader__.load({
       modelRefresh: '刷新列表',
       pricingLabel: '估算单价',
       pricingUnit: '每百万 token',
-      pricingDesc: '通用单价用于费用估算和每日预算。指定模型的单价优先。',
+      pricingDesc: '通用单价用于费用估算和每日预算。指定模型的单价优先。切换货币会按实时汇率换算单价。',
       pricingCurrency: '货币',
       pricingCurrencyUsd: '美元',
       pricingCurrencyCny: '人民币',
+      fxRateLabel: '汇率',
+      fxUpdated: '更新',
+      fxStale: '离线缓存',
+      fxLoading: '汇率查询中…',
+      fxLoadError: '汇率获取失败，暂无法换算价格',
       pricingInput: '输入',
       pricingOutput: '输出',
       pricingCacheRead: '缓存读',
@@ -268,10 +273,15 @@ window.__ModuleLoader__.load({
       modelRefresh: 'Refresh',
       pricingLabel: 'Pricing',
       pricingUnit: '1M tokens',
-      pricingDesc: 'General rates apply to cost estimates and the daily budget. Model rates take priority.',
+      pricingDesc: 'General rates apply to cost estimates and the daily budget. Model rates take priority. Switching currency converts prices at the live exchange rate.',
       pricingCurrency: 'Currency',
       pricingCurrencyUsd: 'US dollar',
       pricingCurrencyCny: 'Chinese yuan',
+      fxRateLabel: 'Exchange rate',
+      fxUpdated: 'updated',
+      fxStale: 'cached/offline',
+      fxLoading: 'Fetching exchange rate…',
+      fxLoadError: 'Could not fetch the exchange rate; prices cannot be converted',
       pricingInput: 'Input',
       pricingOutput: 'Output',
       pricingCacheRead: 'Cache read',
@@ -477,6 +487,7 @@ window.__ModuleLoader__.load({
       redactSecrets: true,
       refQuery: '', refQueryCustom: false, refAutoRoute: '', refCandidates: [], refSelectedId: '',
       refKeywords: [], refSearching: false, refLoading: false, refFetchedAt: 0, refStale: false, refError: '',
+      fxRate: 0, fxSource: '', fxFetchedAt: 0, fxStale: false, fxError: '', fxLoading: false,
       priceInputPerM: '0',
       priceOutputPerM: '0',
       priceCacheReadPerM: '0',
@@ -613,6 +624,61 @@ window.__ModuleLoader__.load({
         if (request !== modelsRequest || !j?.ok || !Array.isArray(j.models)) return
         patchConfigUi({ models: j.models })
       } catch { /* catalog unavailable */ }
+    }
+    const FX_PRICE_KEYS = ['priceInputPerM', 'priceOutputPerM', 'priceCacheReadPerM', 'rateInput', 'rateOutput', 'rateCache']
+    let fxRequest = 0
+    let fxPromise = null
+    function loadFxRate(refresh = false) {
+      if (!refresh && fxPromise) return fxPromise
+      const request = ++fxRequest
+      patchConfigUi({ fxLoading: true })
+      const run = (async () => {
+        try {
+          const res = await fetch(API + '/fx' + (refresh ? '?refresh=1' : ''), { cache: 'no-store' })
+          const j = await res.json().catch(() => null)
+          if (request !== fxRequest) return 0
+          const rate = Number(j?.rate)
+          if (!res.ok || !j?.ok || !(rate > 0)) {
+            patchConfigUi({ fxLoading: false, fxError: 'fxLoadError', ...(configUi.fxRate > 0 ? { fxStale: true } : {}) })
+            return 0
+          }
+          patchConfigUi({
+            fxRate: rate, fxSource: String(j.source || ''), fxFetchedAt: Number(j.fetchedAt) || 0,
+            fxStale: Boolean(j.stale || j.error), fxError: '', fxLoading: false,
+          })
+          return rate
+        } catch {
+          if (request === fxRequest) {
+            patchConfigUi({ fxLoading: false, fxError: 'fxLoadError', ...(configUi.fxRate > 0 ? { fxStale: true } : {}) })
+          }
+          return 0
+        }
+      })()
+      fxPromise = run
+      run.finally(() => { if (fxPromise === run) fxPromise = null })
+      return run
+    }
+    function formatConvertedPrice(value) {
+      return String(Number(value.toPrecision(8)))
+    }
+    async function selectCurrency(symbol) {
+      const from = configUi.currency === '¥' ? '¥' : '$'
+      if (symbol === from || (symbol !== '$' && symbol !== '¥')) return
+      const hasPrices = FX_PRICE_KEYS.some(key => Number(configUi[key]) > 0)
+      let rate = configUi.fxRate > 0 ? configUi.fxRate : 0
+      if (hasPrices && !(rate > 0)) rate = await loadFxRate(false)
+      if (hasPrices && !(rate > 0)) return
+      if (hasPrices && rate > 0) {
+        const factor = from === '$' && symbol === '¥' ? rate : 1 / rate
+        for (const key of FX_PRICE_KEYS) {
+          const raw = configUi[key]
+          if (raw === '' || raw === undefined || raw === null) continue
+          const n = Number(raw)
+          if (!Number.isFinite(n) || n <= 0) continue
+          editField(key, formatConvertedPrice(n * factor))
+        }
+      }
+      editField('currency', symbol)
     }
     const REF_SEARCH_DEBOUNCE_MS = 180
     let refRequest = 0
@@ -1523,6 +1589,7 @@ window.__ModuleLoader__.load({
           void loadStatsView()
           void loadConfigView().then(() => { if (!stopped) syncReferenceSearch() })
           void loadModelsView(false)
+          void loadFxRate(false)
           const timer = setInterval(refresh, 5000)
           return () => { stopped = true; clearInterval(timer); cancelReferenceSearchTimer() }
         }, [])
@@ -1796,12 +1863,22 @@ window.__ModuleLoader__.load({
             key: symbol, type: 'button', role: 'radio', 'aria-checked': active,
             'aria-label': label, title: label + ' ' + symbol,
             className: 'dsh-ca-currency-btn' + (active ? ' dsh-ca-currency-active' : ''),
-            disabled: !cfgUi.loaded,
-            onClick: () => editField('currency', symbol),
+            disabled: !cfgUi.loaded || (cfgUi.fxLoading && !(cfgUi.fxRate > 0)),
+            onClick: () => { void selectCurrency(symbol) },
             style: { ...SETTINGS_STYLE.segment, ...(active ? SETTINGS_STYLE.segmentActive : null), fontSize: '14px', fontWeight: 600 },
           }, symbol)
         }))
         const pricingTitle = t('pricingLabel') + ' · ' + currencySymbol + '/' + t('pricingUnit')
+        const fxTime = cfgUi.fxFetchedAt
+          ? new Date(cfgUi.fxFetchedAt).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+          : ''
+        const fxInfo = cfgUi.fxRate > 0
+          ? t('fxRateLabel') + ': 1 USD = ' + String(Number(cfgUi.fxRate.toFixed(6))) + ' CNY' +
+            (fxTime ? ' · ' + fxTime + ' ' + t('fxUpdated') : '') + (cfgUi.fxStale ? ' · ' + t('fxStale') : '')
+          : cfgUi.fxError ? t('fxLoadError') : cfgUi.fxLoading ? t('fxLoading') : ''
+        const pricingDescNode = fxInfo
+          ? [t('pricingDesc'), ' ', h('span', { key: 'fx', className: 'dsh-ca-fx-info', title: cfgUi.fxSource || undefined }, fxInfo)]
+          : t('pricingDesc')
         const pricingControl = h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' } },
           currencyToggle,
           priceField('input', t('pricingInput'), cfgUi.priceInputPerM, '64px', (v) => editField('priceInputPerM', v)),
@@ -1961,7 +2038,7 @@ window.__ModuleLoader__.load({
               style: inputStyle, onChange: ev => saveRuntimeConfig({ fallback: ev.target.value }),
             }, ['strict', 'same', 'any'].map(key => h('option', { key, value: key }, t(key)))), false),
             refRow,
-            row(pricingTitle, t('pricingDesc'), pricingControl, false),
+            row(pricingTitle, pricingDescNode, pricingControl, false),
             cfgUi.provider !== 'auto' && cfgUi.model !== 'auto'
               ? row(t('modelRate'), t('rateHint'), rateControls, false) : null,
             row(t('limits'), t('limitHint'), limitControls, false),

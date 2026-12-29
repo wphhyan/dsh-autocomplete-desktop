@@ -45,6 +45,7 @@
 | `POST /dismiss` | `{sessionId, id, epoch}` 或 `{sessionId, errorId, epoch}` | 分别撤下匹配的建议或错误。缺少目标、过期或不匹配时返回 `ignored:true` |
 | `GET /prices` | 可选 `?refresh=1` | 返回在线查询的 OpenRouter 公开参考价格（美元/百万 tokens），24 小时缓存；源不可达时回退旧缓存并标 `stale:true`，无缓存返回 502 |
 | `GET /prices/match` | `?q=…`，可选 `&provider=…`、`&limit=…` | 对模型名做归一化与关键词模糊匹配（忽略路由前缀、供应商名与日期/构建后缀），返回 `keywords` 和按分值排序的 `candidates`（含完整 id、名称、三项单价、`score`、`matchedTokens`）；复用 24 小时价格缓存，离线时回退旧缓存并标 `stale:true`，无缓存返回 502；`q` 为空或超过 200 字返回 400 |
+| `GET /fx` | 可选 `?refresh=1` | 返回 USD→CNY 参考汇率（`rate`、`source`、`sourceUrl`、`fetchedAt`、`providerUpdatedAt`、`stale`），1 小时缓存；优先 open.er-api.com，失败回退 frankfurter.dev，再失败回退旧缓存并标 `stale:true`，无缓存返回 502 |
 | `GET /models` | 可选 `?refresh=1` | 返回过滤非文本模型并按轻量优先排序的候选模型目录与当前生效的 `provider`/`model` |
 | `GET / POST /config` | GET 返回配置、`settingsEpoch` 和 `configRevision`。POST 只提交修改项，携带对应的 `baseEpoch` 与 `baseRevision` | 响应同时附带宿主支持的 `reasoningEfforts` 列表，设置页据此渲染思考强度选项。不同字段可合并。同一字段或宿主代次冲突返回 409 和最新配置。旧客户端可省略两个版本字段。读失败时拒绝保存 |
 | `POST /storage/retry` | `{"action":"retry"}` 重读异常文件。`{"action":"backup-reset","target":"config"}` 仅适用于已确认损坏的配置 | 原配置可正常读取时拒绝复位。备份失败则保持锁定。配置或受限额约束的统计不可读时暂停预测，重读不直接触发请求 |
@@ -53,6 +54,8 @@
 | `POST /stats/reset` | `{"action":"reset"}` | 清空全部统计，取消生成中的预测，保留已显示的建议和草稿。未开启持久化时 `persisted:false`，写盘失败返回 HTTP 500 |
 
 统计文件只存汇总（按日明细自动保留最近 90 天，`totals` 保留累计总数，定时写盘走异步队列）。清空时切换统计代次，不删除草稿，也不让旧预测的迟到结果、采纳、忽略或撤销重新计入。插件的宿主日志只记录事件名与脱敏结构化元数据（含 `provider`、`model`、`code` 等），避免写出建议、聊天原文或提供商错误正文。详见 [统计口径与实验](./EXPERIMENT.md)。
+
+设置页的 `$` / `¥` 图标切换会按 `/fx` 返回的 USD→CNY 汇率换算输入 / 输出 / 缓存读单价草稿（含所选模型单价），点「保存单价」后才持久化；汇率不可得时保持原货币与价格不变，刷新失败但有旧缓存时继续使用旧汇率并标注离线缓存。
 
 ## 开发验证
 

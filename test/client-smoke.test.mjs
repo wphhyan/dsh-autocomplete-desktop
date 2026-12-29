@@ -30,6 +30,9 @@ let fetchImpl = async (url, init = {}) => {
     if (!boot || !state.settingsReady) Object.assign(state, patch, { settingsReady: true, settingsRevision: state.settingsRevision + 1 })
     return { ok: true, json: async () => ({ ok: true, ...state }) }
   }
+  if (String(url).includes('/composer-autocomplete/fx')) {
+    return { ok: true, json: async () => ({ ok: true, base: 'USD', quote: 'CNY', rate: 7.2, source: 'test', fetchedAt: 1700000000000, stale: false }) }
+  }
   if (String(url).includes('/suggestion?sessionId=s1')) {
     return { ok: true, json: async () => ({ ok: true, ...state, status: 'ready', suggestion: { id: 7, text: '继续测试 B。' } }) }
   }
@@ -678,6 +681,94 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
     assert.equal(field('rateInput').value, '3.25')
   }
   stopCfg()
+  fetchImpl = baseFetch
+}
+
+// Currency switching converts the price drafts at the live USD/CNY rate.
+{
+  const baseFetch = fetchImpl
+  let savedPost = null
+  const mockCfg = {
+    provider: 'local', model: 'qwen-mini-fx', currency: '¥',
+    priceInputPerM: 7.2, priceOutputPerM: 14.4, priceCacheReadPerM: 0.72,
+    rates: { '["local","qwen-mini-fx"]': [7.2, 14.4, 0.72] },
+  }
+  fetchImpl = async (url, init = {}) => {
+    const u = String(url)
+    if (u === '/composer-autocomplete/config') {
+      if ((init.method || 'GET') === 'POST') { savedPost = JSON.parse(init.body); return { ok: true, json: async () => ({ ok: true, persisted: true, config: { ...mockCfg, ...savedPost } }) } }
+      return { ok: true, json: async () => ({ ok: true, persistent: true, config: mockCfg }) }
+    }
+    if (u.startsWith('/composer-autocomplete/fx')) {
+      return { ok: true, json: async () => ({ ok: true, base: 'USD', quote: 'CNY', rate: 7.2, source: 'test', fetchedAt: 1700000000000, stale: false }) }
+    }
+    return baseFetch(url, init)
+  }
+  let view = render(settingsReg.component, {})
+  const stop = view.effects[0].fn()
+  effectCleanups.push(stop)
+  await new Promise(resolve => setTimeout(resolve, 25))
+  view = render(settingsReg.component, {})
+  const price = key => findNodes(view.tree, (n) => n.type === 'input' && n.props?.className === 'dsh-ca-input dsh-ca-price-' + key)[0].props.value
+  const currency = (symbol) => findNodes(view.tree, (n) => n.type === 'button' && String(n.props?.className || '').includes('dsh-ca-currency-btn') && flatText(n) === symbol)[0]
+  assert.match(flatText(view.tree), /:fxRateLabel: 1 USD = 7\.2 CNY/, 'rate info shown')
+  assert.equal(price('input'), '7.2')
+  assert.equal(price('output'), '14.4')
+  assert.equal(price('cache'), '0.72')
+  assert.equal(price('rateInput'), '7.2')
+  assert.equal(price('rateOutput'), '14.4')
+  assert.equal(price('rateCache'), '0.72')
+  // ¥ → $: divide by the rate (both general and selected-model drafts).
+  currency('$').props.onClick()
+  view = render(settingsReg.component, {})
+  assert.equal(currency('$').props['aria-checked'], true)
+  assert.equal(price('input'), '1')
+  assert.equal(price('output'), '2')
+  assert.equal(price('cache'), '0.1')
+  assert.equal(price('rateInput'), '1')
+  assert.equal(price('rateOutput'), '2')
+  assert.equal(price('rateCache'), '0.1')
+  assert.match(flatText(view.tree), /:pricingLabel · \$\/[^ ]*:pricingUnit/)
+  // $ → ¥: multiply back by the rate.
+  currency('¥').props.onClick()
+  view = render(settingsReg.component, {})
+  assert.equal(price('input'), '7.2')
+  assert.equal(price('output'), '14.4')
+  assert.equal(price('cache'), '0.72')
+  assert.equal(price('rateInput'), '7.2')
+  // Convert to dollars again and save: the posted prices are the converted drafts.
+  currency('$').props.onClick()
+  view = render(settingsReg.component, {})
+  findNodes(view.tree, (n) => n.type === 'button' && n.props?.className?.includes('dsh-ca-pricing-save'))[0].props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 25))
+  assert.deepEqual(savedPost, { currency: '$', priceInputPerM: 1, priceOutputPerM: 2, priceCacheReadPerM: 0.1 })
+  stop()
+  fetchImpl = baseFetch
+}
+
+// When the rate refresh fails, the last known rate stays usable but is marked stale.
+{
+  const baseFetch = fetchImpl
+  const mockCfg = { provider: 'auto', model: 'auto', currency: '¥', priceInputPerM: 7.2, priceOutputPerM: 14.4, priceCacheReadPerM: 0.72 }
+  fetchImpl = async (url, init = {}) => {
+    const u = String(url)
+    if (u === '/composer-autocomplete/config') return { ok: true, json: async () => ({ ok: true, persistent: true, config: mockCfg }) }
+    if (u.startsWith('/composer-autocomplete/fx')) return { ok: false, status: 502, json: async () => ({ ok: false, error: 'FX_FETCH_FAILED', rate: null }) }
+    return baseFetch(url, init)
+  }
+  let view = render(settingsReg.component, {})
+  const stop = view.effects[0].fn()
+  effectCleanups.push(stop)
+  await new Promise(resolve => setTimeout(resolve, 25))
+  view = render(settingsReg.component, {})
+  const currency = (symbol) => findNodes(view.tree, (n) => n.type === 'button' && String(n.props?.className || '').includes('dsh-ca-currency-btn') && flatText(n) === symbol)[0]
+  assert.match(flatText(view.tree), /:fxStale/, 'stale cached rate is flagged')
+  currency('$').props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 10))
+  view = render(settingsReg.component, {})
+  assert.equal(currency('$').props['aria-checked'], true)
+  assert.equal(findNodes(view.tree, (n) => n.props?.className === 'dsh-ca-input dsh-ca-price-input')[0].props.value, '1', 'stale rate still converts')
+  stop()
   fetchImpl = baseFetch
 }
 

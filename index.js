@@ -20,6 +20,7 @@ import {
   REASONING_EFFORTS,
 } from './src/contract.js'
 import { createEventHub } from './src/events.js'
+import { createFxRate } from './src/fx.js'
 import { createModelResolver, foldedRoute, sessionRoute } from './src/models.js'
 import { createPriceReference, matchReferencePriceCandidates, modelQueryTokens } from './src/pricing.js'
 import {
@@ -240,6 +241,19 @@ export const apply = (ctx, rawConfig = {}) => {
     ...(Number.isFinite(Number(cfg.priceTimeoutMs)) && Number(cfg.priceTimeoutMs) > 0 ? { timeoutMs: Number(cfg.priceTimeoutMs) } : {}),
     warn,
   })
+  const fxOptions = {
+    cacheFile: cfg.fxCacheFile === false || cfg.fxCacheFile === '' ? '' : (cfg.fxCacheFile || undefined),
+    ...(Number.isFinite(Number(cfg.fxTimeoutMs)) && Number(cfg.fxTimeoutMs) > 0 ? { timeoutMs: Number(cfg.fxTimeoutMs) } : {}),
+    warn,
+  }
+  if (typeof cfg.fxSourceUrl === 'string' && cfg.fxSourceUrl) {
+    fxOptions.sourceUrl = cfg.fxSourceUrl
+    // A custom (often local test) source must not silently fall back to the public network.
+    fxOptions.fallbackUrl = typeof cfg.fxFallbackUrl === 'string' ? cfg.fxFallbackUrl : ''
+  } else if (typeof cfg.fxFallbackUrl === 'string' && cfg.fxFallbackUrl) {
+    fxOptions.fallbackUrl = cfg.fxFallbackUrl
+  }
+  const fxRate = createFxRate(fxOptions)
 
   // One Host owns all windows. Keep the last write to each logical field,
   // not a history of values. A provider and its model form one route.
@@ -1076,6 +1090,12 @@ export const apply = (ctx, rawConfig = {}) => {
       })
     })
 
+    route('GET', '/composer-autocomplete/fx', async (req, res) => {
+      const url = new URL(req.url || '/', 'http://localhost')
+      const result = await fxRate.getRate({ refresh: url.searchParams.get('refresh') === '1' })
+      sendJson(res, result.ok ? 200 : 502, result)
+    })
+
     route('GET', '/composer-autocomplete/models', async (req, res) => {
       const url = new URL(req.url || '/', 'http://localhost')
       const refresh = url.searchParams.get('refresh') === '1'
@@ -1177,6 +1197,7 @@ export const apply = (ctx, rawConfig = {}) => {
     disposed = true
     eventHub.closeAll()
     priceReference.dispose()
+    fxRate.dispose()
     for (const st of states.values()) cancelPending(st)
     statsStore.flush()
     for (const d of disposers.reverse()) { try { if (typeof d === 'function') d() } catch { /* ignore */ } }
