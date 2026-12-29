@@ -269,6 +269,24 @@ test('reference price fuzzy matching tolerates routing prefixes, vendor names an
   assert.equal(matchReferencePriceCandidates(models, 'magpie', '深度求索 DeepSeek V4.1 flash')[0]?.id, 'deepseek/deepseek-v4.1-flash')
 })
 
+test('reference price matching reuses the cached catalog index without changing results', () => {
+  const models = [
+    { id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek: DeepSeek V4.1 Flash', prompt: 0.3, completion: 0.6 },
+    { id: 'deepseek/deepseek-v4.1', name: 'DeepSeek: DeepSeek V4.1', prompt: 0.4, completion: 0.8 },
+    { id: 'anthropic/claude-3.5-sonnet', name: 'Anthropic: Claude 3.5 Sonnet', prompt: 3, completion: 15 },
+  ]
+  const first = matchReferencePriceCandidates(models, 'magpie', 'DeepSeek V4.1 flash')
+  assert.deepEqual(matchReferencePriceCandidates(models, 'magpie', 'DeepSeek V4.1 flash'), first)
+  // A fresh array with the same content yields the same ranking (index is per array, no shared state).
+  const copy = models.map(m => ({ ...m }))
+  assert.deepEqual(matchReferencePriceCandidates(copy, 'magpie', 'DeepSeek V4.1 flash'), first)
+  // Provider bonus still applies when the cached index is reused for another query.
+  assert.equal(matchReferencePriceCandidates(models, 'anthropic', 'Claude 3.5 sonnet')[0]?.id, 'anthropic/claude-3.5-sonnet')
+  // Invalid entries stay ignored and do not poison the cached index.
+  const withJunk = [...models, null, {}, { id: '' }, { id: 'no-name' }]
+  assert.deepEqual(matchReferencePriceCandidates(withJunk, 'magpie', 'DeepSeek V4.1 flash').map(h => h.id), first.map(h => h.id))
+})
+
 test('/composer-autocomplete/prices route serves online reference prices with HTTP status', async t => {
   const server = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' })

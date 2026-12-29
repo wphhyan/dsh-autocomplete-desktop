@@ -20,7 +20,6 @@ export const DEFAULTS = {
   memoryChars: 600,
   memoryRounds: 6,
   timeoutMs: 25000,
-  presenceTtlMs: 15000,
   priceInputPerM: 0,
   priceOutputPerM: 0,
   priceCacheReadPerM: 0,

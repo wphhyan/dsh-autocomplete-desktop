@@ -23,7 +23,7 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     const useSyncExternalStore = React.useSyncExternalStore
-    const { useEffect, useRef, useCallback } = React
+    const { useEffect, useRef } = React
 
     const API = '/composer-autocomplete'
     const REASONING_EFFORTS = ['auto', 'none', 'low', 'medium', 'high']
@@ -32,11 +32,8 @@ window.__ModuleLoader__.load({
     const NS = 'composer-autocomplete'
 
     const ZH = {
-      toggleLabel: '自动补全',
       toggleOffTitle: '自动补全：关（点击开启；每轮回复结束会额外进行一次预测，失败时最多尝试 4 个候选模型；还可选在打开会话时预测）',
       toggleOnTitle: '自动补全：开（空输入框里的灰色字就是建议；每个会话各自保留自己的建议；Tab 采纳，Esc 忽略；草稿删空会重现，发送或新一轮后才作废；点击关闭）',
-      toggleOnAria: '自动补全已开启，点击关闭',
-      toggleOffAria: '自动补全已关闭，点击开启',
       toggleBusySuffix: '（预测中…）',
       settingsNav: '自动补全',
       settingsTitle: '自动补全',
@@ -177,11 +174,8 @@ window.__ModuleLoader__.load({
       errorPrefix: '⚠ 自动补全暂不可用：',
     }
     const EN = {
-      toggleLabel: 'Autocomplete',
       toggleOffTitle: 'Autocomplete: off (click to enable; each finished reply triggers one prediction, with up to 4 candidate models tried on failure; optionally also when opening a session)',
       toggleOnTitle: 'Autocomplete: on (grey text in the empty composer is the suggestion; each session keeps its own suggestion; Tab accepts, Esc dismisses; clearing the draft brings it back; it ends on send/next turn; click to turn off)',
-      toggleOnAria: 'Autocomplete is on, click to turn off',
-      toggleOffAria: 'Autocomplete is off, click to turn on',
       toggleBusySuffix: ' (predicting…)',
       settingsNav: 'Autocomplete',
       settingsTitle: 'Autocomplete',
@@ -606,8 +600,23 @@ window.__ModuleLoader__.load({
         patchConfigUi({ models: j.models })
       } catch { /* catalog unavailable */ }
     }
+    const REF_SEARCH_DEBOUNCE_MS = 180
     let refRequest = 0
     let refSearchRequest = 0
+    let refSearchTimer = null
+    let refInflight = null
+    function cancelReferenceSearchTimer() {
+      if (refSearchTimer) { clearTimeout(refSearchTimer); refSearchTimer = null }
+    }
+    function scheduleReferenceSearch(query, provider) {
+      cancelReferenceSearchTimer()
+      const q = String(query ?? '').trim()
+      if (!q) { void searchReferencePrices('', provider); return }
+      refSearchTimer = setTimeout(() => {
+        refSearchTimer = null
+        void searchReferencePrices(query, provider)
+      }, REF_SEARCH_DEBOUNCE_MS)
+    }
     async function loadReferencePrices(refresh = false) {
       const request = ++refRequest
       patchConfigUi({ refLoading: true })
@@ -627,13 +636,18 @@ window.__ModuleLoader__.load({
         if (request === refRequest) patchConfigUi({ refError: 'refPriceLoadError', refLoading: false })
       }
     }
-    async function searchReferencePrices(query, provider) {
+    async function searchReferencePrices(query, provider, options = {}) {
       const q = String(query ?? '').trim()
-      const request = ++refSearchRequest
       if (!q) {
+        refSearchRequest += 1
+        refInflight = null
         patchConfigUi({ refCandidates: [], refSelectedId: '', refKeywords: [], refSearching: false, refError: '' })
         return
       }
+      const key = String(provider || 'auto') + '\u0000' + q
+      if (!options.force && refInflight && refInflight.key === key && refInflight.request === refSearchRequest) return
+      const request = ++refSearchRequest
+      refInflight = { key, request }
       patchConfigUi({ refSearching: true })
       try {
         const url = API + '/prices/match?q=' + encodeURIComponent(q) + '&provider=' + encodeURIComponent(provider || 'auto')
@@ -656,11 +670,14 @@ window.__ModuleLoader__.load({
         if (request === refSearchRequest) {
           patchConfigUi({ refSearching: false, refCandidates: [], refSelectedId: '', refKeywords: [], refError: 'refPriceLoadError' })
         }
+      } finally {
+        if (refInflight && refInflight.request === request) refInflight = null
       }
     }
     async function refreshReferencePrices() {
+      cancelReferenceSearchTimer()
       await loadReferencePrices(true)
-      if (configUi.refQuery.trim()) await searchReferencePrices(configUi.refQuery, configUi.provider)
+      if (configUi.refQuery.trim()) await searchReferencePrices(configUi.refQuery, configUi.provider, { force: true })
     }
     // Follow the configured prediction route with a fuzzy search until the
     // user types their own keyword; then leave their query alone.
@@ -670,13 +687,16 @@ window.__ModuleLoader__.load({
       if (!explicit) {
         if (configUi.refQueryCustom) return
         if (configUi.refQuery || configUi.refAutoRoute) {
+          cancelReferenceSearchTimer()
           refSearchRequest += 1
+          refInflight = null
           patchConfigUi({ refQuery: '', refAutoRoute: '', refCandidates: [], refSelectedId: '', refKeywords: [], refSearching: false })
         }
         return
       }
       const route = provider + '/' + model
       if (configUi.refQueryCustom || route === configUi.refAutoRoute) return
+      cancelReferenceSearchTimer()
       patchConfigUi({ refQuery: route, refAutoRoute: route, refSelectedId: '' })
       void searchReferencePrices(route, provider)
     }
@@ -1490,7 +1510,7 @@ window.__ModuleLoader__.load({
           void loadConfigView().then(() => { if (!stopped) syncReferenceSearch() })
           void loadModelsView(false)
           const timer = setInterval(refresh, 5000)
-          return () => { stopped = true; clearInterval(timer) }
+          return () => { stopped = true; clearInterval(timer); cancelReferenceSearchTimer() }
         }, [])
         // A real, visible pill switch: track + thumb + state word, all as
         // elements with inline styles so nothing depends on CSS pseudo-elements.
@@ -1824,11 +1844,12 @@ window.__ModuleLoader__.load({
             onChange: ev => {
               const value = String(ev?.target?.value ?? '')
               patchConfigUi({ refQuery: value, refQueryCustom: true, refSelectedId: '' })
-              void searchReferencePrices(value, cfgUi.provider)
+              scheduleReferenceSearch(value, cfgUi.provider)
             },
             onKeyDown: ev => {
               if (ev?.key === 'Enter') {
                 ev.preventDefault?.()
+                cancelReferenceSearchTimer()
                 void searchReferencePrices(cfgUi.refQuery, cfgUi.provider)
               }
             },
@@ -1837,7 +1858,7 @@ window.__ModuleLoader__.load({
           h('button', {
             type: 'button', className: 'dsh-ca-btn dsh-ca-ref-search', style: btnStyle,
             disabled: !cfgUi.loaded || cfgUi.refSearching || !refQuery.trim(),
-            onClick: () => { void searchReferencePrices(cfgUi.refQuery, cfgUi.provider) },
+            onClick: () => { cancelReferenceSearchTimer(); void searchReferencePrices(cfgUi.refQuery, cfgUi.provider) },
           }, t('refPriceSearch')),
           h('button', {
             type: 'button', className: 'dsh-ca-btn dsh-ca-ref-refresh', style: btnStyle,

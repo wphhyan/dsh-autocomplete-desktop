@@ -70,19 +70,48 @@ function compactName(value) {
   return String(value ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
 }
 
-function scoreModel(queryTokens, queryCompact, model, provider) {
+// The catalog is treated as an immutable snapshot: price refreshes replace the
+// models array, so a WeakMap keyed by the array rebuilds automatically and
+// tokenization of all model names happens once per catalog instead of once per
+// query. Kept weak so discarded catalogs can be collected.
+const catalogIndexes = new WeakMap()
+
+function buildCatalogIndex(models) {
+  const entries = []
+  for (const model of models) {
+    if (!model || typeof model.id !== 'string' || !model.id) continue
+    const fields = []
+    for (const field of [model.id, model.name]) {
+      const tokens = uniqueTokens(field)
+      if (!tokens.length) continue
+      const set = new Set(tokens)
+      fields.push({ set, size: set.size, compact: compactName(field) })
+    }
+    entries.push({ model, fields })
+  }
+  return entries
+}
+
+function catalogIndexFor(models) {
+  let entries = catalogIndexes.get(models)
+  if (!entries) {
+    entries = buildCatalogIndex(models)
+    catalogIndexes.set(models, entries)
+  }
+  return entries
+}
+
+function scoreModel(queryTokens, queryCompact, entry, provider) {
+  const model = entry.model
   let best = null
-  for (const field of [model.id, model.name]) {
-    const tokens = uniqueTokens(field)
-    if (!tokens.length) continue
-    const set = new Set(tokens)
-    const matched = queryTokens.filter(t => set.has(t))
+  for (const field of entry.fields) {
+    const matched = queryTokens.filter(t => field.set.has(t))
     if (!matched.length) continue
     const coverage = matched.length / queryTokens.length
     if (coverage < 0.5) continue
-    const precision = matched.length / set.size
+    const precision = matched.length / field.size
     let score = 0.75 * coverage + 0.25 * precision
-    const fieldCompact = compactName(field)
+    const fieldCompact = field.compact
     if (fieldCompact && fieldCompact === queryCompact) score = 1
     else if (fieldCompact.length >= 6 && queryCompact.length >= 6) {
       if (fieldCompact.includes(queryCompact)) score = Math.min(1, score + 0.08)
@@ -112,12 +141,11 @@ export function matchReferencePriceCandidates(models, provider, query, options =
   const rawLimit = Number(options.limit)
   const limit = Math.max(1, Math.min(20, Number.isFinite(rawLimit) ? Math.floor(rawLimit) : 5))
   const scored = []
-  for (const model of models) {
-    if (!model || typeof model.id !== 'string' || !model.id) continue
-    const best = scoreModel(queryTokens, queryCompact, model, provider)
+  for (const entry of catalogIndexFor(models)) {
+    const best = scoreModel(queryTokens, queryCompact, entry, provider)
     if (!best) continue
     scored.push({
-      ...model,
+      ...entry.model,
       score: Math.round(best.score * 1000) / 1000,
       matchedTokens: best.matchedTokens,
     })
@@ -247,5 +275,5 @@ export function createPriceReference(options = {}) {
     try { activeAbort?.abort() } catch { /* ignore */ }
   }
 
-  return { getPrices, dispose, matchReferencePrice: (provider, model) => matchReferencePrice(cache?.models || [], provider, model) }
+  return { getPrices, dispose }
 }

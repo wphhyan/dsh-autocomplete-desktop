@@ -175,7 +175,7 @@ export const apply = (ctx, rawConfig = {}) => {
   const maxSuggestionChars = Math.max(10, Math.min(400, Number(cfg.maxSuggestionChars) || DEFAULTS.maxSuggestionChars))
   const maxOutputTokens = Math.max(16, Math.min(1024, Number(cfg.maxOutputTokens) || DEFAULTS.maxOutputTokens))
   const maxInputChars = Math.max(400, Math.min(20000, Number(cfg.maxInputChars) || DEFAULTS.maxInputChars))
-  const presenceTtlMs = DEFAULTS.presenceTtlMs
+  const presenceTtlMs = 15000
   let contextTurns = clampContextTurns(cfg.contextTurns)
   let memoryEnabled = cfg.memory === true
   const memoryChars = Math.max(200, Math.min(8000, Number(cfg.memoryChars) || DEFAULTS.memoryChars))
@@ -324,7 +324,7 @@ export const apply = (ctx, rawConfig = {}) => {
       completed: false, initialized: false, historyLoading: false, epoch: 0,
       sessionModel: null, foldedModel: null, resolved: null,
       suggestion: null, status: 'idle', error: null,
-      token: null, abort: null, timer: null, key: '', triedKey: '',
+      token: null, abort: null, timer: null, triedKey: '',
     }
   }
 
@@ -361,7 +361,6 @@ export const apply = (ctx, rawConfig = {}) => {
       st.suggestion = null
       st.status = 'idle'
       st.error = null
-      st.key = ''
       st.firstUntil = 0
       st.triedKey = ''
       st.resolved = null
@@ -452,7 +451,6 @@ export const apply = (ctx, rawConfig = {}) => {
     const generationStatsEpoch = statsStore.epoch
     const variant = variantKeyFor()
     st.token = token
-    st.key = key
     st.triedKey = key
     st.status = 'generating'
     st.error = null
@@ -716,7 +714,6 @@ export const apply = (ctx, rawConfig = {}) => {
         st.suggestion = null
         st.error = null
         st.status = 'idle'
-        st.key = ''
         st.triedKey = ''
         st.completed = false
         st.abstained = false
@@ -964,7 +961,6 @@ export const apply = (ctx, rawConfig = {}) => {
         st.status = 'idle'
         st.resolved = null
         st.abstained = false
-        st.key = ''
         changed = true
         const pending = st.pendingChoice
         if (pending && !pending.resolved && !pending.accepted) {

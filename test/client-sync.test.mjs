@@ -78,7 +78,7 @@ class MockDate extends Date {
   static now() { return now }
 }
 function openWindow(sid, source = code) {
-  let mod, effects, subscriptions, stopPoll, nextPoll, hold, refresh
+  let mod, effects, subscriptions, stopPoll, nextPoll, hold, refresh, debounceTimer
   const cleanups = []
   const registrations = []
   const events = new Map()
@@ -127,9 +127,10 @@ function openWindow(sid, source = code) {
     setTimeout(fn, ms) {
       if (ms === 500) retries.add(fn)
       if (ms === 350 || ms === 650 || ms === 2500) nextPoll = fn
+      if (ms === 180) debounceTimer = fn
       return fn
     },
-    clearTimeout(fn) { retries.delete(fn); if (nextPoll === fn) nextPoll = null },
+    clearTimeout(fn) { retries.delete(fn); if (nextPoll === fn) nextPoll = null; if (debounceTimer === fn) debounceTimer = null },
     setInterval(fn) { refresh = fn; return fn },
     clearInterval() { refresh = null },
   })
@@ -188,6 +189,8 @@ function openWindow(sid, source = code) {
     action(label) { return settingsNodes(n => n.type === 'button' && n.children.includes(label))[0] },
     hasText(label) { return settingsNodes(n => n.children.includes(label)).length > 0 },
     runRetries() { for (const retry of [...retries]) { retries.delete(retry); retry() } },
+    debounce() { assert.ok(debounceTimer, 'pending debounced reference search'); const fn = debounceTimer; debounceTimer = null; return fn() },
+    hasDebounce() { return Boolean(debounceTimer) },
     mount() { stopPoll?.(); button(); stopPoll = effects[0]() },
     poll() { assert.ok(nextPoll); const tick = nextPoll; nextPoll = null; return tick() },
     pause(endpoint) {
@@ -525,6 +528,9 @@ const enabledKey = 'dsh-composer-autocomplete:enabled'
   assert.equal(view.byClass('dsh-ca-ref-query').value, 'fake/test')
   // Free-text query with routing/date noise finds fuzzy candidates.
   view.byClass('dsh-ca-ref-query').onChange({ target: { value: 'auto DeepSeek-V4.1 flash 1214' } })
+  assert.equal(view.candidates().length, 0, 'typing is debounced before issuing the search')
+  assert.equal(view.hasDebounce(), true)
+  view.debounce()
   assert.ok(await waitFor(() => view.candidates().length >= 2), 'fuzzy candidates rendered')
   const cands = view.candidates()
   assert.equal(cands[0]['aria-checked'], true)
@@ -542,9 +548,16 @@ const enabledKey = 'dsh-composer-autocomplete:enabled'
   assert.equal(view.field('currency').value, '$')
   // No match keeps the price inputs editable and explains manual entry.
   view.byClass('dsh-ca-ref-query').onChange({ target: { value: 'zzz-no-such-model' } })
+  view.debounce()
   assert.ok(await waitFor(() => view.text('dsh-ca-ref-value').includes('refPriceNoMatch')), 'manual hint after no match')
   assert.equal(view.candidates().length, 0)
   assert.equal(view.field('input').value, '0.4')
+  // Enter searches immediately and cancels the pending debounce timer.
+  view.byClass('dsh-ca-ref-query').onChange({ target: { value: 'auto DeepSeek-V4.1 flash 1214' } })
+  assert.equal(view.hasDebounce(), true)
+  view.byClass('dsh-ca-ref-query').onKeyDown({ key: 'Enter', preventDefault() {} })
+  assert.equal(view.hasDebounce(), false, 'Enter cancels the pending debounce')
+  assert.ok(await waitFor(() => view.candidates().length >= 2), 'Enter searches immediately')
   view.close()
   stopHost()
 }
