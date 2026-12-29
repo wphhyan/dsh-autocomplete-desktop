@@ -2,6 +2,23 @@
 
 本项目基于 [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)（`v0.8.3`，MITNC-1.0）维护演进。
 
+## [1.6.0](https://github.com/wphhyan/dsh-autocomplete-desktop/releases/tag/v1.6.0) - 2026-12-29
+
+### 新增
+- **货币图标切换**：设置页「估算单价」的货币文本输入框改为 `$` / `¥` 双图标单选按钮（左美元、右人民币），选中项高亮；计费单位标题随货币显示为 `$/每百万 token` 或 `¥/每百万 token`。
+- **实时汇率换算**：切换货币时按实时 USD/CNY 汇率同时换算通用单价与所选模型单价（输入 / 输出 / 缓存读，保留 8 位有效数字），设置页显示汇率数值与更新时间；换算结果先写入草稿，点击「保存单价」后持久化并同步到统计金额。参考价「填入」仍直接填入美元参考价并切到 `$`。
+- **汇率接口与缓存**：新增 `GET /composer-autocomplete/fx`（支持 `?refresh=1`），优先 `open.er-api.com`，失败回退 `api.frankfurter.dev`；1 小时缓存至 `~/.dsh/composer-autocomplete-fx.json`。离线时回退旧缓存并标注「离线缓存」；无缓存或获取失败时保持原货币与单价不变并提示原因。
+
+### 优化
+- **清理死代码**：移除未使用的 `useCallback` 解构、4 个废弃文案键 × 中英、只写不读的 `st.key`、`createPriceReference` 中未使用的 `matchReferencePrice` 闭包；`presenceTtlMs` 从 `DEFAULTS` 归位为宿主本地常量；收紧仅内部或测试使用的导出。
+- **参考价模糊匹配预索引**：目录 token 按目录数组缓存，实测 482 个模型下从 0.60 ms/次降至 0.043 ms/次（约 14×），查询结果保持一致。
+- **参考价搜索去抖**：客户端输入改为 180ms 去抖并合并同查询在途请求，Enter /「搜索」立即查询，保留乱序响应丢弃。
+- **契约单一来源**：思考强度枚举（改由 `/config` 下发列表驱动设置页）、上下文轮数 1–5、variant key 格式与预测错误码集中到 `src/contract.js`，新增 `test/contracts.test.mjs` 一致性测试。
+- **工程整理**：客户端测试共享 `test/helpers/tree.mjs` 渲染树工具；`/stats` 未展示字段作为诊断接口保留并写入文档；截图清单与截图仅用于仓库/市场展示，不随 npm 包发布。
+
+### 文档
+- 中英文 README 与架构文档补充货币切换、实时汇率换算、`/fx` 接口、契约测试与发布包边界说明；架构文档移除过时的版本标题。
+
 ## [1.5.0](https://github.com/wphhyan/dsh-autocomplete-desktop/releases/tag/v1.5.0) - 2026-12-29
 
 ### 新增
