@@ -5,7 +5,7 @@
 ## 触发和去重
 
 1. 客户端加载时将保存的偏好连同 `init: true` 交给 `POST /state`。本轮宿主运行只初始化一次。其他窗口后续的初始化只能读回现有值。实际点击设置可以单独提交变化字段。`escDismiss` 在浏览器处理。升级保留已保存的偏好，只有缺失项才采用新默认值。
-2. 总开关开启且输入框有会话时，客户端优先通过 `GET /events?sessionId=…` 建立同源 SSE 长连接接收实时推送（生成中、就绪、留空、错误、设置变更均即时送达，约 3.5 秒心跳携带完整状态快照；页面隐藏时自动断开，恢复可见重连）。当运行环境不支持 `EventSource` 或流断开时，自动无缝回退到可见性感知的动态退避轮询（`GET /suggestion?sessionId=…`，生成中约 350ms、空闲等待约 650ms、稳态约 2500ms）。轮询与 SSE 均不能修改设置。旧版查询参数 `turns`、`memory` 和 `onOpen` 不再生效。
+2. 总开关开启且输入框有会话时，客户端优先通过 `GET /events?sessionId=…` 建立同源 SSE 长连接接收实时推送（生成中、就绪、留空、错误、设置变更均即时送达，同一会话共用一个约 3.5 秒的心跳计时器，每次构造并序列化一份完整状态快照，分别写入各连接；页面隐藏时自动断开，恢复可见重连）。当运行环境不支持 `EventSource` 或流断开时，自动无缝回退到可见性感知的动态退避轮询（`GET /suggestion?sessionId=…`，生成中约 350ms、空闲等待约 650ms、稳态约 2500ms）。轮询与 SSE 均不能修改设置。旧版查询参数 `turns`、`memory` 和 `onOpen` 不再生效。
 3. 宿主监听 `session/event`。`turn/start` 取消旧请求，`user/message` 只选真人来源，`assistant/message` 取文本。`turn/end` 正常完成并有问答时，若过去 15 秒有过该会话的有效轮询，允许尝试预测。切走后短时间内仍可能满足活动条件。
 4. 允许打开会话预测时，首次访问可由 `sessions.get(sid).readEvents()` 或 `sessionQuery.readSession(sid)` 恢复问答。只有模型选择事件不会将历史标记为已读。加载期间若有新的实时问答，放弃迟到的历史快照。关闭此选项后，即使内存已有旧轮，轮询也不会为它新发预测。
 5. `triedKey` 区分当前问答和上下文配置。相同条件下，结果、留空、失败和主动忽略都不会因轮询重试。轮数或记忆变化会使旧建议失效。关闭总开关撤销预测和活动标记。
@@ -25,7 +25,7 @@
 
 ## 客户端
 
-- `conversation.input.left` 注册对话气泡开关。`conversation.input.placeholder` 按会话匹配，按需注册和释放。`plugins.bundle.config` 与 `settings.section` 共用设置界面，统计每 5 秒刷新。
+- `conversation.input.left` 注册对话气泡开关。`conversation.input.placeholder` 按会话匹配，按需注册和释放。`plugins.bundle.config` 与 `settings.section` 共用设置界面，可见时每 5 秒读取统计和配置，隐藏时暂停。两条 GET 各自使用 ETag 和 If-None-Match，未变化时返回无正文的 304。统计标识随内存变更序号、本地日期、配置修订和存储状态变化。配置标识也跟踪表达偏好。重启后旧标识自动失效。客户端只在内存复用成功快照，错误后完整重读。
 - 窗口保留 `dsh-composer-autocomplete:enabled`、`dsh-composer-autocomplete:prefs`，通过同源 `storage` 事件接收变化。宿主用 `settingsEpoch` 标识本次运行，`settingsRevision` 标识当前设置版本。轮询只接受当前有效的响应，不能把旧偏好写回宿主。
 - 焦点位于对应输入框、输入框为空且灰字有效时，`Tab` 优先通过 `captureInsertion` 和 `insertText` 写入草稿，旧接口回退到 `setDraft`。`Esc` 可按会话屏蔽当前建议 ID 并通知宿主，迟到的同一条不会闪回。客户端在轮询失败后清理旧建议，5 秒没刷新时拒绝采纳。正常轮询会延长有效期。统计面板支持「今日 / 累计」切换，清空统计需二次确认。
 

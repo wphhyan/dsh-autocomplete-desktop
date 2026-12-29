@@ -56,45 +56,134 @@ function boundedCall(promise, ms = 1500, signal = null) {
 const isCatalogTransient = (err, signal) =>
   Boolean(signal?.aborted) || /catalog lookup (timed out|aborted)/.test(String(err?.message || err))
 
-export function createModelResolver(ctx, getActiveModel) {
-  let catalogCache = { at: 0, items: [] }
+const MAX_PROVIDER_CACHE = 64
+const cacheTtl = (items) => (items.length ? 60000 : 15000)
 
-  async function loadModelCatalog(deadline = Date.now() + 1500, signal = null, forceRefresh = false, scope = null) {
-    const ttl = catalogCache.items.length ? 60000 : 15000
-    if (!forceRefresh && catalogCache.at && Date.now() - catalogCache.at < ttl) return catalogCache.items
+export function createModelResolver(ctx, getActiveModel) {
+  let catalogCache = null
+  const providerCache = new Map()
+  let reqCounter = 0
+  let fullVersion = 0
+  let globalInvalidateVersion = 0
+
+  function getProviderCache(providerId, now) {
+    const entry = providerCache.get(providerId)
+    if (!entry || now >= entry.expires) return null
+    providerCache.delete(providerId)
+    providerCache.set(providerId, entry)
+    return entry
+  }
+
+  function setProviderCache(providerId, items, expires, version) {
+    if (version < globalInvalidateVersion) return
+    fullVersion = Math.max(fullVersion, version)
+    const prev = providerCache.get(providerId)
+    if (prev && prev.version > version) return
+    providerCache.delete(providerId)
+    providerCache.set(providerId, { expires, items, version })
+    while (providerCache.size > MAX_PROVIDER_CACHE) {
+      const oldest = providerCache.keys().next().value
+      providerCache.delete(oldest)
+    }
+  }
+
+  async function loadModelCatalog(deadline = Date.now() + 1500, signal = null, forceRefresh = false, scope = null, parallel = false) {
+    const now = Date.now()
+    if (signal?.aborted || now >= deadline) return []
+    if (!forceRefresh) {
+      if (catalogCache && now < catalogCache.expires) {
+        return scope ? catalogCache.items.filter(m => m.provider === scope) : catalogCache.items.slice()
+      }
+      const cached = scope && getProviderCache(scope, now)
+      if (cached) return cached.items.slice()
+    }
+    // A full snapshot must not renew the TTL of a reused provider entry.
+    let expires = Infinity
+    const reqSeq = ++reqCounter
+    if (forceRefresh) {
+      catalogCache = null
+      fullVersion = reqSeq
+      if (scope) {
+        setProviderCache(scope, [], 0, reqSeq)
+      } else {
+        globalInvalidateVersion = reqSeq
+        providerCache.clear()
+      }
+    }
     const items = []
     let transient = false
+    let failed = false
     const llm = ctx.llm
+    const hasLlm = Boolean(llm && typeof llm.listProviders === 'function' && typeof llm.listModels === 'function')
     const budget = () => Math.min(1500, deadline - Date.now())
-    if (llm && typeof llm.listProviders === 'function' && typeof llm.listModels === 'function') {
+    if (hasLlm) {
       let providers = []
       if (signal?.aborted || budget() <= 0) return items
       try {
         providers = await boundedCall(llm.listProviders(), budget(), signal)
+        if (!Array.isArray(providers)) return []
       } catch (err) {
         providers = []
+        failed = true
         if (isCatalogTransient(err, signal)) transient = true
       }
-      if (!transient) {
-        for (const prov of Array.isArray(providers) ? providers : []) {
-          if (signal?.aborted || budget() <= 0) { transient = true; break }
-          if (!prov || typeof prov.id !== 'string' || !prov.id) continue
-          if (scope && prov.id !== scope) continue
-          try {
-            const models = await boundedCall(llm.listModels(prov.id), budget(), signal)
-            for (const m of Array.isArray(models) ? models : []) {
-              if (m && typeof m.id === 'string' && m.id) items.push({ provider: prov.id, id: m.id, name: String(m.name || m.id) })
+      if (!failed && !transient) {
+        const targets = providers.filter(p => typeof p?.id === 'string' && p.id && (!scope || p.id === scope))
+        // Keep provider order for equal scores, independent of response order.
+        const rows = new Array(targets.length)
+        let next = 0
+        const worker = async () => {
+          while (next < targets.length) {
+            if (signal?.aborted || budget() <= 0) { transient = true; failed = true; return }
+            const index = next++
+            const prov = targets[index]
+            if (!forceRefresh) {
+              const cachedProvider = getProviderCache(prov.id, Date.now())
+              if (cachedProvider) {
+                expires = Math.min(expires, cachedProvider.expires)
+                rows[index] = cachedProvider.items
+                continue
+              }
             }
-          } catch (err) {
-            if (isCatalogTransient(err, signal)) transient = true
+            try {
+              const models = await boundedCall(llm.listModels(prov.id), budget(), signal)
+              if (!Array.isArray(models)) { failed = true; continue }
+              const provItems = []
+              for (const m of models) {
+                if (m && typeof m.id === 'string' && m.id) provItems.push({ provider: prov.id, id: m.id, name: String(m.name || m.id) })
+              }
+              rows[index] = provItems
+              const until = Date.now() + cacheTtl(provItems)
+              expires = Math.min(expires, until)
+              if (!signal?.aborted) setProviderCache(prov.id, provItems, until, reqSeq)
+            } catch (err) {
+              failed = true
+              if (isCatalogTransient(err, signal)) {
+                transient = true
+                // The host may keep running a timed-out call. Retire this lane
+                // instead of adding another outstanding lookup during this scan.
+                if (parallel) return
+              }
+            }
           }
+        }
+        if (parallel && targets.length > 1) await Promise.all([worker(), worker()])
+        else await worker()
+        for (const row of rows) if (row) items.push(...row)
+        if (scope && !targets.length && !failed && !transient && !signal?.aborted) {
+          setProviderCache(scope, [], Date.now() + cacheTtl([]), reqSeq)
         }
       }
     }
     if (transient && !items.length && !signal?.aborted) {
       throw Object.assign(new Error('catalog lookup timed out'), { code: 'TIMEOUT' })
     }
-    if (!scope && !transient && !signal?.aborted) catalogCache = { at: Date.now(), items }
+    if (!scope && hasLlm && !failed && !transient && !signal?.aborted) {
+      if (reqSeq >= fullVersion) {
+        fullVersion = reqSeq
+        catalogCache = { items, expires: Math.min(expires, Date.now() + cacheTtl(items)) }
+      }
+    }
     return items
   }
 
@@ -152,7 +241,7 @@ export function createModelResolver(ctx, getActiveModel) {
   }
 
   async function listAvailableModels(refresh = false) {
-    const catalog = await loadModelCatalog(Date.now() + 5000, null, refresh)
+    const catalog = await loadModelCatalog(Date.now() + 5000, null, refresh, null, true)
     return catalog
       .filter((m) => catalogScore(m) > -1000)
       .sort((a, b) => catalogScore(b) - catalogScore(a))

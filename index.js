@@ -24,7 +24,7 @@ import { createPrivateSessions } from './src/private-sessions.js'
 import { createEventHub } from './src/events.js'
 import { createFxRate } from './src/fx.js'
 import { createModelResolver, foldedRoute, sessionRoute } from './src/models.js'
-import { createRouter, readJsonBody, sendJson } from './src/http.js'
+import { conditionalJson, createRouter, readJsonBody, sendJson } from './src/http.js'
 import { registerCatalogRoutes } from './src/catalog-routes.js'
 import { createPriceReference } from './src/pricing.js'
 import {
@@ -1084,8 +1084,11 @@ export const apply = (ctx, rawConfig = {}) => {
       sendJson(res, 200, { ok: true, ignored: !changed })
     })
 
-    route('GET', '/composer-autocomplete/stats', async (_req, res) => {
-      sendJson(res, 200, { ok: true, ...statsStore.summary() })
+    const sendStats = conditionalJson(settingsEpoch, 'stats')
+    const sendConfig = conditionalJson(settingsEpoch, 'config')
+    route('GET', '/composer-autocomplete/stats', async (req, res) => {
+      sendStats(req, res, [configRevision, configStore.readError, statsStore.snapshotKey()],
+        () => ({ ok: true, ...statsStore.summary() }))
     })
 
     route('POST', '/composer-autocomplete/storage/retry', async (req, res) => {
@@ -1155,7 +1158,10 @@ export const apply = (ctx, rawConfig = {}) => {
 
     route(['GET', 'POST'], '/composer-autocomplete/config', async (req, res, method) => {
       if (method === 'GET') {
-        sendJson(res, 200, { ok: true, ...configView() })
+        const view = configView()
+        // Learning and storage health can change without a configuration write.
+        sendConfig(req, res, [configRevision, view.readError, view.lastSaveError, view.preferences],
+          () => ({ ok: true, ...view }))
         return
       }
       const body = await readJsonBody(req)

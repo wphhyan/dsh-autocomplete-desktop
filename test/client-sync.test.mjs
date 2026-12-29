@@ -60,15 +60,15 @@ function startHost() {
 async function dispatch(url, init = {}) {
   const path = url.split('?')[0]
   const req = Readable.from(init.body ? [Buffer.from(init.body)] : [])
-  Object.assign(req, { method: init.method || 'GET', url })
+  Object.assign(req, { method: init.method || 'GET', url, headers: Object.fromEntries(new Headers(init.headers)) })
   if (path === api + '/state') writes.push(JSON.parse(init.body))
   if (path === api + '/suggestion') assert.match(url, /\?sessionId=[ab]$/)
-  let data, status
+  let data, status, headers
   await routes.get(path)(req, {
-    writeHead(code) { status = code },
-    end(body) { data = JSON.parse(body) },
+    writeHead(code, fields) { status = code; headers = new Headers(fields) },
+    end(body) { if (body) data = JSON.parse(body) },
   })
-  return { data, status }
+  return { data, status, headers }
 }
 async function route(url, init) {
   const { data, status } = await dispatch(url, init)
@@ -93,6 +93,7 @@ function openWindow(sid, source = code) {
   const drafts = []
   const errors = new Set()
   const retries = new Set()
+  const reads = [], validated = []
   const posts = []
   const docEvents = new Map()
   const document = { activeElement: {}, addEventListener(k,f){docEvents.set(k,f)}, removeEventListener(k){docEvents.delete(k)} }
@@ -120,15 +121,20 @@ function openWindow(sid, source = code) {
   }
   async function fetch(url, init) {
     const endpoint = url.split('?')[0].slice(api.length)
+    if (!init?.method) reads.push(endpoint)
     if (init?.method === 'POST') posts.push({ endpoint, body: JSON.parse(init.body) })
     if (errors.has(endpoint)) return { ok: false, status: 503 }
-    const { data, status } = await dispatch(url, init)
+    const { data, status, headers } = await dispatch(url, init)
+    if (status === 304) {
+      validated.push(endpoint)
+      assert.equal(data, undefined)
+    }
     if (hold?.endpoint === endpoint) {
       const pending = hold
       hold = null
       await pending.promise
     }
-    return { ok: status === 200, status, json: async () => data }
+    return { ok: status === 200, status, headers, json: async () => data }
   }
   vm.runInNewContext(source, {
     window, document, fetch, AbortController, Date: MockDate, console,
@@ -212,7 +218,9 @@ function openWindow(sid, source = code) {
         if (!Object.is(last, get())) { last = get(); changes.push(last) }
       }))
       effect(effects[0])
-      return { changes, refresh: () => refresh() }
+      let configChanges = 0
+      cleanups.push(subscriptions.at(-2).subscribe(() => { configChanges++ }))
+      return { changes, reads, validated, configChanges: () => configChanges, active: () => Boolean(refresh), refresh: () => refresh() }
     },
     close() {
       stopPoll?.()
@@ -323,12 +331,34 @@ await settle()
 const healthy = stats.changes.at(-1)
 assert.ok(healthy.data.today)
 assert.equal(healthy.error, '')
+const before = stats.configChanges()
+stats.validated.length = 0
+stats.refresh()
+await settle()
+assert.equal(stats.changes.at(-1), healthy, 'unchanged nested stats keep their snapshot')
+assert.equal(stats.configChanges(), before, 'unchanged config does not notify')
+assert.deepEqual(stats.validated.sort(), ['/config', '/stats'], 'both unchanged views use bodyless responses')
+a.hide(true)
+assert.equal(stats.active(), false)
+stats.reads.length = 0
+a.hide(false)
+await settle()
+assert.equal(stats.active(), true)
+assert.deepEqual(stats.reads.filter(x => ['/stats', '/config'].includes(x)), ['/stats', '/config'])
+assert.equal(stats.changes.at(-1), healthy)
 a.errors.add('/stats')
 stats.refresh()
 await settle()
 assert.equal(stats.changes.at(-1).data, healthy.data)
 assert.equal(stats.changes.at(-1).error, 'statsRequestError')
+a.errors.clear()
+stats.validated.length = 0
+stats.refresh()
+await settle()
+assert.equal(stats.changes.at(-1).error, '')
+assert.ok(!stats.validated.includes('/stats'), 'retry after failure reads a complete snapshot')
 a.close()
+assert.equal(stats.active(), false)
 b.close()
 stopHost()
 // Run both build policies against identical synthetic pre-upgrade preferences.

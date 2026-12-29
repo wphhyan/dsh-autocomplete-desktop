@@ -12,6 +12,14 @@ export function subscribeSession({
   let watchdog = null
   let sseRetryAt = 0
   let sseBackoffMs = 5000
+  const POLL_BACKOFF_MAX_MS = 10000
+  let pollBackoffMs = POLL_MS
+  const resetPollBackoff = () => { pollBackoffMs = POLL_MS }
+  const nextPollBackoff = () => {
+    const delay = pollBackoffMs
+    pollBackoffMs = Math.min(POLL_BACKOFF_MAX_MS, pollBackoffMs * 2)
+    return delay
+  }
   const noteSseFailure = () => {
     sseRetryAt = Date.now() + sseBackoffMs
     sseBackoffMs = Math.min(60000, Math.round(sseBackoffMs * 1.5))
@@ -52,12 +60,15 @@ export function subscribeSession({
       if (!res.ok) throw new Error('HTTP ' + res.status)
       const j = await res.json()
       if (!active() || generation !== state.generation || ctrl !== request || isHidden() || request.signal.aborted || es) return
+      if (!j?.ok) throw new Error('Invalid session response')
       nextDelay = applyPayload(j)
+      resetPollBackoff()
     } catch {
       // Do not leave last round's text actionable while disconnected.
       if (ctrl === request && active() && generation === state.generation && !es) {
         interrupted()
         clear()
+        if (!isHidden()) nextDelay = nextPollBackoff()
       }
     } finally {
       clearTimeout(timeout)
@@ -79,7 +90,7 @@ export function subscribeSession({
         if (!active() || es !== stream || isHidden() || state.writing) return
         try {
           const j = JSON.parse(String(ev?.data || ''))
-          if (j?.ok) { sseRetryAt = 0; sseBackoffMs = 5000; arm(); applyPayload(j) }
+          if (j?.ok) { sseRetryAt = 0; sseBackoffMs = 5000; resetPollBackoff(); arm(); applyPayload(j) }
         } catch { /* ignore malformed frame */ }
       }
       // Heartbeats carry the authoritative snapshot, never renew a stale ID blindly.

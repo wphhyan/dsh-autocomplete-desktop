@@ -63,6 +63,8 @@ export function renderStats({
           t('reasonNames').split('|')[i] + ' ' + q.reasons[key] + ' (' + pct(q.predictions ? q.reasons[key] / q.predictions : null) + ')').join(' · ')),
         liveStats.models?.length > 0 && h('details', { style: { marginBottom: 12 } },
           h('summary', { style: { cursor: 'pointer' } }, t('modelTitle')),
+          liveStats.models.some(m => /^#[a-f0-9]{8}$/.test(m.label)) && h('p', { style: mutedText }, t('modelAliasHint')),
+          liveStats.modelsAtCapacity && h('p', { style: mutedText }, t('modelLimitHint')),
           h('div', { style: { overflowX: 'auto', fontSize: 12 } },
             h('table', null,
               h('thead', null, tableRow('head', 'th', ['modelTitle', 'callCount', ...rates, 'statsLatency', 'charCost'].map(k => t(k)))),

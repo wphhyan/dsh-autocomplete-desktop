@@ -1,6 +1,27 @@
-export function sendJson(res, code, payload) {
+// Only retain a change key and a host-scoped validator. No response bodies
+// are put in the HTTP cache or shared across host restarts.
+export function conditionalJson(epoch, resource) {
+  let previous
+  let revision = 0
+  return (req, res, key, build) => {
+    const current = JSON.stringify(key)
+    if (current !== previous) {
+      previous = current
+      revision++
+    }
+    const etag = 'W/"' + epoch + '-' + resource + '-' + revision + '"'
+    if (req.headers?.['if-none-match'] === etag) {
+      res.writeHead(304, { ETag: etag, 'Cache-Control': 'no-store' })
+      return res.end()
+    }
+    sendJson(res, 200, build(), etag)
+  }
+}
+
+export function sendJson(res, code, payload, etag) {
   const body = JSON.stringify(payload)
   res.writeHead(code, {
+    ...(etag ? { ETag: etag } : {}),
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
   })

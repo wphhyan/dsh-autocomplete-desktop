@@ -4,8 +4,9 @@
  */
 
 export function createEventHub({ heartbeatMs = 3500, onEmpty, onHeartbeat } = {}) {
-  /** @type {Map<string, Set<{res:any,timer:any}>>} */
-  const subscribers = new Map()
+  /** @type {Map<string, {entries:Set<{res:any}>,timer:any}>} */
+  const sessions = new Map()
+  const frame = (event, data) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
 
   function safeWrite(res, chunk) {
     try {
@@ -17,16 +18,36 @@ export function createEventHub({ heartbeatMs = 3500, onEmpty, onHeartbeat } = {}
     }
   }
 
-  function remove(sid, entry) {
-    if (entry.timer) { clearInterval(entry.timer); entry.timer = null }
-    const set = subscribers.get(sid)
-    if (set) {
-      set.delete(entry)
-      if (!set.size) {
-        subscribers.delete(sid)
+  function clearTimer(room) {
+    if (!room.timer) return
+    clearInterval(room.timer)
+    room.timer = null
+  }
+
+  function remove(sid, room, entry) {
+    if (!room.entries.delete(entry)) return
+    if (!room.entries.size) {
+      clearTimer(room)
+      if (sessions.get(sid) === room) {
+        sessions.delete(sid)
         onEmpty?.(sid)
       }
     }
+  }
+
+  function broadcast(sid, room, chunk) {
+    for (const entry of [...room.entries]) {
+      if (sessions.get(sid) !== room) break
+      if (!room.entries.has(entry)) continue
+      if (!safeWrite(entry.res, chunk)) remove(sid, room, entry)
+    }
+  }
+
+  function tick(sid, room) {
+    if (sessions.get(sid) !== room || !room.entries.size) return
+    const state = onHeartbeat?.(sid)
+    if (sessions.get(sid) !== room || !room.entries.size) return
+    broadcast(sid, room, frame('ping', state ?? Date.now()))
   }
 
   function subscribe(sid, req, res, initialPayload) {
@@ -35,67 +56,65 @@ export function createEventHub({ heartbeatMs = 3500, onEmpty, onHeartbeat } = {}
       'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',
     })
-    const entry = { res, timer: null }
-    let set = subscribers.get(sid)
-    if (!set) {
-      set = new Set()
-      subscribers.set(sid, set)
+    const entry = { res }
+    let room = sessions.get(sid)
+    if (!room) {
+      room = { entries: new Set(), timer: null }
+      sessions.set(sid, room)
     }
-    set.add(entry)
-    const cleanup = () => remove(sid, entry)
-    if (typeof req?.on === 'function') {
-      req.on('aborted', cleanup)
-    }
+    room.entries.add(entry)
+    const cleanup = () => remove(sid, room, entry)
+    if (typeof req?.on === 'function') req.on('aborted', cleanup)
     if (typeof res?.on === 'function') {
       res.on('close', cleanup)
       res.on('error', cleanup)
     }
-    if (!safeWrite(res, `event: state\ndata: ${JSON.stringify(initialPayload)}\n\n`)) {
+    if (!safeWrite(res, frame('state', initialPayload))) {
       cleanup()
       return cleanup
     }
-    entry.timer = setInterval(() => {
-      const state = onHeartbeat?.(sid)
-      if (!safeWrite(res, `event: ping\ndata: ${JSON.stringify(state ?? Date.now())}\n\n`)) cleanup()
-    }, heartbeatMs)
-    if (typeof entry.timer.unref === 'function') entry.timer.unref()
+    if (sessions.get(sid) === room && room.entries.has(entry) && !room.timer) {
+      room.timer = setInterval(() => tick(sid, room), heartbeatMs)
+      if (typeof room.timer?.unref === 'function') room.timer.unref()
+    }
     return cleanup
   }
 
   function emitSession(sid, payload) {
-    const set = subscribers.get(sid)
-    if (!set || !set.size) return
-    const frame = `event: state\ndata: ${JSON.stringify(payload)}\n\n`
-    for (const entry of [...set]) {
-      if (!safeWrite(entry.res, frame)) remove(sid, entry)
-    }
+    const room = sessions.get(sid)
+    if (!room || !room.entries.size) return
+    broadcast(sid, room, frame('state', payload))
   }
 
   function emitAll(payloadForSession) {
-    for (const [sid, set] of [...subscribers]) {
+    for (const [sid, room] of [...sessions]) {
+      if (sessions.get(sid) !== room || !room.entries.size) continue
       const payload = payloadForSession(sid)
-      const frame = `event: state\ndata: ${JSON.stringify(payload)}\n\n`
-      for (const entry of [...set]) {
-        if (!safeWrite(entry.res, frame)) remove(sid, entry)
-      }
+      if (sessions.get(sid) !== room || !room.entries.size) continue
+      broadcast(sid, room, frame('state', payload))
     }
   }
 
   function size() {
     let total = 0
-    for (const set of subscribers.values()) total += set.size
+    for (const room of sessions.values()) total += room.entries.size
     return total
   }
 
   function closeAll() {
-    for (const [sid, set] of [...subscribers]) {
-      for (const entry of [...set]) {
-        remove(sid, entry)
+    for (const [sid, room] of [...sessions]) {
+      clearTimer(room)
+      const entries = [...room.entries]
+      room.entries.clear()
+      if (sessions.get(sid) === room) {
+        sessions.delete(sid)
+        onEmpty?.(sid)
+      }
+      for (const entry of entries) {
         try { if (!entry.res.writableEnded) entry.res.end() } catch { /* ignore */ }
       }
     }
-    subscribers.clear()
   }
 
-  return { has: sid => subscribers.has(sid), sessions: () => [...subscribers.keys()], subscribe, emitSession, emitAll, size, closeAll }
+  return { has: sid => sessions.has(sid), sessions: () => [...sessions.keys()], subscribe, emitSession, emitAll, size, closeAll }
 }

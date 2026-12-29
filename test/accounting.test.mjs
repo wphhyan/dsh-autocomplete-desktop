@@ -182,3 +182,42 @@ test('strategy limits are reversible, persistent and respect explicit effort and
   assert.equal(plan().maxCandidates, 4)
   assert.equal(plan().timeoutMs, 1500)
 })
+
+test('new groups beyond capacity still count toward totals, cost and limits', () => {
+  const { store } = accounting({ dailyCalls: 129, priceInputPerM: 1 })
+  assert.equal(store.summary().modelsAtCapacity, false)
+  for (let i = 0; i < 129; i++) {
+    const ticket = store.reserve(variant, { ...model, model: 'model-' + i })
+    ticket.usage({ inputTokens: 1000 })
+  }
+  const s = store.summary()
+  assert.equal(s.modelsAtCapacity, true)
+  assert.equal(s.models.length, 128)
+  assert.equal(s.today.dispatched, 129)
+  assert.equal(s.totals.spend, 0.129)
+  assert.equal(store.reserve(variant, model).error, 'DAILY_CALL_LIMIT')
+  store.reset()
+  assert.equal(store.summary().modelsAtCapacity, false)
+})
+
+test('daily panel follows saved limits, reported amounts, reset and host-local date', t => {
+  const realNow = Date.now
+  let now = new Date(2026, 11, 28, 12).getTime()
+  Date.now = () => now
+  t.after(() => { Date.now = realNow })
+  const { store, reserve, cfg } = accounting({ priceInputPerM: 0.1, priceOutputPerM: 1 })
+  const limits = () => store.summary().dailyLimits
+  assert.deepEqual(limits(), { calls: 0, budget: 0, spend: null })
+  reserve().usage({ inputTokens: 1 })
+  cfg.dailyCalls = 3
+  cfg.dailyBudget = 0.0000007
+  cfg.unitsPerBase = 7
+  assert.deepEqual(limits(), { calls: 3, budget: 0.0000007, spend: 0.0000007 })
+  assert.equal(reserve().error, 'DAILY_BUDGET')
+  now += 86400000
+  assert.equal(limits().spend, null)
+  assert.equal(store.summary().today.dispatched, 0)
+  reserve().usage({ inputTokens: 2 })
+  store.reset()
+  assert.deepEqual(limits(), { calls: 3, budget: 0.0000007, spend: null })
+})

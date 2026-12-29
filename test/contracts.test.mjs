@@ -125,3 +125,74 @@ test('market screenshot manifest lists existing assets and stays out of the npm 
   const pkg = JSON.parse(read('package.json'))
   assert.ok(!pkg.files.some(pattern => /screenshot/i.test(pattern)), 'screenshots are repo/market assets, not npm payload')
 })
+
+test('daily estimates distinguish unknown, sub-cent, partial, over-budget and unavailable data', async () => {
+  const { renderDailyUsage } = await import('../client/billing.js')
+  const h = (_, props, ...children) => children.filter(x => typeof x !== 'boolean').join('')
+  const stats = {
+    today: { dispatched: 2, pricedCalls: 1, partialPricedCalls: 1, date: '2026-12-29' },
+    currency: '$', dailyLimits: { calls: 0, budget: 0.0000001, spend: 0.0000002 },
+    persistent: false,
+  }
+  for (const dict of [ZH, EN]) {
+    const view = (error = '') => renderDailyUsage(h, k => dict[k], stats, error, {})
+    const text = view()
+    for (const key of ['incompletePricing', 'noLimit', 'limitReached', 'dailyTemporary', 'partialCoverage']) {
+      assert.ok(dict[key] && text.includes(dict[key]), key)
+    }
+    assert.ok(text.includes('$0.0000002 / $0.0000001'))
+    assert.equal(view('statsRequestError'), dict.dailyUnavailable)
+    assert.equal(renderDailyUsage(h, k => dict[k], { ...stats, dailyLimits: null }, '', {}), dict.dailyUnavailable)
+    const unknown = { ...stats, dailyLimits: { calls: 2, budget: 0, spend: null } }
+    assert.ok(renderDailyUsage(h, k => dict[k], unknown, '', {}).includes('— / ' + dict.noLimit))
+  }
+})
+
+test('view revision changes for every new statistic even within a clock tick', async t => {
+  const { createStatsStore } = await import('../src/stats.js')
+  const clock = Date.now
+  let now = new Date(2026, 10, 18, 12).getTime()
+  Date.now = () => now
+  t.after(() => { Date.now = clock })
+  const store = createStatsStore({ statsFile: false }, {
+    getPricing: () => ({ rates: {} }), isDisposed: () => false, warn() {},
+  })
+  const key = () => JSON.stringify(store.snapshotKey())
+  const before = key()
+  const ticket = store.reserve('turns=1;memory=off;prompt=V2.7', { provider: 'p', model: 'm' })
+  const reserved = key()
+  assert.notEqual(reserved, before)
+  ticket.usage({ inputTokens: 3 })
+  const priced = key()
+  assert.notEqual(priced, reserved)
+  now += 86400000
+  const tomorrow = key()
+  assert.notEqual(tomorrow, priced)
+  store.reset()
+  assert.notEqual(key(), tomorrow)
+})
+
+test('conditional GET skips aggregation, preserves no-store and invalidates across restarts', async () => {
+  const { conditionalJson } = await import('../src/http.js')
+  const send = conditionalJson('host-a', 'stats')
+  let calls = 0
+  function read(handler, tag, key = 1) {
+    const res = {
+      writeHead(code, headers) { this.code = code; this.headers = headers },
+      end(body) { this.body = body },
+    }
+    handler({ headers: { 'if-none-match': tag } }, res, key, () => ({ n: ++calls }))
+    assert.equal(res.headers['Cache-Control'], 'no-store')
+    return res
+  }
+  const first = read(send)
+  const tag = first.headers.ETag
+  assert.equal(first.code, 200)
+  const cached = read(send, tag)
+  assert.equal(cached.code, 304)
+  assert.equal(cached.body, undefined)
+  assert.equal(calls, 1)
+  assert.equal(read(send, tag, 2).code, 200)
+  assert.equal(read(conditionalJson('host-b', 'stats'), tag).code, 200)
+  assert.equal(read(conditionalJson('host-a', 'config'), tag).code, 200)
+})

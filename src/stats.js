@@ -122,6 +122,9 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
   let lastSaveError = null
   let lastSavedAt = 0
   let version = 0
+  // Separate from the disk write sequence: updates can share a millisecond
+  // or a pending save, and memory-only stores never queue a write.
+  let revision = 0
   let saveSeq = 0
   let saveQueue = Promise.resolve()
 
@@ -222,6 +225,7 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
     // and keep the epoch so usage arriving after recovery is still accounted for.
     const delta = data
     data = restored
+    revision++
     if (delta.updatedAt) {
       mergeCounters(data.totals, delta.totals)
       for (const scope of ['days', 'variants', 'models']) {
@@ -292,6 +296,7 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
   }
 
   function touch() {
+    revision++
     data.updatedAt = Date.now()
     if (!statsPath || readError || saveTimer) return
     saveTimer = setTimeout(() => {
@@ -347,6 +352,11 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
     touch()
   }
 
+  // Use the same precision for the limit display and the dispatch guard.
+  function dailySpend(row, units) {
+    return Number(((row?.spend || 0) * units).toFixed(12))
+  }
+
   // Reserve synchronously before dispatch so concurrent sessions share the cap.
   function reserve(variant, cand, effort) {
     const day = localDayKey()
@@ -358,7 +368,7 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
     if (cfg.dailyCalls && today?.dispatched >= cfg.dailyCalls) return { error: 'DAILY_CALL_LIMIT' }
     if (cfg.dailyBudget && (!input || !output)) return { error: 'PRICE_REQUIRED' }
     const units = cfg.unitsPerBase || 1
-    if (cfg.dailyBudget && Number(((today?.spend || 0) * units).toFixed(12)) >= cfg.dailyBudget) return { error: 'DAILY_BUDGET' }
+    if (cfg.dailyBudget && dailySpend(today, units) >= cfg.dailyBudget) return { error: 'DAILY_BUDGET' }
     const group = modelKey(cand, effort)
     // A dispatched stream can report usage before cancellation, or finish on
     // another day. Charge its tokens and cost to this day even without an outcome.
@@ -510,7 +520,8 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
   // persistent) are covered by tests and kept for API compatibility.
   function summary() {
     const today = localDayKey()
-    const { priceInputPerM, priceOutputPerM, priceCacheReadPerM, currency } = getPricing()
+    const { priceInputPerM, priceOutputPerM, priceCacheReadPerM, currency,
+      dailyCalls = 0, dailyBudget = 0, unitsPerBase = 1 } = getPricing()
     const priced = priceInputPerM > 0 || priceOutputPerM > 0 || priceCacheReadPerM > 0
     return {
       version: 1,
@@ -532,8 +543,12 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
         outputPerM: priceOutputPerM,
         cacheReadPerM: priceCacheReadPerM > 0 ? priceCacheReadPerM : priceInputPerM,
       },
+      dailyLimits: readError || configUnreadable?.() ? null : {
+        calls: dailyCalls, budget: dailyBudget, spend: dailySpend(data.days[today], unitsPerBase) || null,
+      },
       today: { date: today, ...summarizeCounters(data.days[today] || emptyCounters()) },
       totals: summarizeCounters(data.totals),
+      modelsAtCapacity: Object.keys(data.models).length >= maxModels,
       models: Object.entries(data.models).map(([key, c]) => ({
         key, label: labels.get(key) || '#' + key.slice(0, 8), ...summarizeCounters(c),
       })).sort((a, b) => b.quality.resolved - a.quality.resolved || b.dispatched - a.dispatched),
@@ -544,6 +559,7 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
   function reset() {
     if (readError) return { ok: false, persistent: true, error: readError }
     epoch += 1
+    revision++
     data.totals = emptyCounters()
     data.days = {}
     data.variants = {}
@@ -556,6 +572,7 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
   return {
     get persistent() { return Boolean(statsPath) },
     get epoch() { return epoch },
+    snapshotKey: () => [revision, localDayKey(), lastSavedAt, readError, lastSaveError, loadedCorrupt],
     get readError() { return readError },
     retryRead,
     mark, reserve, recordOutcome,

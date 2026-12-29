@@ -438,6 +438,7 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
 {
   const baseFetch = fetchImpl
   const sampleToday = {
+    quality: { reasons: {}, resolved: 0, accepted: 0, timingSamples: 0 },
     date: '2026-12-23', predictions: 12, pricedCalls: 8, partialPricedCalls: 3, dispatched: 12,
     outcomes: { PREDICTED: 11, ABSTAIN: 1, TIMEOUT: 0, ERROR: 0 }, modelCalls: 12,
     abstainRate: 1 / 12, acceptedUnchanged: 2, acceptedEdited: 1, ignored: 1, resolved: 4,
@@ -451,7 +452,10 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
     ok: true, currency: '¥', persistent: true, promptVersion: 'V2.2',
     storage: { persistent: true, lastSavedAt: 123, lastSaveError: 'disk full /Users/private', loadedFromCorrupt: true },
     pricing: { configured: true, inputPerM: 2, outputPerM: 8, cacheReadPerM: 2 },
+    dailyLimits: { calls: 12, budget: 2, spend: 0.32 },
     today: sampleToday, totals: sampleTotals,
+    modelsAtCapacity: true,
+    models: [{ ...sampleToday, key: 'abcdef0198765432', label: '#abcdef01' }],
     variants: [
       { key: 'turns=1;memory=off;prompt=V2.2', ...sampleToday, predictions: 9 },
       { key: 'turns=3;memory=on;prompt=V2.2', ...sampleToday, predictions: 3, avgLatencyMs: 900 },
@@ -478,6 +482,11 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   assert.ok(fetchLog.some((f) => f.url === '/composer-autocomplete/stats'), 'settings page reads /stats')
   view = render(settingsReg.component, {})
   const text = flatText(view.tree)
+  const usage = () => flatText(findNodes(view.tree, n => n.props?.className === 'dsh-ca-daily')[0])
+  assert.match(usage(), /12 \/ 12.*:limitReached/)
+  assert.ok(usage().includes('¥0.32 / ¥2.00'))
+  assert.ok(usage().includes('8 / 12') && usage().includes(':incompletePricing'))
+  assert.ok(text.includes(':modelLimitHint') && text.includes(':modelAliasHint'))
   assert.ok(text.includes(':statsTitle'), 'stats panel title')
   assert.ok(text.includes(':statsPredictions') && text.includes('12'), 'today prediction count')
   assert.ok(text.includes('50.0%'), 'unchanged rate formatted as percent')
@@ -501,6 +510,7 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   totalsTab.props.onClick()
   view = render(settingsReg.component, {})
   const totalsText = flatText(view.tree)
+  assert.ok(usage().includes('12 / 12'), 'daily card ignores the statistics range selector')
   assert.ok(totalsText.includes(':statsTitleTotals') && totalsText.includes('99') && totalsText.includes('420'), 'switching scope displays all-time totals')
   const todayTab = findNodes(view.tree, (n) => n.type === 'button' && n.props?.className?.includes('dsh-ca-scope-today'))[0]
   todayTab.props.onClick()
@@ -690,6 +700,8 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
 // Currency switching converts the price drafts at the live USD/CNY rate.
 {
   const baseFetch = fetchImpl
+  let refreshCount = 0
+  let resolveRefresh
   let savedPost = null
   const mockCfg = {
     provider: 'local', model: 'qwen-mini-fx', currency: '¥',
@@ -701,6 +713,10 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
     if (u === '/composer-autocomplete/config') {
       if ((init.method || 'GET') === 'POST') { savedPost = JSON.parse(init.body); return { ok: true, json: async () => ({ ok: true, persisted: true, config: { ...mockCfg, ...savedPost } }) } }
       return { ok: true, json: async () => ({ ok: true, persistent: true, config: mockCfg }) }
+    }
+    if (u === '/composer-autocomplete/fx?refresh=1') {
+      refreshCount++
+      return new Promise(resolve => { resolveRefresh = resolve })
     }
     if (u.startsWith('/composer-autocomplete/fx')) {
       return { ok: true, json: async () => ({ ok: true, base: 'USD', quote: 'CNY', rate: 7.2, source: 'test', fetchedAt: 1700000000000, stale: false }) }
@@ -742,6 +758,25 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   // Convert to dollars again and save: the posted prices are the converted drafts.
   currency('$').props.onClick()
   view = render(settingsReg.component, {})
+  const refresh = () => findNodes(render(settingsReg.component, {}).tree,
+    n => n.props?.className?.includes('dsh-ca-fx-refresh'))[0]
+  refresh().props.onClick()
+  assert.equal(refresh().props.disabled, true)
+  refresh().props.onClick()
+  assert.equal(refreshCount, 1)
+  resolveRefresh({ ok: true, json: async () => ({ ok: true, rate: 8, source: 'test', fetchedAt: 1700000000100 }) })
+  await new Promise(resolve => setImmediate(resolve))
+  view = render(settingsReg.component, {})
+  assert.equal(refresh().props.disabled, false)
+  assert.ok(flatText(view.tree).includes('1 USD = 8 CNY'))
+  assert.ok(flatText(view.tree).includes('1 USD = 7.2 CNY'))
+  assert.equal(price('input'), '1')
+  assert.equal(savedPost, null)
+  refresh().props.onClick()
+  resolveRefresh({ ok: false, json: async () => ({ ok: false }) })
+  await new Promise(resolve => setImmediate(resolve))
+  view = render(settingsReg.component, {})
+  assert.ok(flatText(view.tree).includes('1 USD = 8 CNY') && flatText(view.tree).includes(':fxStale'))
   findNodes(view.tree, (n) => n.type === 'button' && n.props?.className?.includes('dsh-ca-pricing-save'))[0].props.onClick()
   await new Promise(resolve => setTimeout(resolve, 25))
   assert.deepEqual(savedPost, { currency: '$', usdCny: 7.2 })
@@ -770,7 +805,7 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   await new Promise(resolve => setTimeout(resolve, 10))
   view = render(settingsReg.component, {})
   assert.equal(currency('$').props['aria-checked'], true)
-  assert.equal(findNodes(view.tree, (n) => n.props?.className === 'dsh-ca-input dsh-ca-price-input')[0].props.value, '1', 'stale rate still converts')
+  assert.equal(findNodes(view.tree, (n) => n.props?.className === 'dsh-ca-input dsh-ca-price-input')[0].props.value, '0.9', 'last successful rate (8) still converts 7.2 after refresh failure')
   stop()
   fetchImpl = baseFetch
 }
@@ -902,8 +937,15 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   assert.ok(sseGhost, 'SSE state event immediately registers ghost placeholder')
   assert.equal(render(sseGhost.component, { matched: { sessionId: sseSid }, sessionId: sseSid, inputActions: {} }).tree.children[0], 'SSE 推送建议')
 
-  // SSE ping keeps suggestion alive without extra fetch
-  createdStreams[0].emit('ping', { data: String(Date.now()) })
+  // Recover a missed state frame without accepting a revoked suggestion.
+  const ping = payload => createdStreams[0].emit('ping', { data: JSON.stringify({ ok: true, ...state, ...payload }) })
+  ping({ status: 'idle', suggestion: null })
+  assert.ok(!errorHint(), 'a full heartbeat can retract a missed dismissal')
+  ping({ status: 'ready', suggestion: { id: 202, text: '来自心跳的建议' } })
+  assert.ok(errorHint(), 'a full heartbeat can restore the current suggestion')
+  ping({ status: 'idle', privateSession: true, suggestion: null })
+  assert.ok(!errorHint(), 'privacy heartbeat removes the current suggestion')
+  ping({ status: 'idle', privateSession: false })
   assert.equal(pollFallbackCount, 0)
 
   // SSE error closes stream and falls back to polling immediately

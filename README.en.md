@@ -154,6 +154,12 @@ Predictions use completed exchanges from the **current session only**. After rou
 
 ## ⚙️ Settings
 
+Windows viewing the same session share heartbeat computation. Each receives a full snapshot to recover missed dismissals and privacy changes. Visible settings pages check every five seconds and skip downloading unchanged configuration and statistics. Hidden pages pause these checks.
+
+Pricing & Limits shows today’s dispatched calls, estimated priced usage and fully priced calls, using the host’s local day and saved limits and currency. Fallback calls count separately. A dash indicates no priced amount is available. Missing usage and concurrent calls can lead to overruns.
+
+Use **Refresh rate** to update the USD/CNY reference. Offline results retain a marked cached rate when available. Refreshing leaves prices, budgets and pending conversions intact. To apply the new rate to a pending conversion, switch back to the original currency and select the target currency again.
+
 Adjust live in **Settings → Autocomplete** or on the plugin detail page. Upgrades preserve saved preferences, and multiple windows connected to the same host stay in sync.
 
 | Setting | Default | Effect |
@@ -165,7 +171,7 @@ Adjust live in **Settings → Autocomplete** or on the plugin detail page. Upgra
 | 🗂️ **Short-term memory** | On | Turn off to send only the selected recent exchanges |
 | 🤖 **Prediction model (live)** | Auto | Follows the current session model by default, or pin any catalog model directly in Settings (persisted to `~/.dsh/composer-autocomplete-config.json`, survives upgrades, no restart) |
 | 🧠 **Reasoning effort (live)** | Auto (medium preferred in Deep, lowest cost otherwise) | Reasoning effort for predictions: `auto` / `none` / `low` / `medium` / `high`, saved to the same config file; falls back to the lowest supported effort when the chosen tier is unavailable |
-| 💰 **Pricing per 1M tokens (live)** | `0` (unset) | Toggle the `$` / `¥` currency icons in Settings (the selected icon is highlighted, the billing unit follows that currency, and input/output/cache-read plus selected-model prices are converted at the live USD/CNY rate) and set prices directly; **Reference prices (online)** fuzzy-searches OpenRouter public prices by any model keyword (routing prefixes and date suffixes are tolerated), lets you pick a candidate and fill it in (USD reference only; edit before saving), and keeps manual entry available when nothing matches |
+| 💰 **Pricing per 1M tokens (live)** | `0` (unset) | Toggle the `$` / `¥` currency icons in Settings (the selected icon is highlighted, the billing unit follows that currency, and input/output/cache-read plus selected-model prices are converted at the current USD/CNY reference rate) and set prices directly; **Reference prices (online)** fuzzy-searches OpenRouter public prices by any model keyword (routing prefixes and date suffixes are tolerated), lets you pick a candidate and fill it in (USD reference only; edit before saving), and keeps manual entry available when nothing matches |
 
 ---
 
@@ -203,7 +209,7 @@ Edit the existing `config` block in [cordis.patch.yml](./cordis.patch.yml) and *
 | `timeoutMs` | `25000` | Total millisecond budget shared across catalog lookup and fallbacks |
 | `priceInputPerM` · `priceOutputPerM` | `0` | Price per million input/output tokens (input includes cache writes); `0` disables estimates |
 | `priceCacheReadPerM` | `0` | Cache read price per million tokens (defaults to input price) |
-| `currency` | `¥` | Currency symbol for estimates (Settings offers `$` / `¥` icons, default `¥`; switching converts prices at the live USD/CNY rate, keeps the old currency if no rate is available, and falls back to the last cached rate offline with a stale marker) |
+| `currency` | `¥` | Currency symbol for estimates (Settings offers `$` / `¥` icons, default `¥`; switching converts prices at the current USD/CNY reference rate, keeps the old currency if no rate is available, and falls back to the last cached rate offline with a stale marker) |
 | `statsFile` | `~/.dsh/composer-autocomplete-stats.json` | Set to `false` or `""` for memory-only stats |
 
 ```yaml

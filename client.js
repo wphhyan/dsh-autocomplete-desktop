@@ -39,7 +39,7 @@ const ZH = {
   settingsOpenLabel: '打开会话时自动补全',
   settingsOpenDesc: '开启：首次打开一个新会话或旧会话（包括重启 DSH 之后）时，读取该会话最近的已完成对话并预测一次，每个会话各自独立。关闭：只在每轮助手回复结束后预测。',
   settingsTurnsLabel: '上下文轮数',
-  settingsTurnsDesc: '预测时带上最近几轮完整的「你问 + 助手答」。轮数多会提供更多背景，也可能增加费用，未必猜得更准；可选 1–5 轮，默认 3 轮，总字数仍受 maxInputChars 限制。',
+  settingsTurnsDesc: '预测时带上最近几轮完整的「你问 + 助手答」。轮数多会提供更多背景，也可能增加费用，未必猜得更准；可选 1–5 轮，默认 3 轮，近期问答合计最多 3600 字符（默认 maxInputChars）。短记忆另计，默认最多 600 字符。实际范围取决于策略和配置。',
   turnUnit: '轮',
   settingsMemoryLabel: '短记忆（本会话早期摘要）',
   settingsMemoryDesc: '默认开启。在最近几轮之前，再回看本会话最多 6 轮，摘要共 600 字以内。优先保留用户原话，长文截取首尾。摘要在本地提取，无需额外调用模型，但会增加预测时的输入用量。',
@@ -53,6 +53,8 @@ const ZH = {
   qualityNote: '从 1.7 起统计。括号内为样本数。有效采纳指发送时保留至少一个建议字符。赶上率按首次展示与开始输入的回执先后估算。— 表示数据不足。',
   reasonTitle: '留空原因（占预测次数）',
   reasonNames: '本地跳过|模型拒答|规则过滤|空输出|截断',
+  modelAliasHint: '重启后，尚未再次使用的模型组合显示短编号。名称不适合展示时也会显示短编号。',
+  modelLimitHint: '已达 128 组上限。新的模型与推理档位组合仍计入总数和当日用量，不再单独列出。',
   modelTitle: '模型与请求推理档位（累计）',
   callCount: '调用次数',
   statsTitle: '预测质量（今日）',
@@ -72,6 +74,17 @@ const ZH = {
   shown: '实际展示', tabs: '按 Tab 采纳', unseen: '未展示即发送',
   displayDelay: '展示耗时 P50 / P95', displayCost: '每千次展示估算费用',
   retained: '每百次展示保留字数', coverage: '已完整计价 / 总调用', partialCoverage: '仅部分计价的调用', spend: '估算费用',
+  dailyActive: '今日用量与已生效限额',
+  dailyDispatched: '已调用',
+  dailyEstimate: '已计价部分估算',
+  dailyCoverage: '完整计价 / 总调用',
+  noLimit: '不限',
+  limitReached: '已达上限',
+  incompletePricing: '部分调用缺少用量或单价，估算金额可能偏低。',
+  dailyTemporary: '统计仅保存在内存中，重启宿主后额度会重置。',
+  dailyUnavailable: '暂时无法读取今日用量或限额。',
+  fxRefresh: '刷新汇率',
+  fxPreview: '当前草稿按此汇率换算',
   limits: '调用限制', limitHint: '每日上限填 0 表示不限。按已上报用量估算，达标后停止后续调用，可能超出预算。清空统计也会重置额度。',
   timeout: '超时 (ms)', candidates: '最多候选', dailyCalls: '每日调用', dailyBudget: '每日预算',
   modelRate: '所选模型单价', rateHint: '与通用价使用相同货币。三项都填 0 恢复通用价。',
@@ -131,7 +144,7 @@ const ZH = {
   modelRefresh: '刷新列表',
   pricingLabel: '估算单价',
   pricingUnit: '每百万 token',
-  pricingDesc: '通用单价用于费用估算和每日预算。指定模型的单价优先。切换货币会按实时汇率换算单价。',
+  pricingDesc: '通用单价用于费用估算和每日预算。指定模型的单价优先。切换货币时按当前参考汇率换算，刷新汇率不会改写已填金额。',
   pricingCurrency: '货币',
   pricingCurrencyUsd: '美元',
   pricingCurrencyCny: '人民币',
@@ -230,7 +243,7 @@ const EN = {
   settingsOpenLabel: 'Predict when opening a session',
   settingsOpenDesc: 'On: the first time a new or past session is opened (including after restarting DSH), its recent completed exchange(s) are read and predicted once; each session keeps its own suggestion. Off: predict only after each completed assistant reply.',
   settingsTurnsLabel: 'Context rounds',
-  settingsTurnsDesc: 'How many recent completed rounds (your prompt + the assistant reply) are sent when predicting. More rounds can cost more without improving accuracy; choose 1–5, default 3. Total input stays capped by maxInputChars.',
+  settingsTurnsDesc: 'How many recent completed rounds (your prompt + the assistant reply) are sent when predicting. More rounds can cost more without improving accuracy; choose 1–5, default 3. Recent exchanges share maxInputChars (default 3,600 characters). Short-term memory has a separate allowance (default 600). Strategy and configuration can change these limits.',
   turnUnit: '',
   settingsMemoryLabel: 'Short-term memory (earlier rounds in this session)',
   settingsMemoryDesc: 'On by default. Includes up to 6 earlier rounds from this session before the recent rounds, capped at 600 characters in total. Your own words take priority. Long passages keep the beginning and end. The summary is extracted locally without an extra model call, but adds input tokens to the prediction.',
@@ -244,6 +257,8 @@ const EN = {
   qualityNote: 'Since 1.7. Sample counts in parentheses. Effective adoption keeps at least one character at send. Timing estimates use the first display or typing receipt. — means insufficient data.',
   reasonTitle: 'Abstentions (% of predictions)',
   reasonNames: 'Local skip|Model abstained|Filtered|Empty|Truncated',
+  modelAliasHint: 'Short IDs appear after a restart until the same combination is used again, or when a name cannot be displayed.',
+  modelLimitHint: 'All 128 groups are in use. New combinations still count toward daily and overall totals without a separate row.',
   modelTitle: 'Models and requested effort (all time)',
   callCount: 'Calls',
   statsTitle: 'Prediction quality (today)',
@@ -263,6 +278,17 @@ const EN = {
   shown: 'Shown', tabs: 'Accepted by Tab', unseen: 'Unseen before send',
   displayDelay: 'Display time P50 / P95', displayCost: 'Est. cost / 1,000 shown',
   retained: 'Chars kept / 100 shown', coverage: 'Fully priced / total calls', partialCoverage: 'Partially priced calls', spend: 'Estimated cost',
+  dailyActive: 'Today’s usage and saved limits',
+  dailyDispatched: 'Calls sent',
+  dailyEstimate: 'Estimated priced usage',
+  dailyCoverage: 'Fully priced / total',
+  noLimit: 'Unlimited',
+  limitReached: 'Limit reached',
+  incompletePricing: 'Missing usage or prices may understate the estimate.',
+  dailyTemporary: 'In-memory statistics only. Restarting the host resets daily limits.',
+  dailyUnavailable: 'Today’s usage or limits are unavailable.',
+  fxRefresh: 'Refresh rate',
+  fxPreview: 'Conversion rate for this draft',
   limits: 'Call limits', limitHint: '0 disables daily limits. Reported usage stops subsequent calls after the estimate reaches the budget. Overruns are possible. Resetting statistics resets limits.',
   timeout: 'Timeout (ms)', candidates: 'Candidates', dailyCalls: 'Calls/day', dailyBudget: 'Budget/day',
   modelRate: 'Selected model rates', rateHint: 'Uses the same currency. Set all three to 0 for general rates.',
@@ -322,7 +348,7 @@ const EN = {
   modelRefresh: 'Refresh',
   pricingLabel: 'Pricing',
   pricingUnit: '1M tokens',
-  pricingDesc: 'General rates apply to cost estimates and the daily budget. Model rates take priority. Switching currency converts prices at the live exchange rate.',
+  pricingDesc: 'General rates apply to cost estimates and the daily budget. Model rates take priority. Switching currency uses the current reference rate. Refreshing it leaves existing amounts unchanged.',
   pricingCurrency: 'Currency',
   pricingCurrencyUsd: 'US dollar',
   pricingCurrencyCny: 'Chinese yuan',
@@ -480,6 +506,14 @@ function subscribeSession({
   let watchdog = null
   let sseRetryAt = 0
   let sseBackoffMs = 5000
+  const POLL_BACKOFF_MAX_MS = 10000
+  let pollBackoffMs = POLL_MS
+  const resetPollBackoff = () => { pollBackoffMs = POLL_MS }
+  const nextPollBackoff = () => {
+    const delay = pollBackoffMs
+    pollBackoffMs = Math.min(POLL_BACKOFF_MAX_MS, pollBackoffMs * 2)
+    return delay
+  }
   const noteSseFailure = () => {
     sseRetryAt = Date.now() + sseBackoffMs
     sseBackoffMs = Math.min(60000, Math.round(sseBackoffMs * 1.5))
@@ -520,12 +554,15 @@ function subscribeSession({
       if (!res.ok) throw new Error('HTTP ' + res.status)
       const j = await res.json()
       if (!active() || generation !== state.generation || ctrl !== request || isHidden() || request.signal.aborted || es) return
+      if (!j?.ok) throw new Error('Invalid session response')
       nextDelay = applyPayload(j)
+      resetPollBackoff()
     } catch {
       // Do not leave last round's text actionable while disconnected.
       if (ctrl === request && active() && generation === state.generation && !es) {
         interrupted()
         clear()
+        if (!isHidden()) nextDelay = nextPollBackoff()
       }
     } finally {
       clearTimeout(timeout)
@@ -547,7 +584,7 @@ function subscribeSession({
         if (!active() || es !== stream || isHidden() || state.writing) return
         try {
           const j = JSON.parse(String(ev?.data || ''))
-          if (j?.ok) { sseRetryAt = 0; sseBackoffMs = 5000; arm(); applyPayload(j) }
+          if (j?.ok) { sseRetryAt = 0; sseBackoffMs = 5000; resetPollBackoff(); arm(); applyPayload(j) }
         } catch { /* ignore malformed frame */ }
       }
       // Heartbeats carry the authoritative snapshot, never renew a stale ID blindly.
@@ -611,6 +648,47 @@ function subscribeSession({
   }
 }
 return { subscribeSession }
+})()
+
+// client/billing.js
+const { renderDailyUsage } = (() => {
+// Keep counts, limits and currency together even while the form has unsaved edits.
+function renderDailyUsage(h, t, stats, error, note) {
+  const wrap = (...children) => h('div', {
+    className: 'dsh-ca-daily', style: { paddingBottom: 14, overflowWrap: 'anywhere' },
+  }, ...children)
+  if (error || stats?.storage?.readError || stats?.dailyLimits === null) {
+    return wrap(h('span', { style: note }, t('dailyUnavailable')))
+  }
+  if (!stats?.today || !stats.dailyLimits) return null
+  const { dispatched, pricedCalls, partialPricedCalls, date } = stats.today
+  const { calls, budget, spend } = stats.dailyLimits
+  // Keep sub-cent charges legible without rounding them to zero.
+  const money = value => stats.currency + value.toLocaleString('en-US', {
+    useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 12,
+  })
+  const metric = (key, value, limit, reached) => h('div', {
+    className: 'dsh-ca-' + key, style: { minWidth: 0 },
+  },
+    h('div', { style: note }, t(key)),
+    h('div', { style: { fontVariantNumeric: 'tabular-nums', fontSize: 14, fontWeight: 600 } },
+      value, ' / ', limit,
+      reached && h('span', { style: { fontSize: 12, marginLeft: 6, color: 'var(--dsw-alias-state-error-primary,#bf5227)' } }, t('limitReached'))))
+  return wrap(
+    h('div', { style: { ...note, marginBottom: 6 } }, t('dailyActive'), ' · ', date),
+    h('div', { style: {
+      display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,145px),1fr))', gap: 12,
+      padding: '10px 12px', borderRadius: 8, background: 'var(--dsw-alias-bg-layer-2,rgba(128,128,128,.08))',
+    } },
+    metric('dailyDispatched', dispatched, calls || t('noLimit'), calls > 0 && dispatched >= calls),
+    metric('dailyEstimate', spend > 0 ? money(spend) : '—', budget ? money(budget) : t('noLimit'), budget > 0 && spend >= budget),
+    metric('dailyCoverage', pricedCalls, dispatched, false)),
+    pricedCalls < dispatched && h('div', { style: note },
+      partialPricedCalls > 0 && t('partialCoverage') + ' ' + partialPricedCalls + ' · ', t('incompletePricing')),
+    stats.persistent === false && h('div', { style: note }, t('dailyTemporary')),
+  )
+}
+return { renderDailyUsage }
 })()
 
 // client/stats.js
@@ -680,6 +758,8 @@ function renderStats({
           t('reasonNames').split('|')[i] + ' ' + q.reasons[key] + ' (' + pct(q.predictions ? q.reasons[key] / q.predictions : null) + ')').join(' · ')),
         liveStats.models?.length > 0 && h('details', { style: { marginBottom: 12 } },
           h('summary', { style: { cursor: 'pointer' } }, t('modelTitle')),
+          liveStats.models.some(m => /^#[a-f0-9]{8}$/.test(m.label)) && h('p', { style: mutedText }, t('modelAliasHint')),
+          liveStats.modelsAtCapacity && h('p', { style: mutedText }, t('modelLimitHint')),
           h('div', { style: { overflowX: 'auto', fontSize: 12 } },
             h('table', null,
               h('thead', null, tableRow('head', 'th', ['modelTitle', 'callCount', ...rates, 'statsLatency', 'charCost'].map(k => t(k)))),
@@ -1076,6 +1156,8 @@ window.__ModuleLoader__.load({
     }
     let resetArmTimer = null
     let configSavedTimer = null
+    let statsTag = ''
+    let configTag = ''
     let statsRequest = 0
     let configRequest = 0
     let modelsRequest = 0
@@ -1118,7 +1200,18 @@ window.__ModuleLoader__.load({
       const rates = c.rates?.[JSON.stringify([c.provider, c.model])] || [0, 0, 0]
       return { rateInput: String(rates[0]), rateOutput: String(rates[1]), rateCache: String(rates[2]) }
     }
+    // JSON responses allocate fresh arrays and objects on every poll. Compare
+    // the complete view, including storage warnings and local-day changes.
+    function sameView(a, b) {
+      if (Object.is(a, b)) return true
+      if (!a || !b || typeof a !== 'object' || typeof b !== 'object' ||
+          Array.isArray(a) !== Array.isArray(b)) return false
+      const keys = Object.keys(a)
+      return keys.length === Object.keys(b).length &&
+        keys.every(key => Object.prototype.hasOwnProperty.call(b, key) && sameView(a[key], b[key]))
+    }
     function patchConfigUi(patch) {
+      if (Object.keys(patch).every(key => sameView(configUi[key], patch[key]))) return
       configUi = { ...configUi, ...patch }
       notifyConfigUi()
     }
@@ -1147,6 +1240,7 @@ window.__ModuleLoader__.load({
       patchConfigUi({ [key]: value })
     }
     function syncConfig(j) {
+      configTag = ''
       const c = j.config
       configBase = Number.isSafeInteger(j.configRevision) && typeof j.settingsEpoch === 'string'
         ? { baseRevision: j.configRevision, baseEpoch: j.settingsEpoch } : {}
@@ -1184,16 +1278,26 @@ window.__ModuleLoader__.load({
         personalization: c.personalization === true, preferences: j.preferences ?? null,
       })
     }
+    // Older hosts return full snapshots without ETags. Only validate a
+    // successful view still held in this renderer; retry errors in full.
+    function readView(path, tag) {
+      return fetch(API + path, {
+        cache: 'no-store', ...(tag ? { headers: { 'If-None-Match': tag } } : {}),
+      })
+    }
     async function loadConfigView(background = false) {
       if (configUi.saving || configUi.recovering) return
       const request = ++configRequest
       if (!background) patchConfigUi({ loaded: false, error: '' })
       try {
-        const res = await fetch(API + '/config', { cache: 'no-store' })
+        const tag = background && configUi.loaded ? configTag : ''
+        const res = await readView('/config', tag)
+        if (res.status === 304 && tag) return
         const j = await res.json()
         if (request !== configRequest) return
         if (!res.ok || !j?.ok || !j.config) throw new Error()
         syncConfig(j)
+        configTag = res.headers?.get?.('ETag') || ''
         if (configUi.error !== 'currencyChanged' && (!background || configUi.error === 'configLoadError')) {
           patchConfigUi({ error: j.lastSaveError ? 'CONFIG_WRITE_FAILED' : '' })
         }
@@ -1231,7 +1335,7 @@ window.__ModuleLoader__.load({
     let fxRequest = 0
     let fxPromise = null
     function loadFxRate(refresh = false) {
-      if (!refresh && fxPromise) return fxPromise
+      if (fxPromise) return fxPromise
       const request = ++fxRequest
       patchConfigUi({ fxLoading: true })
       const run = (async () => {
@@ -1279,6 +1383,7 @@ window.__ModuleLoader__.load({
         if (key.startsWith('price') && drafts.has(key)) editField(key, preview[key])
       }
       editField('currency', symbol)
+      if (symbol === savedCurrency) drafts.delete('currency')
       patchConfigUi({ ...Object.fromEntries(FX_PRICE_KEYS.map(key => [key, preview[key]])), error: '' })
     }
     const REF_SEARCH_DEBOUNCE_MS = 180
@@ -1467,6 +1572,7 @@ window.__ModuleLoader__.load({
         return
       }
       configRequest++
+      configTag = ''
       patchConfigUi({ saving: true, confirmPreferences: false })
       const ctrl = new AbortController()
       const timeout = setTimeout(() => ctrl.abort(), MAX_AGE_MS)
@@ -1554,16 +1660,23 @@ window.__ModuleLoader__.load({
 
     async function loadStatsView() {
       const request = ++statsRequest
+      let next
       try {
-        const res = await fetch(API + '/stats', { cache: 'no-store' })
+        const tag = statsSnapshot.error ? '' : statsTag
+        const res = await readView('/stats', tag)
+        if (res.status === 304 && tag) return
         const j = await res.json()
         if (request !== statsRequest) return
-        if (res.ok && j?.ok && j.today) statsSnapshot = { data: j, error: '' }
-        else statsSnapshot = { ...statsSnapshot, error: j?.error === 'STATS_READ_FAILED' ? 'STATS_READ_FAILED' : 'statsRequestError' }
+        if (res.ok && j?.ok && j.today) {
+          statsTag = res.headers?.get?.('ETag') || ''
+          next = { data: j, error: '' }
+        } else next = { ...statsSnapshot, error: j?.error === 'STATS_READ_FAILED' ? 'STATS_READ_FAILED' : 'statsRequestError' }
       } catch {
         if (request !== statsRequest) return
-        statsSnapshot = { ...statsSnapshot, error: 'statsRequestError' }
+        next = { ...statsSnapshot, error: 'statsRequestError' }
       }
+      if (sameView(statsSnapshot, next)) return
+      statsSnapshot = next
       notifyStats()
     }
 
@@ -2121,21 +2234,34 @@ window.__ModuleLoader__.load({
         const cfgUi = useConfigUi()
         const { data: liveStats, error: statsError } = useStats()
         // Refresh while the settings/detail page is open; the Host keeps the
-        // counters, this only reads them. In-flight polls stop after unmount.
+        // counters, this only reads them while visible.
         useEffect(() => {
           let stopped = false
+          let initialized = false
+          let timer = null
           const refresh = () => {
-            if (stopped) return
+            if (stopped || document.hidden) return
             void loadStatsView()
-            void loadConfigView(true).then(() => { if (!stopped) syncReferenceSearch() })
+            void loadConfigView(initialized).then(() => {
+              if (!stopped && !document.hidden) syncReferenceSearch()
+            })
+            if (!initialized) {
+              initialized = true
+              void loadModelsView(false)
+              void loadFxRate(false)
+            }
           }
-          void loadStatsView()
-          void loadConfigView().then(() => { if (!stopped) syncReferenceSearch() })
-          void loadModelsView(false)
-          void loadFxRate(false)
-          const timer = setInterval(refresh, 5000)
+          const visibility = () => {
+            clearInterval(timer)
+            if (stopped || document.hidden) return
+            refresh()
+            timer = setInterval(refresh, 5000)
+          }
+          document.addEventListener('visibilitychange', visibility)
+          visibility()
           return () => {
             stopped = true
+            document.removeEventListener('visibilitychange', visibility)
             clearInterval(timer)
             cancelReferenceSearchTimer()
             clearTimeout(preferenceResetTimer)
@@ -2313,9 +2439,17 @@ window.__ModuleLoader__.load({
           ? t('fxRateLabel') + ': 1 USD = ' + String(Number(cfgUi.fxRate.toFixed(6))) + ' CNY' +
             (fxTime ? ' · ' + fxTime + ' ' + t('fxUpdated') : '') + (cfgUi.fxStale ? ' · ' + t('fxStale') : '')
           : cfgUi.fxError ? t('fxLoadError') : cfgUi.fxLoading ? t('fxLoading') : ''
-        const pricingDescNode = currencyPending ? t('saveCurrencyFirst') : fxInfo
-          ? [t('pricingDesc'), ' ', h('span', { key: 'fx', className: 'dsh-ca-fx-info', title: cfgUi.fxSource || undefined }, fxInfo)]
-          : t('pricingDesc')
+        const pricingDescNode = h(React.Fragment, null,
+          t('pricingDesc'),
+          h('span', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 4 } },
+            h('span', { className: 'dsh-ca-fx-info', role: 'status', title: cfgUi.fxSource || undefined }, fxInfo),
+            h('button', {
+              type: 'button', className: 'dsh-ca-btn dsh-ca-fx-refresh',
+              style: { ...btnStyle, padding: '3px 8px' }, disabled: cfgUi.fxLoading,
+              onClick: () => { void loadFxRate(true) },
+            }, t(cfgUi.fxLoading ? 'fxLoading' : 'fxRefresh'))),
+          currencyPending && h('span', { style: { display: 'block' } },
+            t('fxPreview'), ' 1 USD = ', draftRate, ' CNY · ', t('saveCurrencyFirst')))
         const pricingControl = h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' } },
           currencyToggle,
           priceField('input', t('pricingInput'), cfgUi.priceInputPerM, '64px', (v) => editField('priceInputPerM', v)),
@@ -2495,6 +2629,7 @@ window.__ModuleLoader__.load({
             cfgUi.provider !== 'auto' && cfgUi.model !== 'auto'
               ? row(t('modelRate'), t('rateHint'), rateControls, false) : null,
             row(t('limits') + ' · ' + currencySymbol, t('limitHint'), limitControls, false),
+            renderDailyUsage(h, t, liveStats, statsError, SETTINGS_STYLE.note),
           ),
           ...(cfgUi.savedMessage ? [h('p', { key: 'cfg-saved', className: 'dsh-ca-note dsh-ca-cfg-saved', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-brand-primary, #4d6bfe)' } }, cfgUi.savedMessage)] : []),
           ...(cfgUi.error ? [h('p', { key: 'cfg-err', className: 'dsh-ca-note dsh-ca-cfg-error', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-state-error-primary, #c0392b)' } }, t(cfgUi.error))] : []),

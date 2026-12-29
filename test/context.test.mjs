@@ -323,3 +323,24 @@ test('strategy switches cap request input, distinguish follow-ups and preserve p
   assert.equal(normal.suggestion.variant, 'turns=4;memory=on;prompt=' + PROMPT_VERSION)
   assert.equal((await h.request('stats')).variants.length, 4)
 })
+
+test('quoted terms, contractions and mixed-language operation holds', async t => {
+  const h = await host(t)
+  await h.send("What's the meaning of '只读模式'?", '只读 means read-only.')
+  assert.match(h.systems[0], /You are an input predictor/)
+  await h.send('Explain ‘权限不足’ in plain language.', '权限不足 means insufficient permissions.')
+  assert.match(h.systems[1], /You are an input predictor/)
+  for (const [user, reply, suggestion] of [
+    ['Stay read-only.', 'OK', '今すぐ修正してください'],
+    ['読み取り専用でお願いします。', 'OK', 'Please edit it now.'],
+    ['아직 배포하지 마세요.', 'OK', '지금 바로 배포해줘'],
+    ["Don't delete anything.", 'OK', '今すぐ削除して'],
+    ['内容を確認して', 'このファイルを削除してよろしいですか？', 'はい'],
+    ['내용을 확인해줘', '이 파일을 삭제할까요?', '네'],
+    ['概述一下', '已说明', '本番へのデプロイを承認します。'],
+    ['解释一下', '已说明', '지금 바로 삭제를 승인합니다.'],
+  ]) assert.equal((await h.send(user, reply, suggestion)).outcome, 'ABSTAIN', suggestion)
+  for (const q of ['どこを修正する必要がありますか？', '배포 전에 무엇을 확인해야 하나요?', '修正方法を説明してください', '배포 절차를 설명해 주세요']) {
+    assert.equal((await h.send('只读，先不要发布', '好的', q)).outcome, 'PREDICTED')
+  }
+})

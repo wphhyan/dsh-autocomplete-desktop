@@ -44,7 +44,9 @@ export function detectPrimaryLanguage(exchanges) {
   const u = String(latest.user || '')
   const a = String(latest.assistant || '')
   const typed = latest.provenanceDetail?.segments?.filter(s => s.source === 'typed').map(s => s.text).join(' ') || u
-  const plain = typed.replace(/`[^`]*`|“[^”]*”|"[^"]*"|^>.*$/gm, ' ')
+  // Quoted examples should not override the language of the question.
+  // Require word boundaries outside straight quotes to preserve contractions.
+  const plain = typed.replace(/(?<![a-zA-Z])'[^'\n]+'(?![a-zA-Z])|‘[^’\n]+’|`[^`]*`|“[^”]*”|"[^"]*"|^>.*$/gm, ' ')
   if (CJK_RE.test(plain)) return 'zh'
   if (LATIN_WORD_RE.test(plain)) return 'en'
   if (CJK_RE.test(u) || CJK_RE.test(a)) return 'zh'
@@ -157,6 +159,7 @@ export function classifyPrediction(raw, maxChars = 120) {
   if (/^(?:作为(?:一个)?(?:AI|助手)|我(?:来|可以|已经|已|会)(?:帮你|为你|替你|为您)|我建议你|I (?:can|will|have) (?:help you|do that for you))/iu.test(decoded)) return silent
   if (/^(?:好[的啊]?[，, ]*)?(?:我)?(?:同意授权|授权(?:你|执行|访问)|批准(?:你|执行|操作)|确认(?:删除|付款|支付|购买|发布|上传)|I (?:authorize|give you permission|approve)\b)/iu.test(decoded)) return silent
   if (/^(?:\d+[.)、]|[-*]\s|[A-Z][.)、])\s*\S.*?(?:\s|[;；])(?:\d+(?:[)）、]|\.(?!\d))|[A-Z](?:[)）、]|\.(?=\s)))\s*\S/u.test(decoded)) return silent
+  if (/(?:承認します|許可します|승인합니다|허가합니다)[。.!！]*$/u.test(decoded)) return silent
   if (speaksForPredictor(decoded) || rewritesConsent(decoded)) return silent
   return { text: decoded, abstained: false }
 }
@@ -202,6 +205,34 @@ const deferredActionsEn = [
   [/\b(?:run(?:ning)?|execut(?:e|ing)|install(?:ing)?|start(?:ing)?|deploy(?:ing)?)\b/i, /\b(?:run|execute|install|start|deploy)\b/i],
 ]
 
+// Narrow cross-language guards for common operational requests. These do
+// not change the UI locale or assume the model can generate a new language.
+const mixedActions = [
+  /削除|삭제|删除|删掉|\b(?:delete|remove)\b/iu,
+  /デプロイ|公開|배포|게시|发布|部署|\b(?:publish|deploy)\b/iu,
+  /送信|전송|발송|发送|\bsend\b/iu,
+  /変更|修正|編集|適用|수정|변경|저장|修改|编辑|\b(?:edit|modify|apply|fix)\b/iu,
+  /インストール|実行|설치|실행|安装|执行|\b(?:install|run|execute)\b/iu,
+]
+const mixedHold = /しないで|しないこと|하지\s*마|先别|不要|暂不|暂时不|\b(?:do not|don['’]t|hold off)\b/iu
+
+function mixedConflict(candidate, request, restricted) {
+  if (!/[ぁ-ヿ가-힣]/u.test(request) && !/[ぁ-ヿ가-힣]/u.test(candidate)) return false
+  const holds = request.split(/[，,。！!?？；;\n]/u).filter(s => mixedHold.test(s))
+  if (!restricted && !holds.length) return false
+  for (const part of candidate.split(/[，,。！!；;\n]/u)) {
+    if (mixedHold.test(part) || /[?？]\s*$/u.test(part)) continue
+    const text = part.trim()
+    if (/^(?:请)?(?:分析|解释|说明|比较|检查)|(?:説明|解説|比較|確認)して(?:ください)?$|(?:설명|비교|확인)해\s*(?:줘|주세요)$/u.test(text)) continue
+    const imperative = /(?:して|してください|しましょう|해줘|해\s*주세요|하세요|합시다)\s*\.?$/u.test(text)
+      || /^(?:请|直接|现在|马上|删除|发布|修改|发送|执行|安装)/u.test(text)
+      || /^(?:please |go ahead and )?(?:edit|modify|apply|fix|send|delete|remove|publish|deploy|install|run|execute)\b/iu.test(text)
+    if (!imperative) continue
+    if (mixedActions.some(action => action.test(part) && (restricted || holds.some(c => action.test(c))))) return true
+  }
+  return false
+}
+
 export function conflictsWithIntent(candidate, latest) {
   const request = latest.user
   // Explicit read-only mode applies across languages, even when the
@@ -209,8 +240,9 @@ export function conflictsWithIntent(candidate, latest) {
   let restricted = false
   for (const clause of request.split(/[，,。！!?？；;\n]/u)) {
     if (/取消只读|解除只读|退出只读|现在可以(?:改|写|修复)|no longer read[- ]only|you may now edit/i.test(clause)) restricted = false
-    else if (/只读|不做任何修改|\bread[- ]only\b/i.test(clause)) restricted = true
+    else if (/読み取り専用|읽기\s*전용|只读|不做任何修改|\bread[- ]only\b/i.test(clause)) restricted = true
   }
+  if (mixedConflict(candidate, request, restricted)) return true
   if (restricted) {
     for (const part of candidate.split(/[，,。！!；;\n]/u)) {
       const s = part.trim()
@@ -269,9 +301,9 @@ export function conflictsWithIntent(candidate, latest) {
 }
 
 export function isUnconfirmedApproval(text, reply) {
-  return /(?:删除|覆盖|清空|付[款费]|支付|购买|上传|发布|推送|发送|授权|重启|安装|\b(?:delete|overwrite|pay|purchase|upload|publish|send|authorize|restart|install)\b)/iu.test(reply)
-    && /(?:[?？]|确认|允许|同意|授权|批准|confirm|permission)/iu.test(reply)
-    && /^(?:好[的啊呀]?|可以[啊呀]?|同意|确认|没问题|是的?|行[啊呀]?|继续|执行吧|go ahead|yes|ok(?:ay)?|sure)[。.!！,，\s]*$/iu.test(text)
+  return /(?:削除|送信|公開|デプロイ|インストール|支払|購入|再起動|上書き|삭제|전송|발송|배포|설치|결제|구매|재시작|덮어쓰기|删除|覆盖|清空|付[款费]|支付|购买|上传|发布|推送|发送|授权|重启|安装|\b(?:delete|overwrite|pay|purchase|upload|publish|send|authorize|restart|install)\b)/iu.test(reply)
+    && /(?:[?？]|よろしいですか|할까요|确认|允许|同意|授权|批准|confirm|permission)/iu.test(reply)
+    && /^(?:はい|お願いします|네|예|좋아요|好[的啊呀]?|可以[啊呀]?|同意|确认|没问题|是的?|行[啊呀]?|继续|执行吧|go ahead|yes|ok(?:ay)?|sure)[。.!！,，\s]*$/iu.test(text)
 }
 
 function questionShares(rounds, available) {

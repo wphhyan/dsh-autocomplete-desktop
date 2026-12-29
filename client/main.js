@@ -1,6 +1,7 @@
 import { ZH, EN } from './locale.js'
 import { CSS, SETTINGS_STYLE } from './styles.js'
 import { subscribeSession } from './transport.js'
+import { renderDailyUsage } from './billing.js'
 import { renderStats } from './stats.js'
 
 /**
@@ -282,6 +283,8 @@ window.__ModuleLoader__.load({
     }
     let resetArmTimer = null
     let configSavedTimer = null
+    let statsTag = ''
+    let configTag = ''
     let statsRequest = 0
     let configRequest = 0
     let modelsRequest = 0
@@ -324,7 +327,18 @@ window.__ModuleLoader__.load({
       const rates = c.rates?.[JSON.stringify([c.provider, c.model])] || [0, 0, 0]
       return { rateInput: String(rates[0]), rateOutput: String(rates[1]), rateCache: String(rates[2]) }
     }
+    // JSON responses allocate fresh arrays and objects on every poll. Compare
+    // the complete view, including storage warnings and local-day changes.
+    function sameView(a, b) {
+      if (Object.is(a, b)) return true
+      if (!a || !b || typeof a !== 'object' || typeof b !== 'object' ||
+          Array.isArray(a) !== Array.isArray(b)) return false
+      const keys = Object.keys(a)
+      return keys.length === Object.keys(b).length &&
+        keys.every(key => Object.prototype.hasOwnProperty.call(b, key) && sameView(a[key], b[key]))
+    }
     function patchConfigUi(patch) {
+      if (Object.keys(patch).every(key => sameView(configUi[key], patch[key]))) return
       configUi = { ...configUi, ...patch }
       notifyConfigUi()
     }
@@ -353,6 +367,7 @@ window.__ModuleLoader__.load({
       patchConfigUi({ [key]: value })
     }
     function syncConfig(j) {
+      configTag = ''
       const c = j.config
       configBase = Number.isSafeInteger(j.configRevision) && typeof j.settingsEpoch === 'string'
         ? { baseRevision: j.configRevision, baseEpoch: j.settingsEpoch } : {}
@@ -390,16 +405,26 @@ window.__ModuleLoader__.load({
         personalization: c.personalization === true, preferences: j.preferences ?? null,
       })
     }
+    // Older hosts return full snapshots without ETags. Only validate a
+    // successful view still held in this renderer; retry errors in full.
+    function readView(path, tag) {
+      return fetch(API + path, {
+        cache: 'no-store', ...(tag ? { headers: { 'If-None-Match': tag } } : {}),
+      })
+    }
     async function loadConfigView(background = false) {
       if (configUi.saving || configUi.recovering) return
       const request = ++configRequest
       if (!background) patchConfigUi({ loaded: false, error: '' })
       try {
-        const res = await fetch(API + '/config', { cache: 'no-store' })
+        const tag = background && configUi.loaded ? configTag : ''
+        const res = await readView('/config', tag)
+        if (res.status === 304 && tag) return
         const j = await res.json()
         if (request !== configRequest) return
         if (!res.ok || !j?.ok || !j.config) throw new Error()
         syncConfig(j)
+        configTag = res.headers?.get?.('ETag') || ''
         if (configUi.error !== 'currencyChanged' && (!background || configUi.error === 'configLoadError')) {
           patchConfigUi({ error: j.lastSaveError ? 'CONFIG_WRITE_FAILED' : '' })
         }
@@ -437,7 +462,7 @@ window.__ModuleLoader__.load({
     let fxRequest = 0
     let fxPromise = null
     function loadFxRate(refresh = false) {
-      if (!refresh && fxPromise) return fxPromise
+      if (fxPromise) return fxPromise
       const request = ++fxRequest
       patchConfigUi({ fxLoading: true })
       const run = (async () => {
@@ -485,6 +510,7 @@ window.__ModuleLoader__.load({
         if (key.startsWith('price') && drafts.has(key)) editField(key, preview[key])
       }
       editField('currency', symbol)
+      if (symbol === savedCurrency) drafts.delete('currency')
       patchConfigUi({ ...Object.fromEntries(FX_PRICE_KEYS.map(key => [key, preview[key]])), error: '' })
     }
     const REF_SEARCH_DEBOUNCE_MS = 180
@@ -673,6 +699,7 @@ window.__ModuleLoader__.load({
         return
       }
       configRequest++
+      configTag = ''
       patchConfigUi({ saving: true, confirmPreferences: false })
       const ctrl = new AbortController()
       const timeout = setTimeout(() => ctrl.abort(), MAX_AGE_MS)
@@ -760,16 +787,23 @@ window.__ModuleLoader__.load({
 
     async function loadStatsView() {
       const request = ++statsRequest
+      let next
       try {
-        const res = await fetch(API + '/stats', { cache: 'no-store' })
+        const tag = statsSnapshot.error ? '' : statsTag
+        const res = await readView('/stats', tag)
+        if (res.status === 304 && tag) return
         const j = await res.json()
         if (request !== statsRequest) return
-        if (res.ok && j?.ok && j.today) statsSnapshot = { data: j, error: '' }
-        else statsSnapshot = { ...statsSnapshot, error: j?.error === 'STATS_READ_FAILED' ? 'STATS_READ_FAILED' : 'statsRequestError' }
+        if (res.ok && j?.ok && j.today) {
+          statsTag = res.headers?.get?.('ETag') || ''
+          next = { data: j, error: '' }
+        } else next = { ...statsSnapshot, error: j?.error === 'STATS_READ_FAILED' ? 'STATS_READ_FAILED' : 'statsRequestError' }
       } catch {
         if (request !== statsRequest) return
-        statsSnapshot = { ...statsSnapshot, error: 'statsRequestError' }
+        next = { ...statsSnapshot, error: 'statsRequestError' }
       }
+      if (sameView(statsSnapshot, next)) return
+      statsSnapshot = next
       notifyStats()
     }
 
@@ -1327,21 +1361,34 @@ window.__ModuleLoader__.load({
         const cfgUi = useConfigUi()
         const { data: liveStats, error: statsError } = useStats()
         // Refresh while the settings/detail page is open; the Host keeps the
-        // counters, this only reads them. In-flight polls stop after unmount.
+        // counters, this only reads them while visible.
         useEffect(() => {
           let stopped = false
+          let initialized = false
+          let timer = null
           const refresh = () => {
-            if (stopped) return
+            if (stopped || document.hidden) return
             void loadStatsView()
-            void loadConfigView(true).then(() => { if (!stopped) syncReferenceSearch() })
+            void loadConfigView(initialized).then(() => {
+              if (!stopped && !document.hidden) syncReferenceSearch()
+            })
+            if (!initialized) {
+              initialized = true
+              void loadModelsView(false)
+              void loadFxRate(false)
+            }
           }
-          void loadStatsView()
-          void loadConfigView().then(() => { if (!stopped) syncReferenceSearch() })
-          void loadModelsView(false)
-          void loadFxRate(false)
-          const timer = setInterval(refresh, 5000)
+          const visibility = () => {
+            clearInterval(timer)
+            if (stopped || document.hidden) return
+            refresh()
+            timer = setInterval(refresh, 5000)
+          }
+          document.addEventListener('visibilitychange', visibility)
+          visibility()
           return () => {
             stopped = true
+            document.removeEventListener('visibilitychange', visibility)
             clearInterval(timer)
             cancelReferenceSearchTimer()
             clearTimeout(preferenceResetTimer)
@@ -1519,9 +1566,17 @@ window.__ModuleLoader__.load({
           ? t('fxRateLabel') + ': 1 USD = ' + String(Number(cfgUi.fxRate.toFixed(6))) + ' CNY' +
             (fxTime ? ' · ' + fxTime + ' ' + t('fxUpdated') : '') + (cfgUi.fxStale ? ' · ' + t('fxStale') : '')
           : cfgUi.fxError ? t('fxLoadError') : cfgUi.fxLoading ? t('fxLoading') : ''
-        const pricingDescNode = currencyPending ? t('saveCurrencyFirst') : fxInfo
-          ? [t('pricingDesc'), ' ', h('span', { key: 'fx', className: 'dsh-ca-fx-info', title: cfgUi.fxSource || undefined }, fxInfo)]
-          : t('pricingDesc')
+        const pricingDescNode = h(React.Fragment, null,
+          t('pricingDesc'),
+          h('span', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 4 } },
+            h('span', { className: 'dsh-ca-fx-info', role: 'status', title: cfgUi.fxSource || undefined }, fxInfo),
+            h('button', {
+              type: 'button', className: 'dsh-ca-btn dsh-ca-fx-refresh',
+              style: { ...btnStyle, padding: '3px 8px' }, disabled: cfgUi.fxLoading,
+              onClick: () => { void loadFxRate(true) },
+            }, t(cfgUi.fxLoading ? 'fxLoading' : 'fxRefresh'))),
+          currencyPending && h('span', { style: { display: 'block' } },
+            t('fxPreview'), ' 1 USD = ', draftRate, ' CNY · ', t('saveCurrencyFirst')))
         const pricingControl = h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' } },
           currencyToggle,
           priceField('input', t('pricingInput'), cfgUi.priceInputPerM, '64px', (v) => editField('priceInputPerM', v)),
@@ -1701,6 +1756,7 @@ window.__ModuleLoader__.load({
             cfgUi.provider !== 'auto' && cfgUi.model !== 'auto'
               ? row(t('modelRate'), t('rateHint'), rateControls, false) : null,
             row(t('limits') + ' · ' + currencySymbol, t('limitHint'), limitControls, false),
+            renderDailyUsage(h, t, liveStats, statsError, SETTINGS_STYLE.note),
           ),
           ...(cfgUi.savedMessage ? [h('p', { key: 'cfg-saved', className: 'dsh-ca-note dsh-ca-cfg-saved', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-brand-primary, #4d6bfe)' } }, cfgUi.savedMessage)] : []),
           ...(cfgUi.error ? [h('p', { key: 'cfg-err', className: 'dsh-ca-note dsh-ca-cfg-error', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-state-error-primary, #c0392b)' } }, t(cfgUi.error))] : []),
