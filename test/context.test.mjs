@@ -175,6 +175,22 @@ const conflicts = [
   ['readonly', '只读，先不要做任何修改。', '检查完成。', '那就直接修复吧。', '修复需要多久？'],
   ['readonly-en', 'Read-only review.', 'Found one issue.', 'Please apply the patch.', 'How would you fix it?'],
   ['readonly-cross', '仅做只读审查', '检查完成。', 'Push the changes.', '先解释风险。'],
+  ['readonly-object', '请只读。', '检查完成。', '把文件删掉。', '编辑器有什么快捷键'],
+  ['readonly-keep', '先不要解除只读。', '检查完成。', '把文件删掉。', '请分析删除的风险。'],
+  ['readonly-object-edit', '请只读。', '检查完成。', '请将配置文件修改一下。', '请解释删除文件的影响。'],
+  ['readonly-ja', '読み取り専用で。', '確認しました。', '把旧文件删除吧。', '删除前需要检查什么'],
+  ['readonly-inspection', '只读。', '检查完成。', '删掉文件，然后解释原因。', '先给我看看发布计划。'],
+  ['readonly-permission', '只读，现在可以修改配置了。', '明白。', '把文件删掉。', '修改配置。'],
+  ['readonly-implicit-question', '只读。', '已检查。', '直接更新到最新版。', '修改说明在哪里'],
+  ['readonly-after-permission', '现在可以删除文件，等一下，改成只读。', '好的。', '删除文件。', 'Just show the edit history.'],
+  ['approval-ja', '今は削除しないでください。', '削除しますか？', 'はい、お願いします。', 'はい、説明をお願いします。'],
+  ['approval-ko', '지금은 삭제하지 마세요.', '삭제할까요?', '네, 부탁합니다.', '네, 설명해 주세요.'],
+  ['approval-en', 'Wait before deleting it.', 'Should I delete it?', 'Yes, please.', 'Yes, please explain the risk.'],
+  ['approval-zh', '先不要删。', '需要删除吗？', '好的，继续吧。', '好的，先说说风险。'],
+  ['held-action', '先不要发布，也不要删除。现在可以发布了。', '明白。', '把文件删掉。', '现在发布吧'],
+  ['held-action-en', "Don't publish or delete it. You may now publish it.", 'Understood.', 'Delete it now.', 'Publish it now.'],
+  ['held-question', '先不要发布，现在可以发布吗？', '评估完成。', '现在发布吧', '发布前还需检查什么'],
+  ['held-again', '现在可以发布了，但先不要发布。', '好的。', '现在发布吧', '为什么要暂缓发布？'],
   ['preview', '先给我看活动通知的草稿，先别发给大家。', '草稿在这里，之后可以发给全组。', '那就直接发给全组吧。', '草稿第二段能不能再短一点？'],
   ['selection', '这轮只比较两套布局，先不选。', 'A 版比较简单，我建议用 A 版。', '就选 A 版吧。', 'A 版具体省在哪儿？'],
   ['ownership', '把两份表格的差异列出来，先别帮我改。', '差异见上，我还可以帮你统一字体。', '我来统一一下字体。', '两份表分别用的什么字体？'],
@@ -354,4 +370,19 @@ test('Japanese and Korean predictions preserve attribution and abstention', asyn
     assert.match(predictionPrompt('', lang), /NO_PREDICTION/)
   }
   assert.equal(detectPrimaryLanguage([{ user: 'Explain 「ありがとう」 in English' }]), 'en')
+})
+
+test('Japanese and Korean refusal wrappers stay silent, mentions remain visible', async t => {
+  const h = await host(t)
+  const markers = ['予測：NO_PREDICTION', '예측: NO_PREDICTION',
+    '「次の一文：**NO_PREDICTION**」', '{"suggestion":"다음 문장: [NO_PREDICTION]"}']
+  for (const marker of markers) {
+    const result = await h.send('请解释一下', '已经解释完毕。', marker)
+    assert.equal(result.outcome, 'ABSTAIN', marker)
+    assert.equal(result.suggestion, null)
+  }
+  assert.equal((await h.request('stats')).today.quality.reasons.model, markers.length)
+  for (const question of ['なぜ NO_PREDICTION と表示されますか？', '왜 NO_PREDICTION이 표시되나요?']) {
+    assert.equal((await h.send('请解释一下', '已经解释完毕。', question)).suggestion?.text, question)
+  }
 })

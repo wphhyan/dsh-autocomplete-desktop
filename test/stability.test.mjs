@@ -38,7 +38,7 @@ function fixture(t, { stall, fail, timeoutMs = 2000 } = {}) {
     llm: {
       async prepareCall(config) {
         calls.push(config)
-        if (fail) throw new Error('model unavailable')
+        if (fail) throw Object.assign(new Error('model unavailable'), { code: fail === 'timeout' ? 'ETIMEDOUT' : undefined })
         if (stall === 'prepare') await gate
         return {
           config,
@@ -160,6 +160,7 @@ for (const stall of ['prepare', 'stream']) {
     await tick()
     const late = await poll()
     assert.equal(late.outcome, 'TIMEOUT')
+    assert.deepEqual(late.timeout, { ms: 100, fast: false })
     assert.equal(late.status, 'error')
     assert.equal(late.suggestion, null)
     const { totals } = await request('stats')
@@ -168,6 +169,72 @@ for (const stall of ['prepare', 'stream']) {
     assert.equal(totals.outcomes.PREDICTED, 0)
   })
 }
+
+test('fast timeout reports the actual cap even when settings allow a longer wait', async t => {
+  const { state, poll, request } = fixture(t, { fail: 'timeout', timeoutMs: 25000 })
+  await request('config', { strategy: 'fast' })
+  await state({ init: true, enabled: true, predictOnOpen: true })
+  await poll()
+  await tick()
+  const result = await poll()
+  assert.equal(result.error, 'TIMEOUT')
+  assert.deepEqual(result.timeout, { ms: 6000, fast: true })
+  assert.equal((await request('config')).config.timeoutMs, 25000)
+})
+
+for (const mode of ['undo', 'undo then Esc', 'Esc then undo', 'undo before Tab receipt', 'accept again', 'other window']) {
+  test('Tab attribution: ' + mode, async t => {
+    const { state, poll, request, live } = fixture(t)
+    await state({ init: true, enabled: true, predictOnOpen: true })
+    await poll()
+    await tick()
+    const { settingsEpoch: epoch, suggestion: { id, text } } = await poll()
+    const report = (kind, receipt, extra = {}) => request('provenance', {
+      sessionId: 'a', epoch, suggestionId: id, kind, receipt, ...(kind === 'accept' && { text }), ...extra,
+    })
+    const dismiss = () => request('dismiss', { sessionId: 'a', id, epoch })
+    await request('shown', { sessionId: 'a', id, epoch })
+    if (mode !== 'undo before Tab receipt') await report('accept', 'first')
+    if (mode === 'other window') await report('accept', 'second')
+    if (mode === 'Esc then undo') await dismiss()
+    await report('undo', 'first')
+    if (mode === 'undo then Esc') await dismiss()
+    if (mode === 'accept again') await report('accept', 'second')
+    assert.equal((await report('accept', 'first')).ignored, true)
+    assert.equal((await report('undo', 'second', { epoch: 'expired' })).ignored, true)
+    assert.equal((await report('undo', 'second', { suggestionId: id + 1 })).ignored, true)
+    live()
+    await tick()
+    const { today } = await request('stats')
+    const kept = mode === 'accept again' || mode === 'other window'
+    assert.equal(today.tabs, mode === 'undo before Tab receipt' ? 0 : 1)
+    assert.equal(today.ignored, kept ? 0 : 1)
+    assert.equal(today.acceptedEdited, kept ? 1 : 0)
+    assert.equal(today.resolved, 1)
+  })
+}
+
+test('undo after a strategy change withdraws the old draft without consuming the new suggestion', async t => {
+  const { state, request, poll, live } = fixture(t)
+  await state({ init: true, enabled: true, predictOnOpen: true })
+  await poll()
+  await tick()
+  const { suggestion, settingsEpoch: epoch } = await poll()
+  const target = { sessionId: 'a', epoch, suggestionId: suggestion.id, receipt: 'old' }
+  await request('provenance', { ...target, kind: 'accept', text: suggestion.text })
+  await request('config', { strategy: 'fast' })
+  await poll()
+  await tick()
+  const next = (await poll()).suggestion
+  assert.notEqual(next.id, suggestion.id)
+  await request('provenance', { ...target, kind: 'undo' })
+  assert.equal((await poll()).suggestion.id, next.id)
+  live()
+  await tick()
+  const { today } = await request('stats')
+  assert.equal(today.dropped, 1)
+  assert.equal(today.acceptedEdited, 0)
+})
 
 for (const action of ['dismiss', 'accept before reset', 'accept after reset', 'settings']) {
   test('stats reset excludes earlier suggestions on ' + action, async t => {

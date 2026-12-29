@@ -28,7 +28,7 @@ const dispose = apply({
       yield { type: 'finish', reason: { kind: 'stop' } }
     } }
   } },
-}, { provider: 'fixture', model: 'fake', priceCacheFile: false, fxCacheFile: false,
+}, { provider: 'fixture', model: 'auto/fake', priceCacheFile: false, fxCacheFile: false,
   priceSourceUrl: 'data:application/json,{"data":[]}',
   fxSourceUrl: 'data:application/json,{"base":"USD","rates":{"CNY":7.2}}', configFile: false, statsFile: false, memory: false, contextTurns: 1 })
 const server = createServer((req, res) => {
@@ -145,7 +145,7 @@ try {
   assert.equal((await status()).contextTurns, 1)
   for (const page of [a,b]) await page.locator('.dsh-ca-ghost').filter({ hasText: '继续比较方案1' }).waitFor()
   assert.equal(calls, 1)
-  assert.match(await a.locator('.dsh-ca-toggle').getAttribute('title'), /fixture\/fake/)
+  assert.match(await a.locator('.dsh-ca-toggle').getAttribute('title'), /fixture\/auto\/fake/)
   const stats = async () => (await (await request('stats')).json()).today
   await a.waitForFunction(async () => (await (await fetch('/composer-autocomplete/stats')).json()).today.shown === 1)
   assert.equal((await stats()).shown, 1)
@@ -162,7 +162,9 @@ try {
   await a.locator('textarea').press('Tab')
   assert.equal(await a.locator('textarea').inputValue(), '继续比较方案2')
   await waitForStatus(s => s.sseSubscribers === 1)
+  const undo = a.waitForResponse(r => r.url().endsWith('/provenance') && r.request().postDataJSON().kind === 'undo')
   await a.locator('textarea').press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z')
+  assert.equal((await undo).status(), 200)
   assert.equal(await a.locator('textarea').inputValue(), '')
   await waitForStatus(s => s.sseSubscribers === 2)
   await a.locator('.dsh-ca-ghost').waitFor()
@@ -197,7 +199,8 @@ try {
   const late = await request('dismiss', { method: 'POST', body: JSON.stringify(body) })
   assert.equal((await late.json()).ignored, true)
   assert.equal((await status()).sessions[0].hasSuggestion, true)
-  assert.equal((await stats()).ignored, 0)
+  assert.equal((await stats()).ignored, 1)
+  assert.equal((await stats()).acceptedEdited, 0)
   console.log('Localized errors and stale dismissal passed.')
 
   // Two mounted forms share a Host. An unrelated edit must preserve a limit,
@@ -218,6 +221,24 @@ try {
   const refreshed = a.waitForResponse('**/composer-autocomplete/fx?refresh=1')
   await a.getByRole('button', { name: '刷新汇率' }).click()
   assert.equal((await refreshed).status(), 200)
+  const price = a.locator('.dsh-ca-price-input')
+  const originalPrice = await price.inputValue()
+  await price.fill('')
+  assert.ok(await a.locator('.dsh-ca-pricing-save').isDisabled())
+  await price.fill(originalPrice)
+  const budget = a.locator('.dsh-ca-price-dailyBudget')
+  const originalBudget = await budget.inputValue()
+  const currencies = a.locator('.dsh-ca-currency-btn')
+  const from = await currencies.first().getAttribute('aria-checked') === 'true' ? 0 : 1
+  await budget.fill('1')
+  await currencies.nth(1 - from).click()
+  await a.locator('.dsh-ca-cfg-error').waitFor()
+  await budget.fill(originalBudget)
+  await currencies.nth(1 - from).click()
+  assert.equal(await currencies.nth(1 - from).getAttribute('aria-checked'), 'true')
+  await currencies.nth(from).click()
+  assert.equal(await price.inputValue(), originalPrice)
+  assert.equal(await budget.inputValue(), originalBudget)
   await edit(b, 'timeoutMs', 5000)
   await edit(a, 'dailyCalls', 20)
   assert.ok((await daily.locator('.dsh-ca-dailyDispatched').innerText()).includes('不限'))
@@ -305,6 +326,7 @@ try {
     const saved = a.waitForResponse(r => r.url().endsWith('/config') && r.request().method() === 'POST')
     await strategy.selectOption(mode)
     assert.equal((await (await saved).json()).config.strategy, mode)
+    if (mode === 'fast') await a.getByText(/极速档最多等待 6000 毫秒/).waitFor()
     await b.waitForFunction(value => document.querySelector('.dsh-ca-strategy')?.value === value, mode)
   }
 

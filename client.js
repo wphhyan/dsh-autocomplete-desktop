@@ -87,12 +87,15 @@ const ZH = {
   fxPreview: '当前草稿按此汇率换算',
   limits: '调用限制', limitHint: '每日上限填 0 表示不限。按已上报用量估算，达标后停止后续调用，可能超出预算。清空统计也会重置额度。',
   timeout: '超时 (ms)', candidates: '最多候选', dailyCalls: '每日调用', dailyBudget: '每日预算',
+  fastLimit: '极速档最多等待 6000 毫秒，只用 1 个候选。需要更长时间请切换到均衡档。',
   modelRate: '所选模型单价', rateHint: '与通用价使用相同货币。三项都填 0 恢复通用价。',
   saveLimits: '保存限制',
   DAILY_CALL_LIMIT: '已达到每日调用上限，可在设置中调整或明天再试。',
   DAILY_BUDGET: '已达到每日估算预算，可在设置中调整或明天再试。',
   PRICE_REQUIRED: '启用每日预算后，请填写输入和输出单价。',
   TIMEOUT: '预测超时，请检查网络或调高超时时间。',
+  timeoutFast: '预测超时。极速档本次上限为 {ms} 毫秒，最长 6 秒。需要更长时间可切换到均衡档。',
+  timeoutLimit: '预测超时。本次上限为 {ms} 毫秒，请检查网络或调整超时设置。',
   NO_MODEL: '没有可用模型，请在自动补全设置中选择预测模型。',
   NO_SESSION_MODEL: '尚未确认当前会话的服务商。请等待会话模型就绪，或在自动补全设置中指定模型。',
   NO_RESULT: '未收到预测结果，请稍后再试。',
@@ -291,12 +294,15 @@ const EN = {
   fxPreview: 'Conversion rate for this draft',
   limits: 'Call limits', limitHint: '0 disables daily limits. Reported usage stops subsequent calls after the estimate reaches the budget. Overruns are possible. Resetting statistics resets limits.',
   timeout: 'Timeout (ms)', candidates: 'Candidates', dailyCalls: 'Calls/day', dailyBudget: 'Budget/day',
+  fastLimit: 'Fast allows at most 6000 ms and one candidate. Choose Balanced to allow more time.',
   modelRate: 'Selected model rates', rateHint: 'Uses the same currency. Set all three to 0 for general rates.',
   saveLimits: 'Save limits',
   DAILY_CALL_LIMIT: 'Daily call limit reached. Adjust the limit in Settings or try tomorrow.',
   DAILY_BUDGET: 'Estimated daily budget reached. Adjust the budget in Settings or try tomorrow.',
   PRICE_REQUIRED: 'Set input and output prices to use the daily budget.',
   TIMEOUT: 'Prediction timed out. Check your connection or increase the timeout.',
+  timeoutFast: 'Prediction timed out. Fast used a {ms} ms limit and allows at most 6 seconds. Choose Balanced for a longer timeout.',
+  timeoutLimit: 'Prediction timed out. The limit was {ms} ms. Check your connection or adjust the timeout.',
   NO_MODEL: 'No model available. Select a prediction model in Autocomplete settings.',
   NO_SESSION_MODEL: 'The session provider is unknown. Wait for the session model or select a model in Autocomplete settings.',
   NO_RESULT: 'No prediction received. Try again later.',
@@ -1225,6 +1231,7 @@ window.__ModuleLoader__.load({
       ? JSON.stringify([key, c.provider, c.model]) : key
     let configBase = {}
     let savedCurrency = null
+    let savedFields = {}
     let draftRate = 0
     const moneyField = key => key.startsWith('rate') || key.startsWith('price') || key === 'dailyBudget' || key === 'currency'
     function convertPreview(view, symbol, rate) {
@@ -1234,23 +1241,38 @@ window.__ModuleLoader__.load({
       }
       view.currency = symbol
     }
-    function editField(key, value) {
+    function savedView(symbol) {
+      const view = { ...savedFields }
+      if (symbol !== savedCurrency) convertPreview(view, symbol, draftRate)
+      return view
+    }
+    const validNumber = value => Boolean(value?.trim()) && Number.isFinite(Number(value)) && Number(value) >= 0
+    const sameNumber = (value, saved) => validNumber(value) && Number(value) === Number(saved)
+    const blocksConversion = id => id.startsWith('["rate') || id === 'dailyBudget'
+    function editField(key, value, symbol = configUi.currency) {
       const id = draftKey(key, configUi)
-      drafts.set(id, { value, base: drafts.get(id)?.base ?? configBase })
-      patchConfigUi({ [key]: value })
+      // Compare against the last host snapshot, in the unit shown by the
+      // preview. Empty text is a real draft even if the saved amount is 0.
+      if (key === 'currency' ? value === savedCurrency : sameNumber(value, savedView(symbol)[key])) {
+        drafts.delete(id)
+      } else {
+        drafts.set(id, { value, base: drafts.get(id)?.base ?? configBase })
+      }
+      const unblocked = configUi.error === 'saveCurrencyFirst' && ![...drafts.keys()].some(blocksConversion)
+      patchConfigUi({ [key]: value, ...(unblocked ? { error: '' } : {}) })
     }
     function syncConfig(j) {
       configTag = ''
       const c = j.config
       configBase = Number.isSafeInteger(j.configRevision) && typeof j.settingsEpoch === 'string'
         ? { baseRevision: j.configRevision, baseEpoch: j.settingsEpoch } : {}
-      const view = {
+      savedFields = {
         ...limitsView(c), ...ratesView(c), currency: c.currency === '¥' ? '¥' : '$',
         priceInputPerM: String(c.priceInputPerM ?? 0),
         priceOutputPerM: String(c.priceOutputPerM ?? 0),
         priceCacheReadPerM: String(c.priceCacheReadPerM ?? 0),
       }
-      if (savedCurrency && savedCurrency !== view.currency) {
+      if (savedCurrency && savedCurrency !== savedFields.currency) {
         // A remote switch invalidates numeric drafts expressed in the old unit.
         let discarded = false
         for (const id of drafts.keys()) {
@@ -1258,12 +1280,14 @@ window.__ModuleLoader__.load({
         }
         if (discarded) patchConfigUi({ error: 'currencyChanged' })
       }
-      savedCurrency = view.currency
-      const pending = drafts.get('currency')?.value
-      if (pending && pending !== savedCurrency) convertPreview(view, pending, draftRate)
+      savedCurrency = savedFields.currency
+      const view = savedView(drafts.get('currency')?.value ?? savedCurrency)
       for (const key of Object.keys(view)) {
-        const draft = drafts.get(draftKey(key, c))
-        if (draft) view[key] = draft.value
+        const id = draftKey(key, c)
+        const draft = drafts.get(id)
+        if (!draft) continue
+        if (!j.readError && sameNumber(draft.value, view[key])) drafts.delete(id)
+        else view[key] = draft.value
       }
       const reasoningEfforts = Array.isArray(j.reasoningEfforts) && j.reasoningEfforts.length
         ? j.reasoningEfforts : configUi.reasoningEfforts
@@ -1370,7 +1394,7 @@ window.__ModuleLoader__.load({
     function selectCurrency(symbol) {
       const from = configUi.currency === '¥' ? '¥' : '$'
       if (symbol === from || (symbol !== '$' && symbol !== '¥')) return
-      if ([...drafts.keys()].some(id => id.startsWith('["rate') || id === 'dailyBudget')) {
+      if ([...drafts.keys()].some(blocksConversion)) {
         patchConfigUi({ error: 'saveCurrencyFirst' })
         return
       }
@@ -1379,11 +1403,12 @@ window.__ModuleLoader__.load({
       draftRate = rate
       const preview = { ...configUi }
       convertPreview(preview, symbol, rate)
+      const baseline = savedView(symbol)
       for (const key of FX_PRICE_KEYS) {
-        if (key.startsWith('price') && drafts.has(key)) editField(key, preview[key])
+        if (key.startsWith('price') && drafts.has(key)) editField(key, preview[key], symbol)
+        else preview[key] = baseline[key]
       }
       editField('currency', symbol)
-      if (symbol === savedCurrency) drafts.delete('currency')
       patchConfigUi({ ...Object.fromEntries(FX_PRICE_KEYS.map(key => [key, preview[key]])), error: '' })
     }
     const REF_SEARCH_DEBOUNCE_MS = 180
@@ -1848,6 +1873,13 @@ window.__ModuleLoader__.load({
       }
     }
 
+    // Routing prefixes are valid; never show absolute paths, URLs or traversal segments.
+    function modelLabel(route) {
+      const valid = id => typeof id === 'string' && id.length <= 120 && !/^[A-Za-z]:\//.test(id) &&
+        id.split('/').every(part => /^[\p{L}\p{N}_@][\p{L}\p{N}._@:+-]*$/u.test(part))
+      return valid(route?.provider) && valid(route?.model) ? route.provider + '/' + route.model : ''
+    }
+
     function updateSuggestion(sid, next) {
       if (!sid || !enabled) return
       const prev = suggestions.get(sid)
@@ -1859,9 +1891,7 @@ window.__ModuleLoader__.load({
           prev.expiresAt = expiresAt
           return
         }
-        const { provider, model } = next.resolved || {}
-        const safe = id => typeof id === 'string' && /^[\p{L}\p{N}._@:+-]{1,120}$/u.test(id)
-        const actual = safe(provider) && safe(model) ? provider + '/' + model : ''
+        const actual = modelLabel(next.resolved)
         suggestions.set(sid, { actual, id: next.id, epoch: settingsEpoch, text: next.text, expiresAt })
       } else {
         if (!prev) return
@@ -1879,11 +1909,13 @@ window.__ModuleLoader__.load({
     ])
     function predictionMessage(t, payload) {
       if (!predictionErrors.has(payload.error)) return t('PROVIDER_ERROR')
-      const message = t(payload.error)
+      const limit = payload.timeout?.ms
+      const message = payload.error === 'TIMEOUT' && Number.isSafeInteger(limit) && limit >= 100 && limit <= 120000
+        ? t(payload.timeout.fast === true ? 'timeoutFast' : 'timeoutLimit').replace('{ms}', String(limit))
+        : t(payload.error)
       if (payload.error === 'CONFIG_READ_FAILED' || payload.error === 'STATS_READ_FAILED') return message
-      const { provider, model } = payload.errorModel || {}
-      const validId = id => typeof id === 'string' && /^[\p{L}\p{N}_][\p{L}\p{N}._/@:+-]{0,119}$/u.test(id) && !id.includes('//')
-      return validId(provider) && validId(model) ? message + ' (' + provider + '/' + model + ')' : message
+      const actual = modelLabel(payload.errorModel)
+      return actual ? message + ' (' + actual + ')' : message
     }
     function updateIssue(sid, message, errorId) {
       if (!sid || !enabled) return
@@ -1942,7 +1974,20 @@ window.__ModuleLoader__.load({
       } catch { /* ignore */ }
     }
 
-    function acceptSuggestion(sid) {
+    // Remember only identifiers for the editor that actually accepted Tab.
+    // A submit also empties the editor, so an empty draft alone is not an undo.
+    const insertions = new WeakMap()
+    function retractIfEmpty(editor, target) {
+      if (!target || insertions.get(editor) !== target || !isComposerEmpty(editor)) return
+      insertions.delete(editor)
+      if (target.epoch !== settingsEpoch || privacy.get(target.sessionId)?.active) return
+      fetch(API + '/provenance', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...target, kind: 'undo' }), keepalive: true,
+      }).catch(() => {})
+    }
+
+    function acceptSuggestion(sid, editor) {
       const current = suggestions.get(sid)
       const dom = ghostDom.get(sid)
       if (!current || !dom || !dom.actions) return false
@@ -1964,10 +2009,13 @@ window.__ModuleLoader__.load({
       }
       // Tell the Host this text came from accepting the prediction, so the next
       // real user message can be labelled 采纳未改 / 采纳后修改 instead of 手打.
+      const receipt = globalThis.crypto?.randomUUID?.() ?? Date.now() + '-' + Math.random().toString(36).slice(2)
+      const target = { sessionId: sid, suggestionId: current.id, epoch: current.epoch, receipt }
+      insertions.set(editor, target)
       try {
         fetch(API + '/provenance', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sessionId: sid, kind: 'accept', suggestionId: current.id, epoch: current.epoch, text: current.text }),
+          body: JSON.stringify({ ...target, kind: 'accept', text: current.text }),
           keepalive: true,
         }).catch(() => {})
       } catch { /* ignore */ }
@@ -2450,6 +2498,9 @@ window.__ModuleLoader__.load({
             }, t(cfgUi.fxLoading ? 'fxLoading' : 'fxRefresh'))),
           currencyPending && h('span', { style: { display: 'block' } },
             t('fxPreview'), ' 1 USD = ', draftRate, ' CNY · ', t('saveCurrencyFirst')))
+        const validPrice = value => validNumber(value) && Number(value) <= 1e6
+        const canSavePricing = cfgUi.loaded && !cfgUi.saving &&
+          [cfgUi.priceInputPerM, cfgUi.priceOutputPerM, cfgUi.priceCacheReadPerM].every(validPrice)
         const pricingControl = h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' } },
           currencyToggle,
           priceField('input', t('pricingInput'), cfgUi.priceInputPerM, '64px', (v) => editField('priceInputPerM', v)),
@@ -2457,13 +2508,14 @@ window.__ModuleLoader__.load({
           priceField('cache', t('pricingCacheRead'), cfgUi.priceCacheReadPerM, '64px', (v) => editField('priceCacheReadPerM', v)),
           h('button', {
             type: 'button', className: 'dsh-ca-btn dsh-ca-pricing-save',
-            disabled: !cfgUi.loaded || cfgUi.saving,
+            disabled: !canSavePricing,
             onClick: () => {
+              if (!canSavePricing) return
               void saveRuntimeConfig({
                 currency: currencySymbol,
-                priceInputPerM: Number(cfgUi.priceInputPerM) || 0,
-                priceOutputPerM: Number(cfgUi.priceOutputPerM) || 0,
-                priceCacheReadPerM: Number(cfgUi.priceCacheReadPerM) || 0,
+                priceInputPerM: Number(cfgUi.priceInputPerM),
+                priceOutputPerM: Number(cfgUi.priceOutputPerM),
+                priceCacheReadPerM: Number(cfgUi.priceCacheReadPerM),
               })
             },
             style: { ...btnStyle, background: 'var(--dsw-alias-brand-primary, #111827)', color: 'var(--dsw-alias-bg-layer-1, #ffffff)', border: 0, fontWeight: 500 },
@@ -2474,7 +2526,7 @@ window.__ModuleLoader__.load({
         }, ...fields.map(([key, label]) => priceField(key, t(label), cfgUi[key] ?? '', '80px',
           value => editField(key, value))),
         h('button', { type: 'button', style: btnStyle, disabled: !cfgUi.loaded || cfgUi.saving ||
-          fields.some(([key]) => !cfgUi[key]?.trim() || !Number.isFinite(Number(cfgUi[key])) || Number(cfgUi[key]) < 0),
+          fields.some(([key]) => key.startsWith('rate') ? currencyPending || !validPrice(cfgUi[key]) : !validNumber(cfgUi[key])),
           onClick: submit }, t(saveLabel)))
         const limitFields = [['timeoutMs', 'timeout'], ['maxCandidates', 'candidates'], ['dailyCalls', 'dailyCalls'], ['dailyBudget', 'dailyBudget']]
         const limitControls = controls(limitFields, 'saveLimits', () => saveRuntimeConfig(
@@ -2628,7 +2680,8 @@ window.__ModuleLoader__.load({
             row(pricingTitle, pricingDescNode, pricingControl, false),
             cfgUi.provider !== 'auto' && cfgUi.model !== 'auto'
               ? row(t('modelRate'), t('rateHint'), rateControls, false) : null,
-            row(t('limits') + ' · ' + currencySymbol, t('limitHint'), limitControls, false),
+            row(t('limits') + ' · ' + currencySymbol,
+              (cfgUi.strategy === 'fast' ? t('fastLimit') + ' ' : '') + t('limitHint'), limitControls, false),
             renderDailyUsage(h, t, liveStats, statsError, SETTINGS_STYLE.note),
           ),
           ...(cfgUi.savedMessage ? [h('p', { key: 'cfg-saved', className: 'dsh-ca-note dsh-ca-cfg-saved', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-brand-primary, #4d6bfe)' } }, cfgUi.savedMessage)] : []),
@@ -2782,12 +2835,25 @@ window.__ModuleLoader__.load({
         // Global Tab / Esc handling, active only over a composer that is
         // currently showing one of our ghost suggestions.
         ctx.effect(() => {
+          const onEdit = event => {
+            const editor = event.target
+            if (!insertions.has(editor) || event.isComposing) return
+            if (event.inputType === 'historyUndo' || event.inputType?.startsWith('delete')) {
+              retractIfEmpty(editor, insertions.get(editor))
+            }
+          }
           const onKey = (event) => {
             if (!event || event.defaultPrevented || event.isComposing) return
+            const active = document.activeElement
+            const insertion = insertions.get(active)
+            if (insertion && (event.key === 'Backspace' || event.key === 'Delete' ||
+                ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key?.toLowerCase() === 'z'))) {
+              // DSH's own undo handler can replace content without an input event.
+              setTimeout(() => retractIfEmpty(active, insertion), 0)
+            }
             if (event.altKey || event.ctrlKey || event.metaKey) return
             if (event.key !== 'Tab' && event.key !== 'Escape') return
             if (event.key === 'Tab' && event.shiftKey) return
-            const active = document.activeElement
             if (!active || (active.matches && !active.matches('[contenteditable="true"], textarea'))) return
             let sid = null
             for (const [id, entry] of ghostDom) {
@@ -2799,7 +2865,7 @@ window.__ModuleLoader__.load({
             if (!hasSug && !hasIssue) return
             if (event.key === 'Tab') {
               if (!hasSug || !isComposerEmpty(active)) return
-              if (!acceptSuggestion(sid)) return
+              if (!acceptSuggestion(sid, active)) return
               event.preventDefault()
               event.stopPropagation()
               if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation()
@@ -2807,6 +2873,9 @@ window.__ModuleLoader__.load({
               // Esc is optional: users who prefer Codex semantics can leave
               // Esc to DSH and let the suggestion live until this turn is sent.
               if (!prefs.escDismiss) return
+              if (insertion?.sessionId === sid && insertion.suggestionId === suggestions.get(sid)?.id) {
+                retractIfEmpty(active, insertion)
+              }
               event.preventDefault()
               event.stopPropagation()
               if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation()
@@ -2814,7 +2883,11 @@ window.__ModuleLoader__.load({
             }
           }
           window.addEventListener('keydown', onKey, true)
-          return () => window.removeEventListener('keydown', onKey, true)
+          window.addEventListener('input', onEdit, true)
+          return () => {
+            window.removeEventListener('keydown', onKey, true)
+            window.removeEventListener('input', onEdit, true)
+          }
         })
 
         const ToggleEntry = makeToggle(t)

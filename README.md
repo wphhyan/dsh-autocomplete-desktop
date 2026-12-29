@@ -16,7 +16,9 @@
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-0-10b981.svg?style=flat-square)](./package.json)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-475569.svg?style=flat-square)](./docs/INSTALL.md)
 
-2.3.0 支持 DSH 0.4.0-rc.2。输入日语假名或韩文时自动提示模型使用对应语言。纯汉字、混合语言可能误判，效果取决于模型。界面仍为中英双语。
+2.3.1 支持 DSH 0.4.0-rc.2。输入日语假名或韩文时自动提示模型使用对应语言。纯汉字、混合语言可能误判，效果取决于模型。界面仍为中英双语。
+
+按 Tab 后撤销到空框，或用删除键清空草稿，插件会撤回本次采纳记录。灰字仍可再次采纳。极速档最多等待 6 秒，需要更长时间可切换到均衡档。
 
 [📦 npm 包](https://www.npmjs.com/package/dsh-autocomplete-desktop) · [📥 安装指南](./docs/INSTALL.md) · [📋 更新日志](./CHANGELOG.md) · [🏗️ 架构与接口](./docs/ARCHITECTURE.md) · [🧪 对照实验](./docs/EXPERIMENT.md) · [🐛 反馈问题](https://github.com/wphhyan/dsh-autocomplete-desktop/issues)
 

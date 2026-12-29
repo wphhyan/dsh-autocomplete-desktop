@@ -44,7 +44,7 @@
 | `POST /privacy` | `{sessionId, epoch, privateSession, privacyRevision}` | 退出须匹配当前保护版本。过期返回 409。状态通过会话快照和 SSE 同步，写失败返回 503 并在当前进程保护 |
 | `POST /preferences/reset` | `{action:"reset", epoch}` | 单独清空表达偏好，使旧反馈和使用旧风格的请求失效，不清除质量统计 |
 | `POST /shown` | `{sessionId, id, epoch}` | 可见占位挂载后的展示回执，由宿主按当前建议去重 |
-| `POST /provenance` | `{sessionId, kind:"accept", suggestionId, text, epoch}` | 匹配当前建议并保存采纳快照。迟到或不匹配时返回 `ignored:true` |
+| `POST /provenance` | `{sessionId, kind:"accept", suggestionId, text, epoch, receipt}` 或同一标识下的 `kind:"undo"`（不传正文） | 每次插入独立编号。撤销回执只作用于对应插入，保留同一建议在其他窗口的采纳。兼容旧版无编号采纳。 |
 | `POST /dismiss` | `{sessionId, id, epoch}` 或 `{sessionId, errorId, epoch}` | 分别撤下匹配的建议或错误。缺少目标、过期或不匹配时返回 `ignored:true` |
 | `GET /prices` | 可选 `?refresh=1` | 返回在线查询的 OpenRouter 公开参考价格（美元/百万 tokens），24 小时缓存；源不可达时回退旧缓存并标 `stale:true`，无缓存返回 502 |
 | `GET /prices/match` | `?q=…`，可选 `&provider=…`、`&limit=…` | 对模型名做归一化与关键词模糊匹配（忽略路由前缀、供应商名与日期/构建后缀），返回 `keywords` 和按分值排序的 `candidates`（含完整 id、名称、三项单价、`score`、`matchedTokens`）；复用 24 小时价格缓存，离线时回退旧缓存并标 `stale:true`，无缓存返回 502；`q` 为空或超过 200 字返回 400 |

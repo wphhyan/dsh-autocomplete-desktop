@@ -106,7 +106,10 @@ function providerErrorCode(err) {
 }
 
 function errorFields(error) {
-  return { error: error?.code ?? null, errorId: error?.id ?? null, errorModel: error?.model ?? null }
+  return {
+    error: error?.code ?? null, errorId: error?.id ?? null, errorModel: error?.model ?? null,
+    ...(error?.timeout && { timeout: error.timeout }),
+  }
 }
 
 export const name = 'composer-autocomplete'
@@ -447,7 +450,8 @@ export const apply = (ctx, rawConfig = {}) => {
     const key = keyFor(st)
     const startedAt = Date.now()
     const generationStatsEpoch = statsStore.epoch
-    const plan = predictionPlan(configStore.current, st.exchanges.at(-1), contextTurns, maxInputChars, memoryEnabled)
+    const config = configStore.current
+    const plan = predictionPlan(config, st.exchanges.at(-1), contextTurns, maxInputChars, memoryEnabled)
     const sampleEpoch = learningEnabled() ? learningEpoch : null
     let variant = variantKeyFor(plan.contextTurns, plan.memoryEnabled)
     const timing = { id: randomUUID(), statsEpoch: generationStatsEpoch, first: null }
@@ -477,6 +481,9 @@ export const apply = (ctx, rawConfig = {}) => {
       st.status = 'error'
       const model = candidate ? { provider: candidate.provider, model: candidate.model } : null
       st.error = { code, id: ++idSeq, model }
+      if (code === 'TIMEOUT') {
+        st.error.timeout = { ms: timeoutMs, fast: config.strategy === 'fast' }
+      }
       settle(code === 'TIMEOUT' ? 'TIMEOUT' : 'ERROR')
       warn('prediction failed', { outcome: st.outcome, code, modelCalls })
       notifySession(sid)
@@ -943,12 +950,41 @@ export const apply = (ctx, rawConfig = {}) => {
       const body = await readJsonBody(req)
       const sid = typeof body?.sessionId === 'string' ? body.sessionId : ''
       if (!sid) { sendJson(res, 400, { ok: false, error: 'sessionId is required' }); return }
-      if (body.kind !== 'accept' || typeof body.text !== 'string' || !body.text.trim()) {
+      const undo = body.kind === 'undo'
+      const receipt = body.receipt
+      const scoped = typeof receipt === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(receipt)
+      if ((undo || receipt !== undefined) && !scoped) {
+        return sendJson(res, 400, { ok: false, error: 'Invalid receipt' })
+      }
+      if (!undo && (body.kind !== 'accept' || typeof body.text !== 'string' || !body.text.trim())) {
         sendJson(res, 400, { ok: false, error: 'kind must be "accept" with non-empty text' })
         return
       }
       const st = states.get(sid)
-      const pending = st?.pendingChoice
+      // A model/settings change can withdraw the ghost while its draft
+      // remains editable. Keep undo tied to that original stats bucket.
+      const frozen = undo && st?.acceptedChoice?.suggestionId === body.suggestionId
+        ? st?.acceptedChoice?.origin : null
+      const pending = frozen || st?.pendingChoice
+      // A receipt belongs to one insertion, not the entire session. Remember
+      // revocations even if the matching Tab report is still in flight.
+      if (scoped && (!pending || (pending.resolved && !frozen) || body.epoch !== settingsEpoch ||
+          body.suggestionId !== pending.suggestionId)) {
+        return sendJson(res, 200, { ok: true, ignored: true })
+      }
+      if (undo) {
+        const receipts = pending.receipts ??= new Map()
+        if (!receipts.has(receipt) && receipts.size >= 64) return sendJson(res, 200, { ok: true, ignored: true })
+        receipts.set(receipt, false)
+        if (pending.accepted && !pending.legacyTab && ![...receipts.values()].some(Boolean)) {
+          pending.accepted = false
+          if (st.acceptedChoice?.suggestionId === pending.suggestionId) st.acceptedChoice = null
+          if (pending.resolved && pending.statsEpoch === statsStore.epoch) {
+            statsStore.recordDropped(pending.variantKey, pending.day, pending.group)
+          } else if (pending.dismissed) dismissChoice(pending)
+        }
+        return sendJson(res, 200, { ok: true })
+      }
       const idMatches = body.suggestionId === undefined || body.suggestionId === null
         || (Boolean(pending) && pending.suggestionId === body.suggestionId)
       const lateTab = st?.liveTurn && !st.currentUser && pending && !pending.resolved &&
@@ -963,9 +999,16 @@ export const apply = (ctx, rawConfig = {}) => {
         sendJson(res, 200, { ok: true, ignored: true })
         return
       }
+      if (scoped) {
+        const receipts = pending.receipts ??= new Map()
+        if (receipts.has(receipt) || receipts.size >= 64) return sendJson(res, 200, { ok: true, ignored: true })
+        receipts.set(receipt, true)
+      } else pending.legacyTab = true
       markShown(pending)
-      if (!pending.accepted && pending.statsEpoch === statsStore.epoch) statsStore.mark(pending.variantKey, pending.day, 'tabs', null, pending.group)
+      if (!pending.tabbed && pending.statsEpoch === statsStore.epoch) statsStore.mark(pending.variantKey, pending.day, 'tabs', null, pending.group)
+      pending.tabbed = true
       st.acceptedChoice = {
+        origin: pending,
         text: liveText, at: Date.now(), suggestionId: pending.suggestionId, group: pending.group,
         variantKey: pending.variantKey, day: pending.day, statsEpoch: pending.statsEpoch,
         sampleEpoch: pending.sampleEpoch, length: pending.length,
@@ -1053,6 +1096,16 @@ export const apply = (ctx, rawConfig = {}) => {
       sendJson(res, 200, suggestionPayloadFor(sid))
     })
 
+    function dismissChoice(pending) {
+      if (!pending || pending.resolved) return
+      pending.dismissed = true
+      if (pending.accepted) return
+      markShown(pending)
+      learnChoice(pending, 'ignored')
+      pending.resolved = true
+      if (pending.statsEpoch === statsStore.epoch) statsStore.recordChoice('ignored', 0, pending.variantKey, pending.day, pending.group)
+    }
+
     route('POST', '/composer-autocomplete/dismiss', async (req, res) => {
       const body = await readJsonBody(req)
       const sid = typeof body?.sessionId === 'string' ? body.sessionId : ''
@@ -1068,13 +1121,7 @@ export const apply = (ctx, rawConfig = {}) => {
         st.resolved = null
         st.abstained = false
         changed = true
-        const pending = st.pendingChoice
-        if (pending && !pending.resolved && !pending.accepted) {
-          markShown(pending)
-          learnChoice(pending, 'ignored')
-          pending.resolved = true
-          if (pending.statsEpoch === statsStore.epoch) statsStore.recordChoice('ignored', 0, pending.variantKey, pending.day, pending.group)
-        }
+        dismissChoice(st.pendingChoice)
       } else if (st?.error && body.errorId === st.error.id && body.id === undefined && body.epoch === settingsEpoch) {
         st.status = 'idle'
         st.error = null

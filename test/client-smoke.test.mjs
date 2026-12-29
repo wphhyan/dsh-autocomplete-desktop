@@ -181,7 +181,9 @@ assert.equal(prevented, true, 'Tab default is prevented only when accepted')
 // clearing the draft brings the ghost back. No /dismiss, placeholder entry stays.
 assert.ok(slotRegistrations.some((r) => r.id === ghostReg.id), 'placeholder registration survives accept')
 assert.ok(!fetchLog.some((f) => f.url === '/composer-autocomplete/dismiss'), 'no dismiss sent to host after accept')
-assert.deepEqual(JSON.parse(fetchLog.find(f => f.url === '/composer-autocomplete/provenance').body),
+const { receipt, ...tabReport } = JSON.parse(fetchLog.find(f => f.url === '/composer-autocomplete/provenance').body)
+assert.match(receipt, /^[a-zA-Z0-9_-]{1,64}$/)
+assert.deepEqual(tabReport,
   { sessionId: 's1', kind: 'accept', suggestionId: 7, epoch: state.settingsEpoch, text: '继续测试 B。' })
 assert.equal(button.props['aria-pressed'], true)
 
@@ -737,6 +739,36 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   assert.equal(price('rateInput'), '7.2')
   assert.equal(price('rateOutput'), '14.4')
   assert.equal(price('rateCache'), '0.72')
+  const change = (key, value) => {
+    findNodes(view.tree, n => n.props?.className === 'dsh-ca-input dsh-ca-price-' + key)[0].props.onChange({ target: { value } })
+    view = render(settingsReg.component, {})
+  }
+  const saveButtons = () => findNodes(view.tree, n => n.type === 'button' && flatText(n).includes(':pricingSave'))
+  for (const [key, restored] of [['input', '7.2'], ['output', '14.4'], ['cache', '0.72']]) {
+    for (const invalid of ['', '  ', '-1', 'Infinity', '1000001']) {
+      change(key, invalid)
+      assert.equal(saveButtons()[0].props.disabled, true)
+      saveButtons()[0].props.onClick()
+      assert.equal(savedPost, null, 'invalid general prices must never save as zero')
+    }
+    change(key, '0')
+    assert.equal(saveButtons()[0].props.disabled, false, 'explicit zero is valid')
+    change(key, restored)
+  }
+  // A real edit blocks conversion, but returning to the saved amount
+  // (including an equivalent decimal) must not require a no-op save.
+  for (const [key, restored] of [['dailyBudget', '0.00'], ['rateInput', '7.20']]) {
+    change(key, '1')
+    currency('$').props.onClick()
+    view = render(settingsReg.component, {})
+    assert.equal(currency('¥').props['aria-checked'], true)
+    assert.match(flatText(view.tree), /:saveCurrencyFirst/)
+    change(key, '')
+    if (key === 'rateInput') assert.equal(saveButtons()[1].props.disabled, true)
+    assert.match(flatText(view.tree), /:saveCurrencyFirst/, 'blank is not a saved zero')
+    change(key, restored)
+    assert.doesNotMatch(flatText(view.tree), /:saveCurrencyFirst/)
+  }
   // ¥ → $: divide by the rate (both general and selected-model drafts).
   currency('$').props.onClick()
   view = render(settingsReg.component, {})
@@ -747,6 +779,9 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   assert.equal(price('rateInput'), '1')
   assert.equal(price('rateOutput'), '2')
   assert.equal(price('rateCache'), '0.1')
+  assert.equal(saveButtons()[1].props.disabled, true, 'cannot post model prices in an unsaved currency')
+  change('input', '2')
+  change('input', '1.00')
   assert.match(flatText(view.tree), /:pricingLabel · \$\/[^ ]*:pricingUnit/)
   // $ → ¥: multiply back by the rate.
   currency('¥').props.onClick()
@@ -919,6 +954,10 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   esc()
   assert.ok(!errorHint())
   assert.equal(fetchLog.filter(f => f.url.endsWith('/dismiss')).length, sent, 'no wildcard dismiss to old hosts')
+  pushError({ error: 'TIMEOUT', errorId: 10, timeout: { ms: 6000, fast: true } })
+  assert.match(mountHint().props.title, /:timeoutFast/)
+  pushError({ error: 'TIMEOUT', errorId: 11, timeout: { ms: 1000, fast: false } })
+  assert.match(mountHint().props.title, /:timeoutLimit/)
   pushError({ error: 'AUTH_FAILED', errorId: 13, errorModel: { provider: 'fixture', model: '/Users/private' } })
   assert.doesNotMatch(mountHint().props.title, /private/)
   esc()

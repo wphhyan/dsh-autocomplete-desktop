@@ -16,7 +16,9 @@ After a completed reply, the empty composer suggests your next message in subtle
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-0-10b981.svg?style=flat-square)](./package.json)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-475569.svg?style=flat-square)](./docs/INSTALL.md)
 
-2.3.0 supports DSH 0.4.0-rc.2. Kana and Hangul guide Japanese and Korean predictions. Mixed text or kanji alone can be ambiguous. Results depend on the model. The UI remains Chinese/English.
+2.3.1 supports DSH 0.4.0-rc.2. Kana and Hangul guide Japanese and Korean predictions. Mixed text or kanji alone can be ambiguous. Results depend on the model. The UI remains Chinese/English.
+
+Undoing a Tab insertion back to an empty composer or deleting the entire draft retracts that acceptance. You can still accept the suggestion again. Fast waits up to 6 seconds. Choose Balanced if you need a longer timeout.
 
 [📦 npm Package](https://www.npmjs.com/package/dsh-autocomplete-desktop) · [📥 Install Guide (中文)](./docs/INSTALL.md) · [📋 Changelog](./CHANGELOG.md) · [🏗️ Architecture (中文)](./docs/ARCHITECTURE.md) · [🧪 Experiments (中文)](./docs/EXPERIMENT.md) · [🐛 Report Issue](https://github.com/wphhyan/dsh-autocomplete-desktop/issues)
 

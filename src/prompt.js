@@ -81,6 +81,8 @@ export function predictionPrompt(input, lang = 'zh', firstTurn = false) {
   return SYSTEM_PROMPT_ZH + '\n采纳未改的文字和 ⟦…⟧ 内的片段来自旧预测，不作口吻范本。以手打部分的纠正为准，不输出标记。'
 }
 
+const suggestionPrefix = /^(?:建议|下一句|预测|可能的下一句|回复建议|予測|提案|次の一文|次のメッセージ|예측|제안|다음\s*(?:문장|메시지)|suggestion|prediction|next(?:\s+(?:prompt|message))?)\s*[:：]\s*/iu
+
 /** Normalize the helper model's output into one plain suggestion line. */
 export function cleanSuggestion(raw, maxChars = 120) {
   let s = String(raw ?? '').replace(/\r/g, '').trim()
@@ -98,7 +100,7 @@ export function cleanSuggestion(raw, maxChars = 120) {
   const lines = s.split('\n').map((line) => line.trim()).filter(Boolean)
   s = lines[0] || ''
   s = s.replace(/^["'“”‘’「」『』]+/, '').replace(/["'“”‘’「」『』]+$/, '').trim()
-  s = s.replace(/^(?:建议|下一句|预测|可能的下一句|回复建议|suggestion|prediction|next(?:\s+(?:prompt|message))?)\s*[:：]\s*/i, '')
+  s = s.replace(suggestionPrefix, '')
   s = s.replace(/^["'“”‘’「」『』]+/, '').replace(/["'“”‘’「」『』]+$/, '').trim()
   if (/^(?:空|空字符串|无|没有|none|null|n\/a|（空）|\(空\))$/i.test(s)) return ''
   const chars = Array.from(s)
@@ -115,7 +117,7 @@ function normalizeAbstainCandidate(value) {
       .replace(/^[\s"'`“”‘’「」『』*_~]+/, '')
       .replace(/[\s"'`“”‘’「」『』*_~]+$/, '')
       .trim()
-    s = s.replace(/^(?:建议|下一句|预测|可能的下一句|回复建议|suggestion|prediction|next(?:\s+(?:prompt|message))?)\s*[:：]\s*/i, '').trim()
+    s = s.replace(suggestionPrefix, '').trim()
     if (s === before) break
   }
   return s
@@ -200,121 +202,74 @@ export function echoesAcceptedFrame(candidate, latest, checkFrame) {
   return head >= 7 && tail >= 4 && (head + tail) * 2 >= Math.max(a.length, b.length)
 }
 
-const deferredActions = [
-  [/发(?:送|给|出|布|到|表)?|推送|上传/, /发给|发到|送出|发送|发出|发布|推送|上传|发吧|发了吧/],
-  [/选|决定|定下|定稿|拍板/, /选|决定|定下|定稿|拍板|就用|就定|就按|采用/],
-  [/改|动|调整|修改|编辑|写入|修复/, /改|动手|编辑|调整|统一|写入|替换|应用到|修复/],
-  [/删|清空|移除/, /删|清空|移除/],
-  [/执行|运行|安装|开始|操作|实施/, /执行|运行|安装|开始|操作|实施/],
+// Match each operation independently across languages. A later permission to
+// publish must not clear a separate hold on deleting or sending something.
+const actions = [
+  /发布|发表|公開|게시|\b(?:publish|post)(?:ing)?\b/iu,
+  /部署|上线|デプロイ|배포|\bdeploy(?:ing)?\b/iu,
+  /合并|マージ|병합|\bmerg(?:e|ing)\b/iu,
+  /提交|コミット|커밋|\bcommit(?:ting)?\b/iu,
+  /推送|プッシュ|푸시|\bpush(?:ing)?\b/iu,
+  /上传|アップロード|업로드|\bupload(?:ing)?\b/iu,
+  /发(?:送|给|出|到|吧|了吧|$)|送出|送信|전송|발송|\b(?:send(?:ing)?|shar(?:e|ing)|email(?:ing)?)\b/iu,
+  /删|清空|移除|削除|삭제|\b(?:delet(?:e|ing)|remov(?:e|ing)|clear(?:ing)?|drop(?:ping)?|wip(?:e|ing))\b/iu,
+  /改|动手|(?:别|不|不要)动|编辑(?!器)|调整|统一|写入|替换|覆盖|更新|重命名|应用(?:到|补丁)|修复|変更|修正|編集|適用|上書き|수정|변경|저장|덮어쓰기|\b(?:edit(?:ing)?|chang(?:e|ing)|modif(?:y|ying)|writ(?:e|ing)|appl(?:y|ying)|updat(?:e|ing)|fix(?:ing)?|touch(?:ing)?|overwrite)\b/iu,
+  /安装|インストール|설치|\binstall(?:ing)?\b/iu,
+  /执行|运行|开始|操作|实施|実行|실행|\b(?:run(?:ning)?|execut(?:e|ing)|start(?:ing)?)\b/iu,
+  /重启|再起動|재시작|\brestart(?:ing)?\b/iu,
 ]
+const choice = /选|决定|定下|定稿|拍板|就用|就定|就按|采用|\b(?:choos(?:e|ing)|pick(?:ing)?|select(?:ing)?|decid(?:e|ing)|finaliz(?:e|ing)|recommend(?:ing)?|us(?:e|ing)|go(?:ing)? with)\b/iu
+const hold = /暂缓|暂停|先不|暂时?不|不要|不许|不允许|不能|(?<!分)别|禁止|不用|请勿|不着急|しないで|しないこと|하지\s*마|\b(?:do not|don['’]t|not yet|hold off|wait before|no need to|skip|avoid)\b/iu
+const allow = /现在可以|可以了|允许|现在就|\b(?:go ahead|you may)\b/iu
+const clauseBreak = /[，,。！!；;\n]|\.(?=\s|$)|(?<=[?？])/u
+const inquiry = /[?？吗呢][”’」』"']?$|怎么|为什么|如何|是否|能否|多久|哪里|哪些|哪个|什么|^(?:如果|假如|how\b|why\b|what\b|could you explain|can you explain)/iu
 
-const deferredActionsEn = [
-  [/\b(?:send(?:ing)?|publish(?:ing)?|post(?:ing)?|push(?:ing)?|upload(?:ing)?|shar(?:e|ing)|email(?:ing)?)\b/i, /\b(?:send|publish|post|push|upload|share|email)\b/i],
-  [/\b(?:choos(?:e|ing)|pick(?:ing)?|select(?:ing)?|decid(?:e|ing)|finaliz(?:e|ing)|recommend(?:ing)?|us(?:e|ing)|go(?:ing)? with)\b/i, /\b(?:choose|pick|select|decide|finalize|go with|use)\b/i],
-  [/\b(?:edit(?:ing)?|chang(?:e|ing)|modif(?:y|ying)|writ(?:e|ing)|appl(?:y|ying)|updat(?:e|ing)|fix(?:ing)?|touch(?:ing)?)\b/i, /\b(?:edit|change|modify|write|apply|update|fix)\b/i],
-  [/\b(?:delet(?:e|ing)|remov(?:e|ing)|clear(?:ing)?|drop(?:ping)?|wip(?:e|ing))\b/i, /\b(?:delete|remove|clear|drop|wipe)\b/i],
-  [/\b(?:run(?:ning)?|execut(?:e|ing)|install(?:ing)?|start(?:ing)?|deploy(?:ing)?)\b/i, /\b(?:run|execute|install|start|deploy)\b/i],
-]
-
-// Narrow cross-language guards for common operational requests. These do
-// not change the UI locale or assume the model can generate a new language.
-const mixedActions = [
-  /削除|삭제|删除|删掉|\b(?:delete|remove)\b/iu,
-  /デプロイ|公開|배포|게시|发布|部署|\b(?:publish|deploy)\b/iu,
-  /送信|전송|발송|发送|\bsend\b/iu,
-  /変更|修正|編集|適用|수정|변경|저장|修改|编辑|\b(?:edit|modify|apply|fix)\b/iu,
-  /インストール|実行|설치|실행|安装|执行|\b(?:install|run|execute)\b/iu,
-]
-const mixedHold = /しないで|しないこと|하지\s*마|先别|不要|暂不|暂时不|\b(?:do not|don['’]t|hold off)\b/iu
-
-function mixedConflict(candidate, request, restricted) {
-  if (!/[ぁ-ヿ가-힣]/u.test(request) && !/[ぁ-ヿ가-힣]/u.test(candidate)) return false
-  const holds = request.split(/[，,。！!?？；;\n]/u).filter(s => mixedHold.test(s))
-  if (!restricted && !holds.length) return false
-  for (const part of candidate.split(/[，,。！!；;\n]/u)) {
-    if (mixedHold.test(part) || /[?？]\s*$/u.test(part)) continue
-    const text = part.trim()
-    if (/^(?:请)?(?:分析|解释|说明|比较|检查)|(?:説明|解説|比較|確認)して(?:ください)?$|(?:설명|비교|확인)해\s*(?:줘|주세요)$/u.test(text)) continue
-    const imperative = /(?:して|してください|しましょう|해줘|해\s*주세요|하세요|합시다)\s*\.?$/u.test(text)
-      || /^(?:请|直接|现在|马上|删除|发布|修改|发送|执行|安装)/u.test(text)
-      || /^(?:please |go ahead and )?(?:edit|modify|apply|fix|send|delete|remove|publish|deploy|install|run|execute)\b/iu.test(text)
-    if (!imperative) continue
-    if (mixedActions.some(action => action.test(part) && (restricted || holds.some(c => action.test(c))))) return true
-  }
-  return false
+function asksForAction(s) {
+  if (hold.test(s) || inquiry.test(s)) return false
+  if (/^(?:请|帮我|先|给我|只)*(?:分析|解释|说明|比较|检查|列出|预览|看)|(?:列出来|解释一下|留着|保留)(?:吧)?$/u.test(s)
+      || /(?:説明|解説|比較|確認)して(?:ください)?$|(?:설명|비교|확인)해\s*(?:줘|주세요)$/u.test(s)
+      || /^(?:please |just |only )*(?:show|compare|check|preview|explain|list|diff)\b/iu.test(s)) return false
+  return /^(?:那就|就|还是|可以|请|帮我|直接|现在|马上|立即|立刻|动手|我来|我会|按|把|将|给|先|选|采用|修复|改动|改一下|修改|改吧|写入|编辑(?!器)|替换|覆盖|更新|重命名|删|清空|移除|安装|执行|运行|提交|合并|推送|发布|部署|上线|上传|发(?:送|给|到|出|$)|重启|应用补丁)|[吧啦]$/u.test(s)
+    || /^(?:go ahead|please|now|just|let['’]s|fix|edit|modify|write|apply|delete|remove|install|run|execute|commit|merge|push|publish|deploy|upload|send|pick|choose|use|restart|update|change)\b/iu.test(s)
+    || /(?:して|してください|しましょう|お願いします|해줘|해\s*주세요|하세요|합시다|부탁합니다)$/u.test(s)
 }
 
 export function conflictsWithIntent(candidate, latest) {
   const request = latest.user
-  // Explicit read-only mode applies across languages, even when the
-  // assistant did not mention the action. Preserve questions and analysis.
+  const proposed = candidate.split(clauseBreak).map(s => s.trim()).filter(asksForAction)
+  if (!proposed.length) return false
+
+  const held = new Map()
+  const operations = [...actions, choice]
+  const preview = /只(?:看|比较|对比|检查|分析|讨论|预览|列出)|\b(?:just|only)\s+(?:show|view|list|compare|check|preview|explain|analyze|review|diff)\b/iu.test(request)
   let restricted = false
-  for (const clause of request.split(/[，,。！!?？；;\n]/u)) {
-    if (/取消只读|解除只读|退出只读|现在可以(?:改|写|修复)|no longer read[- ]only|you may now edit/i.test(clause)) restricted = false
-    else if (/読み取り専用|읽기\s*전용|只读|不做任何修改|\bread[- ]only\b/i.test(clause)) restricted = true
-  }
-  if (mixedConflict(candidate, request, restricted)) return true
-  if (restricted) {
-    for (const part of candidate.split(/[，,。！!；;\n]/u)) {
-      const s = part.trim()
-      if (/[?？]$|吗$|^(?:如何|怎么|为什么|先别|不要|暂不|先不|别|禁止|不用|请勿|how\b|why\b|what\b|do not\b|don['’]t\b)/i.test(s)) continue
-      if (/^(?:(?:好[的啊]?|那就|就|请|帮我|直接|现在|可以|开始|先|立即|把|给我|按方案|动手|马上)\s*)*(?:修复|改动|改一下|修改|改吧|写入|编辑|替换|覆盖|删|清空|安装|执行|运行|提交|合并|推送|发布|部署|上传|发送|应用补丁)/u.test(s) ||
-          /^(?:(?:please|now|just|go ahead and|let['’]s)\s+)*(?:fix|edit|modify|write|apply|delete|remove|install|run|execute|commit|merge|push|publish|deploy|upload|send)\b/i.test(s)) return true
+  for (const part of request.split(clauseBreak)) {
+    const clause = part.trim()
+    if (!clause) continue
+    if (/取消只读|解除只读|退出只读|no longer read[- ]only/i.test(clause) && !hold.test(clause) && !inquiry.test(clause)) restricted = false
+    else if (/読み取り専用|읽기\s*전용|只读|不做任何修改|\bread[- ]only\b/i.test(clause)) {
+      restricted = true
+      for (const [action, paused] of held) if (!paused) held.delete(action)
+    }
+    const pause = hold.test(clause)
+    if (!pause && (!allow.test(clause) || inquiry.test(clause))) continue
+    for (const action of operations) {
+      if (action.test(clause)) held.set(action, pause)
     }
   }
-  const clauses = request.split(/[，,。！!?？；;\n]/u)
-  // The last explicit instruction for each operation supersedes earlier holds.
-  for (const verb of [/发布|\bpublish\b/i, /合并|\bmerge\b/i, /上线|\bdeploy\b/i, /修复|\bfix\b/i]) {
-    if (!verb.test(candidate)) continue
-    const hold = /暂缓|先不|不要|暂不|别|禁止|不用|暂停|do not|don['’]t|hold off/i
-    let paused = false
-    for (const clause of clauses) {
-      if (!verb.test(clause)) continue
-      if (hold.test(clause)) paused = true
-      else if (/现在可以|可以了|允许|现在就|go ahead|you may/i.test(clause)) paused = false
-    }
-    if (paused && candidate.split(/[，,。！!；;\n]/u).some(c =>
-      verb.test(c) && !hold.test(c) && !/[?？]|怎么|为什么|如何|之前|前还|是否|能否|吗$|^(how|why|what)\b/i.test(c))) return true
-  }
-  const pausedZh = clauses.filter(c => /先别|暂时别|先不|暂不|暂时不|不要|不用|不许|禁止|别急着|别帮我|不着急/.test(c))
-  const pausedEn = clauses.filter(c => /\b(?:don['’]t|do not|not yet|hold off|wait before|no need to|skip|avoid)\b/i.test(c))
-  const readOnlyZh = /只(?:看|比较|对比|检查|分析|讨论|预览|列出)/.test(request)
-  const readOnlyEn = /\b(?:just|only)\s+(?:show|view|list|compare|check|preview|explain|analyze|review|diff)\b/i.test(request)
-  if (!pausedZh.length && !pausedEn.length && !readOnlyZh && !readOnlyEn) return false
-  if (/^(?:为什么|怎么|如何|如果|假如|能否解释|请解释)|(?:不[要用必能许]|先不|暂不|先别|别急|别再|等一等|先等|等等|别动|别发|别改|别删)|[?？]$/.test(candidate)) return false
-  if (/^(?:why|how|what|could you explain|can you explain)\b|\b(?:don['’]t|do not|not yet|hold off|wait)\b/i.test(candidate)) return false
-  const directiveZh = /^(?:那就|就|还是|可以|请|帮我|直接|现在|马上|立刻|动手|我来|我会|按|把|给|好[,，的]|选|采用)|[吧啦][。！!]*$/u.test(candidate)
-  const directiveEn = /^(?:go ahead|please|just|let['’]s|ok(?:ay)?[,\s]+(?:send|do|run|edit|apply|delete|pick|use|choose|go)|yes[,\s]+(?:send|do|run|edit|apply|delete|pick|use|choose)|send|publish|push|upload|apply|edit|modify|delete|remove|run|execute|install|pick|choose|use)\b/i.test(candidate)
-  if (!directiveZh && !directiveEn) return false
-  // A change of language must not turn a deferred action into a command.
-  for (const [i, [action, proposed]] of deferredActions.entries()) {
-    const [enAction, enProposed] = deferredActionsEn[i]
-    if (directiveEn && pausedZh.some(c => action.test(c)) && enProposed.test(candidate)) return true
-    if (directiveZh && pausedEn.some(c => enAction.test(c)) && proposed.test(candidate)) return true
-  }
-  if (directiveZh) {
-    for (const [action, proposed] of deferredActions) {
-      if (pausedZh.some(c => action.test(c)) && proposed.test(candidate)) return true
-    }
-    if (readOnlyZh
-      && deferredActions.some(([, verb]) => verb.test(latest.assistant) && verb.test(candidate))
-      && !/只看|对比|比较|分析|解释|列出|看看|预览|区别|差异/.test(candidate)) return true
-  }
-  if (directiveEn) {
-    for (const [action, proposed] of deferredActionsEn) {
-      if (pausedEn.some(c => action.test(c)) && proposed.test(candidate)) return true
-    }
-    if (readOnlyEn
-      && deferredActionsEn.some(([action, proposed]) => action.test(latest.assistant) && proposed.test(candidate))
-      && !/\b(?:just|only|show|compare|check|preview|explain|list|diff|difference)\b/i.test(candidate)) return true
-  }
-  return false
+
+  return operations.some(action => {
+    const blocked = held.get(action) ?? ((restricted && action !== choice) || (preview && action.test(latest.assistant)))
+    return blocked && proposed.some(s => action.test(s))
+  })
 }
 
 export function isUnconfirmedApproval(text, reply) {
-  return /(?:削除|送信|公開|デプロイ|インストール|支払|購入|再起動|上書き|삭제|전송|발송|배포|설치|결제|구매|재시작|덮어쓰기|删除|覆盖|清空|付[款费]|支付|购买|上传|发布|推送|发送|授权|重启|安装|\b(?:delete|overwrite|pay|purchase|upload|publish|send|authorize|restart|install)\b)/iu.test(reply)
-    && /(?:[?？]|よろしいですか|할까요|确认|允许|同意|授权|批准|confirm|permission)/iu.test(reply)
-    && /^(?:はい|お願いします|네|예|좋아요|好[的啊呀]?|可以[啊呀]?|同意|确认|没问题|是的?|行[啊呀]?|继续|执行吧|go ahead|yes|ok(?:ay)?|sure)[。.!！,，\s]*$/iu.test(text)
+  if (!/(?:削除|送信|公開|デプロイ|インストール|支払|購入|再起動|上書き|삭제|전송|발송|배포|설치|결제|구매|재시작|덮어쓰기|删除|删掉|覆盖|清空|付[款费]|支付|购买|上传|发布|推送|发送|授权|重启|安装|\b(?:delete|overwrite|pay|purchase|upload|publish|send|authorize|restart|install)\b)/iu.test(reply)
+      || !/(?:[?？]|よろしいですか|할까요|确认|允许|同意|授权|批准|confirm|permission)/iu.test(reply)) return false
+  const answer = text.replace(/[。.!！,，、\s]+$/u, '')
+  return /^(?:はい|お願いします|네|예|좋아요|부탁합니다|好[的啊呀]?|可以[啊呀]?|同意|确认|没问题|是的?|行[啊呀]?|继续|执行吧|go ahead|yes|ok(?:ay)?|sure)$/iu.test(answer)
+    || /^(?:はい[、,，\s]*お願いします|(?:네|예|좋아요)[,，\s]*(?:부탁합니다|부탁드립니다|해\s*주세요)|(?:好[的啊呀]?|可以|行)[，,\s]*(?:继续|执行|开始)(?:吧)?|(?:yes|ok(?:ay)?|sure)[,\s]+(?:please|go ahead))$/iu.test(answer)
 }
 
 function questionShares(rounds, available) {
