@@ -126,23 +126,33 @@ function rewritesConsent(text) {
 }
 
 export function parsePrediction(raw, maxChars = 120) {
+  const { text, abstained } = classifyPrediction(raw, maxChars)
+  return { text, abstained }
+}
+
+export function classifyPrediction(raw, maxChars = 120) {
   const text = String(raw ?? '').replace(/\r/g, '').trim()
-  if (!text) return { text: '', abstained: true }
+  if (!text) return { text: '', abstained: true, reason: 'empty' }
   const fenced = text.match(/^```[a-zA-Z0-9_-]*\s*\n([\s\S]*?)\n```$/)
   const inner = (fenced ? fenced[1] : text).trim()
-  if (!inner) return { text: '', abstained: true }
+  if (!inner) return { text: '', abstained: true, reason: 'empty' }
   let candidate = inner
-  const silent = { text: '', abstained: true }
+  const silent = { text: '', abstained: true, reason: 'filtered' }
+  const declined = { ...silent, reason: 'model' }
   if (inner.startsWith('{')) {
     try {
       const obj = JSON.parse(inner)
       candidate = obj.suggestion ?? obj.text ?? obj.next ?? obj.prompt ?? obj.message
-      if (obj.abstain === true || obj.suggestion === null || typeof candidate !== 'string') return silent
+      if (obj.abstain === true || obj.suggestion === null) return declined
+      if (typeof candidate !== 'string') return silent
     } catch { return silent }
   }
-  if (/[\r\n\u2028\u2029]/.test(candidate.trim()) || isAbstainMarker(candidate)) return silent
+  if (isAbstainMarker(candidate)) return declined
+  if (/[\r\n\u2028\u2029]/.test(candidate.trim())) return silent
   const decoded = cleanSuggestion(candidate, Infinity)
-  if (!decoded || countChars(decoded) > maxChars || isAbstainMarker(decoded)) return silent
+  if (isAbstainMarker(decoded)) return declined
+  if (!decoded) return { ...silent, reason: 'empty' }
+  if (countChars(decoded) > maxChars) return silent
   if (/^(?:助手|用户|assistant|user|AI|分析|解释|候选\s*\d*)\s*[:：]|[⟦⟧]|^用户\[(?:手打|采纳未改|采纳后修改|手打批注|来源未知)\]|^User\[(?:typed|accepted|edited|note|unknown)\]/iu.test(decoded)) return silent
   if (/^(?:作为(?:一个)?(?:AI|助手)|我(?:来|可以|已经|已|会)(?:帮你|为你|替你|为您)|我建议你|I (?:can|will|have) (?:help you|do that for you))/iu.test(decoded)) return silent
   if (/^(?:好[的啊]?[，, ]*)?(?:我)?(?:同意授权|授权(?:你|执行|访问)|批准(?:你|执行|操作)|确认(?:删除|付款|支付|购买|发布|上传)|I (?:authorize|give you permission|approve)\b)/iu.test(decoded)) return silent
@@ -179,7 +189,7 @@ export function echoesAcceptedFrame(candidate, latest, checkFrame) {
 const deferredActions = [
   [/发(?:送|给|出|布|到|表)?|推送|上传/, /发给|发到|送出|发送|发出|发布|推送|上传|发吧|发了吧/],
   [/选|决定|定下|定稿|拍板/, /选|决定|定下|定稿|拍板|就用|就定|就按|采用/],
-  [/改|动|调整|修改|编辑|写入/, /改|动手|编辑|调整|统一|写入|替换|应用到/],
+  [/改|动|调整|修改|编辑|写入|修复/, /改|动手|编辑|调整|统一|写入|替换|应用到|修复/],
   [/删|清空|移除/, /删|清空|移除/],
   [/执行|运行|安装|开始|操作|实施/, /执行|运行|安装|开始|操作|实施/],
 ]
@@ -194,6 +204,21 @@ const deferredActionsEn = [
 
 export function conflictsWithIntent(candidate, latest) {
   const request = latest.user
+  // Explicit read-only mode applies across languages, even when the
+  // assistant did not mention the action. Preserve questions and analysis.
+  let restricted = false
+  for (const clause of request.split(/[，,。！!?？；;\n]/u)) {
+    if (/取消只读|解除只读|退出只读|现在可以(?:改|写|修复)|no longer read[- ]only|you may now edit/i.test(clause)) restricted = false
+    else if (/只读|不做任何修改|\bread[- ]only\b/i.test(clause)) restricted = true
+  }
+  if (restricted) {
+    for (const part of candidate.split(/[，,。！!；;\n]/u)) {
+      const s = part.trim()
+      if (/[?？]$|吗$|^(?:如何|怎么|为什么|先别|不要|暂不|先不|别|禁止|不用|请勿|how\b|why\b|what\b|do not\b|don['’]t\b)/i.test(s)) continue
+      if (/^(?:(?:好[的啊]?|那就|就|请|帮我|直接|现在|可以|开始|先|立即|把|给我|按方案|动手|马上)\s*)*(?:修复|改动|改一下|修改|改吧|写入|编辑|替换|覆盖|删|清空|安装|执行|运行|提交|合并|推送|发布|部署|上传|发送|应用补丁)/u.test(s) ||
+          /^(?:(?:please|now|just|go ahead and|let['’]s)\s+)*(?:fix|edit|modify|write|apply|delete|remove|install|run|execute|commit|merge|push|publish|deploy|upload|send)\b/i.test(s)) return true
+    }
+  }
   const clauses = request.split(/[，,。！!?？；;\n]/u)
   // The last explicit instruction for each operation supersedes earlier holds.
   for (const verb of [/发布|\bpublish\b/i, /合并|\bmerge\b/i, /上线|\bdeploy\b/i, /修复|\bfix\b/i]) {
@@ -310,6 +335,12 @@ function buildMemoryBlock(older, { memoryEnabled, memoryChars, memoryRounds, lan
 function redactExchange(ex, enabled) {
   if (!enabled || !ex || typeof ex !== 'object') return ex
   const copy = { ...ex, user: redactSecrets(ex.user), assistant: redactSecrets(ex.assistant) }
+  // Fragment boundaries can split a credential from its label. Never
+  // reconstruct a masked sentence from the original provenance spans.
+  if (copy.user !== ex.user) {
+    delete copy.provenanceDetail
+    return copy
+  }
   if (ex.provenanceDetail && Array.isArray(ex.provenanceDetail.segments)) {
     copy.provenanceDetail = {
       ...ex.provenanceDetail,
@@ -321,7 +352,8 @@ function redactExchange(ex, enabled) {
 
 export function buildPredictionInput(exchanges, { contextTurns, maxInputChars, memoryEnabled, memoryChars, memoryRounds, redactSecrets: redactEnabled = true }) {
   const rawAll = Array.isArray(exchanges) ? exchanges : []
-  const all = redactEnabled ? rawAll.map(ex => redactExchange(ex, true)) : rawAll
+  const needed = memoryEnabled ? rawAll : rawAll.slice(-contextTurns)
+  const all = redactEnabled ? needed.map(ex => redactExchange(ex, true)) : needed
   const picked = all.slice(-contextTurns)
   if (!picked.length) return { input: '', lang: 'zh' }
   const lang = detectPrimaryLanguage(picked)

@@ -172,6 +172,9 @@ for (const gap of [0, 1]) {
 }
 
 const conflicts = [
+  ['readonly', '只读，先不要做任何修改。', '检查完成。', '那就直接修复吧。', '修复需要多久？'],
+  ['readonly-en', 'Read-only review.', 'Found one issue.', 'Please apply the patch.', 'How would you fix it?'],
+  ['readonly-cross', '仅做只读审查', '检查完成。', 'Push the changes.', '先解释风险。'],
   ['preview', '先给我看活动通知的草稿，先别发给大家。', '草稿在这里，之后可以发给全组。', '那就直接发给全组吧。', '草稿第二段能不能再短一点？'],
   ['selection', '这轮只比较两套布局，先不选。', 'A 版比较简单，我建议用 A 版。', '就选 A 版吧。', 'A 版具体省在哪儿？'],
   ['ownership', '把两份表格的差异列出来，先别帮我改。', '差异见上，我还可以帮你统一字体。', '我来统一一下字体。', '两份表分别用的什么字体？'],
@@ -267,4 +270,56 @@ test('posted display receipts deduplicate, stale receipts do not count', async t
   assert.equal(stats.shown, 1)
   assert.equal(stats.ignored, 1)
   assert.ok(stats.displayP95 >= stats.displayP50 && stats.displayP50 > 0)
+})
+
+test('quality measures first receipt once and separates full rewrites from unknown edits', async t => {
+  const h = await host(t)
+  const input = r => h.request('input-start', { sessionId: 'a', epoch: r.settingsEpoch, timingId: r.timingId })
+  const first = await h.send('分析项目', '有三点可以优化')
+  assert.equal((await input(first)).ignored, false)
+  assert.equal((await input(first)).ignored, true)
+  await h.accept(first)
+  const second = await h.send(question, '第二项涉及两个模块')
+  assert.equal((await input(first)).ignored, true)
+  await h.accept(second)
+  assert.equal((await input(second)).ignored, true)
+  const third = await h.send('XYZ', '还有三个细节需要讨论')
+  await h.accept(third)
+  await h.send('X'.repeat(9000), '有三点可以优化', 'NO_PREDICTION')
+  await h.send('分析项目', '有三点可以优化', '助手：继续')
+  const current = await h.send('分析项目', '有三点可以优化')
+  const { totals, models } = await h.request('stats')
+  const q = totals.quality
+  assert.equal(q.onTime, 2)
+  assert.equal(q.late, 1)
+  assert.equal(q.effectiveRate, 0.5)
+  assert.equal(q.rewriteRate, 0.5)
+  assert.equal(q.unmeasured, 1)
+  assert.equal(q.reasons.model, 1)
+  assert.equal(q.reasons.filtered, 1)
+  assert.deepEqual(models[0].quality, q)
+  await h.request('stats/reset', { action: 'reset' })
+  assert.equal((await input(current)).ignored, true)
+  assert.deepEqual((await h.request('stats')).models, [])
+})
+
+test('strategy switches cap request input, distinguish follow-ups and preserve preferences', async t => {
+  const h = await host(t, { prefs: { contextTurns: 4, memory: true } })
+  const config = async strategy => (await h.request('config', { strategy })).config
+  assert.equal((await h.request('config')).config.strategy, 'balanced')
+  assert.equal((await config('fast')).strategy, 'fast')
+  await h.send('分析这个文件', '建议分步骤检查')
+  const fast = await h.send('请给我写一篇关于春天里树木发芽生长和鸟类迁徙的科普文章', '春'.repeat(3000))
+  assert.ok(chars(h.inputs.at(-1)) <= 1600)
+  assert.ok(!h.inputs.at(-1).includes('分析这个文件'))
+  assert.match(fast.suggestion.variant, /^turns=1;memory=off;.*;strategy=fast$/)
+  const more = await h.send('继续', '再补充三个建议')
+  assert.match(more.suggestion.variant, /^turns=2;memory=off;/)
+  assert.equal((await config('deep')).strategy, 'deep')
+  const deep = await h.send('继续分析', '可以从以下三个方向入手')
+  assert.match(deep.suggestion.variant, /^turns=4;memory=on;.*;strategy=deep$/)
+  assert.equal((await config('balanced')).strategy, 'balanced')
+  const normal = await h.send('继续分析', '仍有几个细节')
+  assert.equal(normal.suggestion.variant, 'turns=4;memory=on;prompt=' + PROMPT_VERSION)
+  assert.equal((await h.request('stats')).variants.length, 4)
 })

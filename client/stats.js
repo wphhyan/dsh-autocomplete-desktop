@@ -1,0 +1,178 @@
+export function renderStats({
+  React, t, ui, liveStats, statsError, SETTINGS_STYLE, VARIANT_KEY_RE, setStatsScope, onReset,
+}) {
+  const h = React.createElement
+  // ---- prediction quality panel (today + per-variant breakdown) ----
+  const pct = (rate) => (typeof rate === 'number' && Number.isFinite(rate) ? (rate * 100).toFixed(1) + '%' : '—')
+  const fmtMs = (value) => (typeof value === 'number' && Number.isFinite(value) ? Math.round(value) + ' ms' : '—')
+  const formatVariant = (key) => {
+    const m = VARIANT_KEY_RE.exec(String(key || ''))
+    if (!m) return String(key || '')
+    return t(m[4] || 'balanced') + ' · ' + t('variantTurns') + ' ' + m[1] + ' · ' + (m[2] === 'on' ? t('memoryOn') : t('memoryOff')) + ' · ' + m[3]
+  }
+  const activeBucket = liveStats
+    ? (ui.scope === 'totals' ? (liveStats.totals || liveStats.today || null) : (liveStats.today || null))
+    : null
+  const statCell = (key, label, value) => h('div', {
+    key, className: 'dsh-ca-stat',
+    style: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 },
+  },
+    h('span', { key: 'label', style: { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary, inherit)' } }, label),
+    h('span', { key: 'value', style: { fontSize: '18px', lineHeight: '26px', fontWeight: 600, color: 'var(--dsw-alias-label-primary, inherit)', overflowWrap: 'anywhere' } }, value),
+  )
+  const costText = (() => {
+    if (!activeBucket) return '—'
+    if (!liveStats.pricing || !liveStats.pricing.configured) return t('statsCostUnset')
+    const v = activeBucket.costPer1000
+    if (typeof v !== 'number' || !Number.isFinite(v)) return '—'
+    return String(liveStats.currency || '') + (v > 0 && v < 0.01 ? v.toFixed(6) : v.toFixed(4))
+  })()
+  const mutedText = { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary, inherit)' }
+  let statsContent
+  if (!activeBucket) {
+    statsContent = h('div', { style: { ...mutedText, padding: '14px 0' } },
+      statsError ? t(statsError) : t('statsNoVariants'))
+  } else {
+    const outcomes = activeBucket.outcomes || {}
+    const variants = Array.isArray(liveStats.variants) ? liveStats.variants : []
+    const tokenInfo = activeBucket.tokens || {}
+    const cacheRead = tokenInfo.cacheRead || 0
+    const cacheWrite = tokenInfo.cacheWrite || 0
+    const totalInput = (tokenInfo.input || 0) + cacheRead + cacheWrite
+    const tokenLine = t('statsTokensIn') + ' ' + totalInput
+      + (cacheRead || cacheWrite ? ' (' + t('statsCacheRead') + ' ' + cacheRead + ' · ' + t('statsCacheWrite') + ' ' + cacheWrite + ')' : '')
+      + ' · ' + t('statsTokensOut') + ' ' + (tokenInfo.output || 0)
+    const q = activeBucket.quality
+    const rates = ['effectiveRate', 'rewriteRate', 'meanRetention', 'onTimeRate']
+    const qualityValues = row => {
+      const counts = [row.resolved, row.accepted, row.accepted, row.timingSamples]
+      return rates.map((key, i) => pct(row[key]) + ' (' + counts[i] + ')')
+    }
+    const charCost = row => row.costPer1000Chars == null ? '—' : liveStats.currency + row.costPer1000Chars
+    const tableRow = (key, tag, cells) => h('tr', { key }, ...cells.map((value, i) =>
+      h(tag, { key: i, style: { textAlign: i ? 'right' : 'left', padding: '4px 8px', whiteSpace: 'nowrap' } }, value)))
+    statsContent = h(React.Fragment, null,
+      q && h(React.Fragment, null,
+        h('div', { className: 'dsh-ca-stats-grid', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(145px,1fr))', gap: 8 } },
+          ...qualityValues(q).map((value, i) => statCell(rates[i], t(rates[i]), value)),
+          statCell('unknownQuality', t('unknownQuality'), String(q.unmeasured)),
+          statCell('charCost', t('charCost'), charCost(q))),
+        h('p', { style: mutedText }, t('qualityNote')),
+        h('div', null, t('reasonTitle') + ' · ' + q.classified + ' / ' + q.predictions),
+        h('p', { style: mutedText }, ['local', 'model', 'filtered', 'empty', 'truncated'].map((key, i) =>
+          t('reasonNames').split('|')[i] + ' ' + q.reasons[key] + ' (' + pct(q.predictions ? q.reasons[key] / q.predictions : null) + ')').join(' · ')),
+        liveStats.models?.length > 0 && h('details', { style: { marginBottom: 12 } },
+          h('summary', { style: { cursor: 'pointer' } }, t('modelTitle')),
+          h('div', { style: { overflowX: 'auto', fontSize: 12 } },
+            h('table', null,
+              h('thead', null, tableRow('head', 'th', ['modelTitle', 'callCount', ...rates, 'statsLatency', 'charCost'].map(k => t(k)))),
+              h('tbody', null, ...liveStats.models.map(m => tableRow(m.key, 'td', [
+                m.label, m.dispatched, ...qualityValues(m.quality), fmtMs(m.avgLatencyMs), charCost(m.quality),
+              ]))))))),
+      h('details', { className: 'dsh-ca-usage' },
+        h('summary', { style: { cursor: 'pointer', padding: '10px 0' } }, t('detailsTitle')),
+        h('div', {
+          className: 'dsh-ca-stats-grid',
+          style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '14px 18px', padding: '14px 0 10px' },
+        },
+          statCell('predictions', t('statsPredictions'), String(activeBucket.predictions || 0)),
+          statCell('abstain', t('statsAbstain'), pct(activeBucket.abstainRate)),
+          statCell('samples', t('samples'), activeBucket.resolved ?? '—'),
+          statCell('adoption', t('adoption'), pct(activeBucket.adoptionRate)),
+          statCell('perAdoption', t('perAdoption'), activeBucket.costPerAdoption == null ? '—' : liveStats.currency + activeBucket.costPerAdoption),
+          statCell('unchanged', t('statsUnchanged'), pct(activeBucket.unchangedRate)),
+          statCell('edited', t('statsEdited'), pct(activeBucket.editedRate)),
+          statCell('ignored', t('statsIgnored'), pct(activeBucket.ignoredRate)),
+          statCell('latency', t('statsLatency'), fmtMs(activeBucket.avgLatencyMs)),
+          statCell('saved', t('statsSaved'), (activeBucket.savedChars || 0) + t('statsSavedUnit')),
+          statCell('cost', t('statsCost'), costText),
+          statCell('displayRate', t('displayRate'), pct(activeBucket.displayRate)),
+          statCell('perThousand', t('perThousand'), String(activeBucket.callsPer1000Shown ?? '—')),
+          statCell('shown', t('shown'), String(activeBucket.shown || 0)),
+          statCell('tabs', t('tabs'), String(activeBucket.tabs || 0)),
+          statCell('unseen', t('unseen'), String(activeBucket.unseen || 0)),
+          statCell('retained', t('retained'), activeBucket.shown ? (100 * activeBucket.displaySaved / activeBucket.shown).toFixed(1) : '—'),
+          statCell('delay', t('displayDelay'), fmtMs(activeBucket.displayP50) + ' / ' + fmtMs(activeBucket.displayP95)),
+          statCell('coverage', t('coverage'), (activeBucket.pricedCalls || 0) + ' / ' + (activeBucket.dispatched || 0)),
+          statCell('partialCoverage', t('partialCoverage'), String(activeBucket.partialPricedCalls ?? '—')),
+          statCell('spend', t('spend'), activeBucket.spend == null ? '—' : liveStats.currency + activeBucket.spend),
+          statCell('displayCost', t('displayCost'), activeBucket.costPer1000Shown == null ? '—' : liveStats.currency + activeBucket.costPer1000Shown),
+        ),
+        h('div', { style: mutedText },
+          t('statsOutcomeSuccess') + ' ' + (outcomes.PREDICTED || 0) + ' · ' +
+          t('statsOutcomeAbstain') + ' ' + (outcomes.ABSTAIN || 0) + ' · ' +
+          t('statsOutcomeTimeout') + ' ' + (outcomes.TIMEOUT || 0) + ' · ' +
+          t('statsOutcomeError') + ' ' + (outcomes.ERROR || 0) + ' · ' +
+          t('statsResolved') + ' ' + (activeBucket.resolved || 0) + ' · ' +
+          t('statsDropped') + ' ' + (activeBucket.dropped || 0)),
+        h('div', { style: { ...mutedText, marginTop: '2px' } },
+          tokenLine),
+      ),
+      h('details', {
+        className: 'dsh-ca-stats-variants',
+        style: { borderTop: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.25))', marginTop: '12px', paddingTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px' },
+      },
+        h('summary', { style: { cursor: 'pointer', fontSize: '12px', lineHeight: '18px', fontWeight: 500, color: 'var(--dsw-alias-label-primary, inherit)' } }, t('statsVariants')),
+        variants.length
+          ? variants.map((v) => h('div', {
+            key: v.key, className: 'dsh-ca-stats-variant',
+            style: { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary, inherit)' },
+          }, formatVariant(v.key) + ' — ' +
+            t('samples') + ' ' + v.resolved + ' · ' +
+            t('effectiveRate') + ' ' + pct(v.quality?.effectiveRate) + ' · ' +
+            t('onTimeRate') + ' ' + pct(v.quality?.onTimeRate) + ' · ' +
+            t('adoption') + ' ' + pct(v.adoptionRate) + ' · ' +
+            t('perAdoption') + ' ' + (v.costPerAdoption == null ? '—' : liveStats.currency + v.costPerAdoption) + ' · ' +
+            t('statsPredictions') + ' ' + v.predictions + ' · ' +
+            t('statsAbstain') + ' ' + pct(v.abstainRate) + ' · ' +
+            t('statsUnchanged') + ' ' + pct(v.unchangedRate) + ' · ' +
+            t('statsEdited') + ' ' + pct(v.editedRate) + ' · ' +
+            t('statsIgnored') + ' ' + pct(v.ignoredRate) + ' · ' +
+            t('statsLatency') + ' ' + fmtMs(v.avgLatencyMs) + ' · ' +
+            t('statsSaved') + ' ' + v.savedChars + t('statsSavedUnit')))
+          : h('div', { style: mutedText }, t('statsNoVariants')),
+      ),
+      h('div', {
+        style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap', borderTop: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.25))', marginTop: '12px', padding: '10px 0 12px' },
+      },
+        h('span', { style: { ...mutedText, fontSize: '11px', lineHeight: '16px', flex: '1 1 240px', minWidth: 0 } }, t('statsCostHint')),
+        !liveStats?.storage?.readError && h('button', {
+          type: 'button', className: 'dsh-ca-stats-reset',
+          'data-armed': ui.resetArmed ? '1' : undefined,
+          title: t('statsResetTitle'),
+          onClick: onReset,
+          style: { flex: 'none', padding: '4px 10px', border: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.32))', borderRadius: '8px', background: 'transparent', color: 'var(--dsw-alias-label-secondary, inherit)', font: 'inherit', fontSize: '12px', lineHeight: '18px', cursor: 'pointer' },
+        }, ui.resetArmed ? t('statsResetConfirm') : t('statsReset')),
+      ),
+    )
+  }
+  const statsNotes = []
+  if (statsError && activeBucket) statsNotes.push(t(statsError))
+  const storageError = liveStats?.storage?.readError || liveStats?.storage?.lastSaveError
+  if (storageError && storageError !== statsError) statsNotes.push(t(storageError === 'STATS_READ_FAILED' ? 'STATS_READ_FAILED' : 'STATS_WRITE_FAILED'))
+  if (liveStats && liveStats.storage && liveStats.storage.loadedFromCorrupt) statsNotes.push(t('statsCorruptRecovered'))
+  const scopeControl = h('div', {
+    role: 'tablist', className: 'dsh-ca-stats-scope',
+    style: { ...SETTINGS_STYLE.segments, padding: '2px' },
+  }, [
+    ['today', t('statsScopeToday')],
+    ['totals', t('statsScopeTotals')],
+  ].map(([scopeKey, label]) => {
+    const active = ui.scope === scopeKey
+    return h('button', {
+      key: scopeKey, type: 'button', role: 'tab', 'aria-selected': active,
+      className: 'dsh-ca-seg-btn dsh-ca-scope-' + scopeKey,
+      onClick: () => setStatsScope(scopeKey),
+      style: { ...SETTINGS_STYLE.segment, height: '22px', lineHeight: '22px', padding: '0 8px', ...(active ? SETTINGS_STYLE.segmentActive : null) },
+    }, label)
+  }))
+  return h('section', { tabIndex: -1, className: 'dsh-ca-group dsh-ca-stats-group', style: SETTINGS_STYLE.group },
+    h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' } },
+      h('h3', { className: 'dsh-ca-group-title', style: SETTINGS_STYLE.groupTitle }, ui.scope === 'totals' ? t('statsTitleTotals') : t('statsTitle')),
+      scopeControl,
+    ),
+    h('div', { className: 'dsh-ca-card dsh-ca-stats-card', style: SETTINGS_STYLE.card }, statsContent),
+    ...(statsNotes.length ? [h('p', { key: 'stats-notes', className: 'dsh-ca-note', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-state-error-primary, #c0392b)' } }, statsNotes.join(' · '))] : []),
+    h('p', { className: 'dsh-ca-note', style: SETTINGS_STYLE.note }, t('statsHint')),
+  )
+}

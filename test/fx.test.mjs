@@ -64,7 +64,7 @@ test('fx rate caches on disk, refreshes, falls back across sources and keeps sta
   assert.equal(fallback.stale, false)
   assert.equal(calls.fallback, 1)
   // Both sources down: the on-disk cache is returned as stale.
-  await new Promise(resolve => setTimeout(resolve, 40))
+  await fx.flush()
   const bothDown = async () => ({ ok: false, status: 503 })
   const fx2 = createFxRate({
     fetchImpl: bothDown, sourceUrl: 'https://primary.test/latest', fallbackUrl: 'https://fallback.test/latest', cacheFile,

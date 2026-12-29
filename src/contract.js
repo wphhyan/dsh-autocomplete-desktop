@@ -11,8 +11,8 @@ export const CONTEXT_TURNS_MIN = 1
 export const CONTEXT_TURNS_MAX = 5
 export const CONTEXT_TURNS_DEFAULT = 3
 
-// Variant keys identify a stats bucket: turns=<int>;memory=on|off;prompt=<version>.
-export const VARIANT_KEY_SOURCE = '^turns=(\\d+);memory=(on|off);prompt=([A-Za-z0-9._-]+)$'
+// Variant keys identify a stats bucket: turns=<int>;memory=on|off;prompt=<version> with an optional strategy suffix.
+export const VARIANT_KEY_SOURCE = '^turns=(\\d+);memory=(on|off);prompt=([A-Za-z0-9._-]+)(?:;strategy=(fast|deep))?$'
 export const VARIANT_KEY_RE = new RegExp(VARIANT_KEY_SOURCE)
 
 export function formatVariantKey(turns, memory, promptVersion) {

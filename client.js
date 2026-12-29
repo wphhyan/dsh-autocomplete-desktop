@@ -1,3 +1,802 @@
+// Generated from client/main.js by npm run build:client.
+;(() => {
+'use strict'
+// client/locale.js
+const { ZH, EN } = (() => {
+const ZH = {
+  privacyEnter: '为此会话开启隐私。停止插件预测与学习，清除插件上下文。退出后只从新一轮开始。不会影响主对话。',
+  privacyExit: '退出隐私。仅从新一轮开始，历史对话不会回填到插件。',
+  privacyBlocked: '隐私会话中不会预测。请先退出隐私。',
+  privacySuspended: '不预测', privacyOn: '隐私中', privacyOff: '隐私', privacyTemporary: '临时隐私',
+  privacyPending: '确认中…', privacyUnknown: '⚠ 隐私未确认', privacyFailed: '隐私状态未确认。请先重试开启，再发送敏感信息。',
+  privacyTemporaryWarning: '⚠ 隐私仅本次有效', privacyTemporaryError: '保存失败。当前已停止预测和学习，重启后可能回填历史对话。点击重试保存。',
+  privacyTemporaryExit: '隐私仅本次运行有效，重启后可能回填历史对话。点击退出隐私。',
+  privacyDamaged: '⚠ 隐私文件损坏', privacyDamagedHint: '隐私文件损坏或不可读。插件已停止预测和学习，无法切换。请修复文件并重启。',
+  personalization: '本地表达偏好',
+  personalizationHint: '开启后，插件在非隐私会话中跨会话统计手打消息特征与建议反馈。偏好文件只保存汇总数字。样本充足时向预测模型发送简短的风格提示。关闭后停止学习与使用，保留已有数据。',
+  profileLanguage: 'zh',
+  styleThreshold: '目前不附加风格提示。至少积累 8 条手打样本，且某项特征占比达到 75% 后才会使用。',
+  preferencesSummary: '查看与清除偏好', preferencesSamples: '条手打样本',
+  meanLength: '平均字数', shortRate: '短句占比（≤12 字）', questionRate: '问号结尾', punctuationRate: '句末标点',
+  lengthFeedback: '按建议长度统计 · 已判定 / 有效采纳 / 完全重写',
+  length_short: '短（≤12 字）', length_medium: '中（13–40 字）', length_long: '长（>40 字）',
+  preferencesClearHint: '仅清除偏好，保留质量统计。开关保持开启时，新样本会继续积累。',
+  preferencesClear: '清除表达偏好', preferencesConfirm: '再次点击确认清除', preferencesCleared: '已清除',
+  preferencesResetFailed: '清除未确认，请重试', preferencesTemporary: '偏好仅保留到本次运行结束。',
+  preferencesUnreadable: '无法读取偏好，暂停学习和使用。可在下方清除受损数据。',
+  preferencesWriteFailed: '偏好未能保存，重启后可能丢失。',
+  toggleOffTitle: '自动补全：关（点击开启；每轮回复结束会额外进行一次预测，失败时最多尝试 4 个候选模型；还可选在打开会话时预测）',
+  toggleOnTitle: '自动补全：开（空输入框里的灰色字就是建议；每个会话各自保留自己的建议；Tab 采纳，Esc 忽略；草稿删空会重现，发送或新一轮后才作废；点击关闭）',
+  toggleBusySuffix: '（预测中…）',
+  settingsNav: '自动补全',
+  settingsTitle: '自动补全',
+  settingsGroup: '个性化',
+  billingGroup: '价格与限额', jumpNav: '快速定位', qualityNav: '预测质量', detailsTitle: '调用、用量与费用明细',
+  settingsEnableLabel: '启用自动补全',
+  settingsEnableDesc: '这是全局开关。开启后，气泡按钮只暂停或恢复当前会话，暂停期间的问答仍可用于后续预测。开启后，每轮助手回复结束时会额外进行一次预测，失败时最多尝试 4 个候选模型（“打开会话时预测”由下方单独控制）。',
+  settingsEscLabel: '按 Esc 忽略建议',
+  settingsEscDesc: '开启：灰字显示时按 Esc 立即销毁本轮建议，下一轮才重新预测。关闭：Esc 不处理自动补全，建议只在本轮发送消息或关闭开关时失效（更接近 Codex 的行为）。',
+  settingsOpenLabel: '打开会话时自动补全',
+  settingsOpenDesc: '开启：首次打开一个新会话或旧会话（包括重启 DSH 之后）时，读取该会话最近的已完成对话并预测一次，每个会话各自独立。关闭：只在每轮助手回复结束后预测。',
+  settingsTurnsLabel: '上下文轮数',
+  settingsTurnsDesc: '预测时带上最近几轮完整的「你问 + 助手答」。轮数多会提供更多背景，也可能增加费用，未必猜得更准；可选 1–5 轮，默认 3 轮，总字数仍受 maxInputChars 限制。',
+  turnUnit: '轮',
+  settingsMemoryLabel: '短记忆（本会话早期摘要）',
+  settingsMemoryDesc: '默认开启。在最近几轮之前，再回看本会话最多 6 轮，摘要共 600 字以内。优先保留用户原话，长文截取首尾。摘要在本地提取，无需额外调用模型，但会增加预测时的输入用量。',
+  settingsNote: '设置保存在当前浏览器。连接同一宿主的窗口会同步预测设置。',
+  effectiveRate: '有效采纳率',
+  rewriteRate: '完全重写率',
+  meanRetention: '平均保留率',
+  onTimeRate: '预测赶上率',
+  unknownQuality: '未能判定',
+  charCost: '每千保留字符费用',
+  qualityNote: '从 1.7 起统计。括号内为样本数。有效采纳指发送时保留至少一个建议字符。赶上率按首次展示与开始输入的回执先后估算。— 表示数据不足。',
+  reasonTitle: '留空原因（占预测次数）',
+  reasonNames: '本地跳过|模型拒答|规则过滤|空输出|截断',
+  modelTitle: '模型与请求推理档位（累计）',
+  callCount: '调用次数',
+  statsTitle: '预测质量（今日）',
+  statsTitleTotals: '预测质量（累计）',
+  statsScopeToday: '今日',
+  statsScopeTotals: '累计',
+  statsHint: '只记录数字指标，不保存提示词、建议原文或聊天内容。',
+  statsPredictions: '预测次数',
+  statsAbstain: '主动沉默率',
+  statsUnchanged: '原样采纳率',
+  statsEdited: '修改后采纳率',
+  statsIgnored: '完全忽略率',
+  statsLatency: '平均延迟',
+  statsSaved: '实际节省输入',
+  statsCost: '每千次预测（按通用价重估）',
+  displayRate: '展示率', perThousand: '每千次展示调用数',
+  shown: '实际展示', tabs: '按 Tab 采纳', unseen: '未展示即发送',
+  displayDelay: '展示耗时 P50 / P95', displayCost: '每千次展示估算费用',
+  retained: '每百次展示保留字数', coverage: '已完整计价 / 总调用', partialCoverage: '仅部分计价的调用', spend: '估算费用',
+  limits: '调用限制', limitHint: '每日上限填 0 表示不限。按已上报用量估算，达标后停止后续调用，可能超出预算。清空统计也会重置额度。',
+  timeout: '超时 (ms)', candidates: '最多候选', dailyCalls: '每日调用', dailyBudget: '每日预算',
+  modelRate: '所选模型单价', rateHint: '与通用价使用相同货币。三项都填 0 恢复通用价。',
+  saveLimits: '保存限制',
+  DAILY_CALL_LIMIT: '已达到每日调用上限，可在设置中调整或明天再试。',
+  DAILY_BUDGET: '已达到每日估算预算，可在设置中调整或明天再试。',
+  PRICE_REQUIRED: '启用每日预算后，请填写输入和输出单价。',
+  TIMEOUT: '预测超时，请检查网络或调高超时时间。',
+  NO_MODEL: '没有可用模型，请在自动补全设置中选择预测模型。',
+  NO_SESSION_MODEL: '尚未确认当前会话的服务商。请等待会话模型就绪，或在自动补全设置中指定模型。',
+  NO_RESULT: '未收到预测结果，请稍后再试。',
+  LLM_UNAVAILABLE: '模型服务不可用，请检查 DSH 的模型配置。',
+  AUTH_FAILED: '模型认证失败，请检查服务商的登录状态或密钥。',
+  RATE_LIMITED: '模型请求过于频繁，请稍后再试。',
+  ACCOUNT_QUOTA: '模型服务商额度不足，请检查账户余额或切换模型。',
+  MODEL_UNAVAILABLE: '所选模型不可用，请切换预测模型。',
+  PROVIDER_ERROR: '预测失败，请稍后重试或切换模型。',
+  statsCostUnset: '未填单价',
+  statsResolved: '已结算',
+  statsDropped: '已撤销',
+  statsSavedUnit: ' 字',
+  statsTokensIn: '输入 tokens（含缓存）',
+  statsTokensOut: '输出 tokens',
+  statsCacheRead: '缓存读',
+  statsCacheWrite: '缓存写',
+  statsOutcomeSuccess: '正常预测',
+  statsOutcomeAbstain: '主动沉默',
+  statsOutcomeTimeout: '超时',
+  statsOutcomeError: '错误',
+  statsVariants: '累计对照分组（策略 · 轮数 · 短记忆 · 提示词版本）',
+  statsNoVariants: '暂无数据：开启自动补全并完成几轮对话后，这里会出现统计。',
+  statsReset: '清空统计',
+  statsResetConfirm: '确认清空？',
+  statsResetTitle: '清空所有预测统计（不可恢复）',
+  STATS_READ_FAILED: '统计读取失败。请检查文件权限后，在自动补全设置中重新读取。设有每日限额时暂停预测。',
+  STATS_WRITE_FAILED: '统计仅保留在内存中，请检查磁盘空间和写入权限。',
+  statsRequestError: '无法读取统计，请检查 DSH 连接后重试。',
+  statsResetError: '无法确认统计是否已清空，请刷新后查看。',
+  statsCorruptRecovered: '统计文件曾损坏：旧文件已备份，统计已重新开始。',
+  statsCostHint: '费用只统计已上报用量且有单价的部分。可在「模型与费用」设置单价，0 表示未配置。',
+  modelGroup: '模型与策略',
+  modelSelectLabel: '预测模型',
+  modelSelectDesc: '自动模式优先使用当前会话模型。无法确认服务商时，只有选择「允许跨服务商」才会从模型列表中自动选择。也可固定指定模型，保存后立即生效。',
+  modelAutoOption: '自动（优先当前会话模型）',
+  deepAuto: '自动（优先中档）', strategy: '预测策略', fast: '极速', balanced: '均衡', deep: '深度',
+  fastHint: '最多 1–2 轮、1600 字符、6 秒。暂不使用短记忆，仅尝试首个候选。',
+  balancedHint: '沿用当前轮数、短记忆、时限与回退设置。',
+  deepHint: '追问使用设定轮数，其他最多 2 轮。可能增加等待和费用。',
+  deepEffort: '自动优先选择中档。手动指定的档位优先，不支持时回退至最低可用档。',
+  reasoningEffortLabel: '思考强度',
+  reasoningEffortDesc: '预测时的思考强度；「自动」优先选模型支持的最低档，选定强度不被当前模型支持时回退到自动。',
+  reasoningEffortAuto: '自动（最低开销）',
+  reasoningEffortNone: '关闭思考',
+  reasoningEffortLow: '低',
+  reasoningEffortMedium: '中',
+  reasoningEffortHigh: '高',
+  modelRefresh: '刷新列表',
+  pricingLabel: '估算单价',
+  pricingUnit: '每百万 token',
+  pricingDesc: '通用单价用于费用估算和每日预算。指定模型的单价优先。切换货币会按实时汇率换算单价。',
+  pricingCurrency: '货币',
+  pricingCurrencyUsd: '美元',
+  pricingCurrencyCny: '人民币',
+  currencyChanged: '其他窗口已切换币种，旧金额草稿已清除，请重新核对。',
+  redactionUnknown: '脱敏状态待确认',
+  saveCurrencyFirst: '切换前请先保存模型单价和预算草稿。切换后请先保存通用单价。',
+  fxRateLabel: '汇率',
+  fxUpdated: '更新',
+  fxStale: '离线缓存',
+  fxLoading: '汇率查询中…',
+  fxLoadError: '汇率获取失败，暂无法换算价格',
+  pricingInput: '输入',
+  pricingOutput: '输出',
+  pricingCacheRead: '缓存读',
+  pricingSave: '保存单价',
+  configTemporary: '仅本次生效，重启后恢复默认配置',
+  syncError: '设置未同步，请重试',
+  disablePending: '本窗口已停止预测，宿主尚未确认停用，其他窗口仍可能发起预测。',
+  policy: '失败回退范围', strict: '仅首选模型', same: '同一服务商', any: '允许跨服务商',
+  configSaved: '已保存并即时生效',
+  CONFIG_WRITE_FAILED: '配置未保存，请检查磁盘空间和写入权限后重试。',
+  CONFIG_READ_FAILED: '配置读取失败，已暂停预测。请检查文件权限后，在自动补全设置中重新读取。',
+  CONFIG_RECOVERY_FAILED: '无法安全备份或重置，请先重读或检查文件权限。',
+  CONFIG_CONFLICT: '其他窗口已修改配置。已保留你的输入，确认覆盖后请再次保存或重新选择。',
+  retryStorage: '重新读取配置和统计',
+  backupReset: '备份损坏的配置并恢复默认值',
+  confirmBackupReset: '确认备份并恢复默认配置？',
+  recoveryError: '无法确认恢复结果，请检查 DSH 连接后重新读取。',
+  configLoadError: '模型和费用设置读取失败。',
+  retryConfig: '重新读取设置',
+  configInvalid: '配置无效，请检查单价和调用限制的取值。',
+  configSaveError: '无法确认配置是否已保存，请检查 DSH 连接后重试。',
+  memoryOn: '短记忆开',
+  memoryOff: '短记忆关',
+  statusEnabled: '已开启', statusPaused: '已暂停',
+  statusOnTitle: '已开启：点击暂停本会话预测',
+  statusOffTitle: '已暂停：点击恢复预测',
+  pauseFailed: '会话状态未确认，请重试', actualModel: '本次预测模型',
+  redactSecretsLabel: '发送前脱敏密钥/令牌',
+  redactSecretsDesc: '开启后，在把对话原文发给预测模型前，先在本地把常见 API key、Token 等替换为 [REDACTED]（默认开）。',
+  refPriceTitle: '参考价格（在线）',
+  refPriceHint: '自动查询 OpenRouter 公开模型价格（美元/百万 tokens，仅供参考，以服务商账单为准）。支持模糊匹配带路由前缀或日期后缀的模型名；输入关键词后从候选里点选模型，点「填入」只填进下方输入框，可再手动修改后保存。',
+  refPriceSource: '来源：OpenRouter',
+  refPriceLoading: '查询中…',
+  refPriceEmpty: '输入模型名或关键词搜索参考价',
+  refPriceSearchLabel: '搜索参考模型',
+  refPriceSearchPlaceholder: '输入模型名关键词，如 DeepSeek V4.1 flash',
+  refPriceSearch: '搜索',
+  refPriceCandidates: '匹配到的参考模型',
+  refPriceMatchedKeywords: '匹配关键词',
+  refPriceRefresh: '刷新价格',
+  refPriceApply: '填入通用单价',
+  refPriceApplyModel: '填入所选模型',
+  refPriceStale: '离线缓存',
+  refPriceNoMatch: '未找到匹配的公开参考价，可直接在下方「估算单价」手动填写后保存',
+  refPriceLoadError: '在线查询价格失败（可稍后重试或手动填写）',
+  adoption: '综合采纳率', perAdoption: '每次采纳估算费用', samples: '已判定样本',
+  variantTurns: '轮数',
+  switchOn: '已开启',
+  switchOff: '已关闭',
+  errorPrefix: '⚠ 自动补全暂不可用：',
+}
+const EN = {
+  privacyEnter: 'Start private mode for this session. Stops plugin predictions and learning, clears plugin context and resumes only on new turns. Main chat is unaffected.',
+  privacyExit: 'Exit private mode. The plugin can use new turns only and will not reload history.',
+  privacyBlocked: 'Predictions are disabled in private mode. Exit private mode first.',
+  privacySuspended: 'No predictions', privacyOn: 'Private', privacyOff: 'Privacy', privacyTemporary: 'Private until restart',
+  privacyPending: 'Checking…', privacyUnknown: '⚠ Privacy unconfirmed', privacyFailed: 'Private mode is unconfirmed. Retry enabling it before sending sensitive information.',
+  privacyTemporaryWarning: '⚠ Private until restart', privacyTemporaryError: 'Could not save. No predictions or learning now. History may be reloaded after restart. Click to retry.',
+  privacyTemporaryExit: 'Private only until restart. History may be reloaded after restart. Click to exit private mode.',
+  privacyDamaged: '⚠ Privacy file error', privacyDamagedHint: 'Privacy file damaged or unreadable. Predictions and learning stopped. Mode locked until file repair and restart.',
+  personalization: 'Local writing preferences',
+  personalizationHint: 'Learn from typed messages and suggestion feedback across non-private sessions. The preference file stores only aggregate numbers. Once enough samples exist, brief style hints go to the prediction model. Turning this off stops learning and use but keeps existing data.',
+  profileLanguage: 'en',
+  styleThreshold: 'No style hint yet. At least 8 typed samples and 75% agreement on a trait are needed.',
+  preferencesSummary: 'View and clear preferences', preferencesSamples: 'typed samples',
+  meanLength: 'Mean characters', shortRate: 'Short (≤12 chars)', questionRate: 'Ends in ?', punctuationRate: 'Final punctuation',
+  lengthFeedback: 'By suggestion length · resolved / effective / fully rewritten',
+  length_short: 'Short (≤12 chars)', length_medium: 'Medium (13–40 chars)', length_long: 'Long (>40 chars)',
+  preferencesClearHint: 'Clearing preferences keeps quality stats. If enabled, learning continues from new samples.',
+  preferencesClear: 'Clear writing preferences', preferencesConfirm: 'Click again to clear', preferencesCleared: 'Cleared',
+  preferencesResetFailed: 'Could not confirm reset. Retry.', preferencesTemporary: 'Preferences are held in memory until restart.',
+  preferencesUnreadable: 'Cannot read preferences. Learning and use paused. Clear the damaged data below.',
+  preferencesWriteFailed: 'Could not save preferences. Changes may be lost on restart.',
+  toggleOffTitle: 'Autocomplete: off (click to enable; each finished reply triggers one prediction, with up to 4 candidate models tried on failure; optionally also when opening a session)',
+  toggleOnTitle: 'Autocomplete: on (grey text in the empty composer is the suggestion; each session keeps its own suggestion; Tab accepts, Esc dismisses; clearing the draft brings it back; it ends on send/next turn; click to turn off)',
+  toggleBusySuffix: ' (predicting…)',
+  settingsNav: 'Autocomplete',
+  settingsTitle: 'Autocomplete',
+  settingsGroup: 'Personalization',
+  billingGroup: 'Pricing & limits', jumpNav: 'Jump to section', qualityNav: 'Quality', detailsTitle: 'Calls, usage and costs',
+  settingsEnableLabel: 'Enable autocomplete',
+  settingsEnableDesc: 'Global switch. Once enabled, the bubble pauses or resumes only this session. Paused turns remain available for future predictions. When on, each finished assistant reply triggers one prediction, with up to 4 candidate models tried on failure (predicting on session open is controlled separately below).',
+  settingsEscLabel: 'Esc dismisses the suggestion',
+  settingsEscDesc: 'On: pressing Esc while the ghost suggestion is visible immediately discards it for this round. Off: Esc is left alone; the suggestion only ends when this turn is sent or the toggle is turned off (closer to Codex).',
+  settingsOpenLabel: 'Predict when opening a session',
+  settingsOpenDesc: 'On: the first time a new or past session is opened (including after restarting DSH), its recent completed exchange(s) are read and predicted once; each session keeps its own suggestion. Off: predict only after each completed assistant reply.',
+  settingsTurnsLabel: 'Context rounds',
+  settingsTurnsDesc: 'How many recent completed rounds (your prompt + the assistant reply) are sent when predicting. More rounds can cost more without improving accuracy; choose 1–5, default 3. Total input stays capped by maxInputChars.',
+  turnUnit: '',
+  settingsMemoryLabel: 'Short-term memory (earlier rounds in this session)',
+  settingsMemoryDesc: 'On by default. Includes up to 6 earlier rounds from this session before the recent rounds, capped at 600 characters in total. Your own words take priority. Long passages keep the beginning and end. The summary is extracted locally without an extra model call, but adds input tokens to the prediction.',
+  settingsNote: 'Settings are saved in this browser. Windows connected to the same host share prediction settings.',
+  effectiveRate: 'Effective adoption',
+  rewriteRate: 'Full rewrite rate',
+  meanRetention: 'Mean retention',
+  onTimeRate: 'Shown before typing',
+  unknownQuality: 'Unmeasured',
+  charCost: 'Cost per 1k retained chars',
+  qualityNote: 'Since 1.7. Sample counts in parentheses. Effective adoption keeps at least one character at send. Timing estimates use the first display or typing receipt. — means insufficient data.',
+  reasonTitle: 'Abstentions (% of predictions)',
+  reasonNames: 'Local skip|Model abstained|Filtered|Empty|Truncated',
+  modelTitle: 'Models and requested effort (all time)',
+  callCount: 'Calls',
+  statsTitle: 'Prediction quality (today)',
+  statsTitleTotals: 'Prediction quality (all time)',
+  statsScopeToday: 'Today',
+  statsScopeTotals: 'All time',
+  statsHint: 'Numeric metrics only — prompts, suggestions and chat text are never stored in stats.',
+  statsPredictions: 'Predictions',
+  statsAbstain: 'Abstain rate',
+  statsUnchanged: 'Accepted unchanged',
+  statsEdited: 'Accepted then edited',
+  statsIgnored: 'Ignored',
+  statsLatency: 'Avg latency',
+  statsSaved: 'Typing saved',
+  statsCost: 'Cost / 1,000 at general rates',
+  displayRate: 'Display rate', perThousand: 'Calls / 1,000 shown',
+  shown: 'Shown', tabs: 'Accepted by Tab', unseen: 'Unseen before send',
+  displayDelay: 'Display time P50 / P95', displayCost: 'Est. cost / 1,000 shown',
+  retained: 'Chars kept / 100 shown', coverage: 'Fully priced / total calls', partialCoverage: 'Partially priced calls', spend: 'Estimated cost',
+  limits: 'Call limits', limitHint: '0 disables daily limits. Reported usage stops subsequent calls after the estimate reaches the budget. Overruns are possible. Resetting statistics resets limits.',
+  timeout: 'Timeout (ms)', candidates: 'Candidates', dailyCalls: 'Calls/day', dailyBudget: 'Budget/day',
+  modelRate: 'Selected model rates', rateHint: 'Uses the same currency. Set all three to 0 for general rates.',
+  saveLimits: 'Save limits',
+  DAILY_CALL_LIMIT: 'Daily call limit reached. Adjust the limit in Settings or try tomorrow.',
+  DAILY_BUDGET: 'Estimated daily budget reached. Adjust the budget in Settings or try tomorrow.',
+  PRICE_REQUIRED: 'Set input and output prices to use the daily budget.',
+  TIMEOUT: 'Prediction timed out. Check your connection or increase the timeout.',
+  NO_MODEL: 'No model available. Select a prediction model in Autocomplete settings.',
+  NO_SESSION_MODEL: 'The session provider is unknown. Wait for the session model or select a model in Autocomplete settings.',
+  NO_RESULT: 'No prediction received. Try again later.',
+  LLM_UNAVAILABLE: 'Model service unavailable. Check your DSH model settings.',
+  AUTH_FAILED: 'Model authentication failed. Check your provider sign-in or API key.',
+  RATE_LIMITED: 'Too many model requests. Try again later.',
+  ACCOUNT_QUOTA: 'Provider quota exhausted. Check your balance or switch models.',
+  MODEL_UNAVAILABLE: 'Model unavailable. Choose another prediction model.',
+  PROVIDER_ERROR: 'Prediction failed. Try again later or switch models.',
+  statsCostUnset: 'price unset',
+  statsResolved: 'resolved',
+  statsDropped: 'withdrawn',
+  statsSavedUnit: ' chars',
+  statsTokensIn: 'input tokens (incl. cache)',
+  statsTokensOut: 'output tokens',
+  statsCacheRead: 'cache read',
+  statsCacheWrite: 'cache write',
+  statsOutcomeSuccess: 'predicted',
+  statsOutcomeAbstain: 'abstain',
+  statsOutcomeTimeout: 'timeout',
+  statsOutcomeError: 'error',
+  statsVariants: 'All-time comparison (strategy · rounds · memory · prompt)',
+  statsNoVariants: 'No data yet. Turn autocomplete on and complete a few turns; numbers will appear here.',
+  statsReset: 'Reset stats',
+  statsResetConfirm: 'Confirm reset?',
+  statsResetTitle: 'Clear all prediction statistics (cannot be undone)',
+  STATS_READ_FAILED: 'Could not read stats. Check file permissions and reload in Autocomplete settings. Predictions pause when daily limits apply.',
+  STATS_WRITE_FAILED: 'Stats are in memory only. Check disk space and write permissions.',
+  statsRequestError: 'Could not load stats. Check your DSH connection and try again.',
+  statsResetError: 'Could not confirm the reset. Refresh to check your stats.',
+  statsCorruptRecovered: 'The stats file was corrupt: it was backed up and statistics restarted.',
+  statsCostHint: 'Estimates include only reported usage with a known price. Set prices under Model & Pricing. A zero means unset.',
+  modelGroup: 'Model & strategy',
+  modelSelectLabel: 'Prediction model',
+  modelSelectDesc: 'Auto follows the current session model. If its provider is unknown, Auto can choose from the catalog only with “Allow other providers”. You can also pin a model here. Changes take effect immediately.',
+  modelAutoOption: 'Auto (follow current session model)',
+  deepAuto: 'Auto (prefer medium)', strategy: 'Prediction strategy', fast: 'Fast', balanced: 'Balanced', deep: 'Deep',
+  fastHint: 'Up to 1–2 turns, 1,600 characters and 6 seconds. No short memory. First candidate only.',
+  balancedHint: 'Uses your current context, memory, timeout and fallback settings.',
+  deepHint: 'Follow-ups use your turn limit, others up to 2. May cost more or take longer.',
+  deepEffort: 'Auto prefers medium. Manual effort takes priority. Unsupported tiers fall back to the lowest available.',
+  reasoningEffortLabel: 'Reasoning effort',
+  reasoningEffortDesc: 'Effort used for predictions. Auto picks the cheapest supported tier; a chosen tier unsupported by the current model falls back to Auto.',
+  reasoningEffortAuto: 'Auto (lowest cost)',
+  reasoningEffortNone: 'None',
+  reasoningEffortLow: 'Low',
+  reasoningEffortMedium: 'Medium',
+  reasoningEffortHigh: 'High',
+  modelRefresh: 'Refresh',
+  pricingLabel: 'Pricing',
+  pricingUnit: '1M tokens',
+  pricingDesc: 'General rates apply to cost estimates and the daily budget. Model rates take priority. Switching currency converts prices at the live exchange rate.',
+  pricingCurrency: 'Currency',
+  pricingCurrencyUsd: 'US dollar',
+  pricingCurrencyCny: 'Chinese yuan',
+  currencyChanged: 'Currency changed in another window. Old monetary drafts cleared. Review the rates.',
+  redactionUnknown: 'Redaction status unknown',
+  saveCurrencyFirst: 'Save model rates and budget before switching. Save general rates after switching.',
+  fxRateLabel: 'Exchange rate',
+  fxUpdated: 'updated',
+  fxStale: 'cached/offline',
+  fxLoading: 'Fetching exchange rate…',
+  fxLoadError: 'Could not fetch the exchange rate; prices cannot be converted',
+  pricingInput: 'Input',
+  pricingOutput: 'Output',
+  pricingCacheRead: 'Cache read',
+  pricingSave: 'Save pricing',
+  configTemporary: 'Applied for this session only',
+  syncError: 'Settings not synced. Retry',
+  disablePending: 'Predictions stopped in this window. The host has not confirmed the change. Other windows may still request predictions.',
+  policy: 'Fallback scope', strict: 'First model only', same: 'Same provider', any: 'Allow other providers',
+  configSaved: 'Saved and applied',
+  CONFIG_WRITE_FAILED: 'Settings were not saved. Check disk space and write permissions, then retry.',
+  CONFIG_READ_FAILED: 'Could not read settings. Predictions are paused. Check file permissions and reload in Autocomplete settings.',
+  CONFIG_RECOVERY_FAILED: 'Could not safely back up or reset settings. Try reloading or check file permissions.',
+  CONFIG_CONFLICT: 'Another window changed these settings. Your edits are still here. Save or select again to confirm an overwrite.',
+  retryStorage: 'Reload settings and stats',
+  backupReset: 'Back up damaged settings and restore defaults',
+  confirmBackupReset: 'Confirm backup and reset to defaults?',
+  recoveryError: 'Could not confirm recovery. Check your DSH connection and reload.',
+  configLoadError: 'Could not load model and pricing settings.',
+  retryConfig: 'Retry loading settings',
+  configInvalid: 'Invalid settings. Check your rates and call limits.',
+  configSaveError: 'Could not confirm the change. Check your DSH connection and try again.',
+  memoryOn: 'memory on',
+  memoryOff: 'memory off',
+  statusEnabled: 'Enabled', statusPaused: 'Paused',
+  statusOnTitle: 'Enabled: click to pause predictions for this session',
+  statusOffTitle: 'Paused: click to resume predictions',
+  pauseFailed: 'Session change unconfirmed. Retry.', actualModel: 'Prediction model',
+  redactSecretsLabel: 'Redact secrets before sending',
+  redactSecretsDesc: 'When on, common API keys and tokens in the conversation are replaced with [REDACTED] locally before the transcript is sent to the helper model (default on).',
+  refPriceTitle: 'Reference prices (online)',
+  refPriceHint: 'Fetched from OpenRouter public model pricing (USD per 1M tokens, reference only; provider bills apply). Fuzzy matching tolerates routing prefixes and date suffixes. Type a keyword, pick a candidate, then "Fill" only writes to the inputs below so you can edit before saving.',
+  refPriceSource: 'Source: OpenRouter',
+  refPriceLoading: 'Searching…',
+  refPriceEmpty: 'Search a model name or keyword for reference prices',
+  refPriceSearchLabel: 'Search reference models',
+  refPriceSearchPlaceholder: 'Type a model keyword, e.g. DeepSeek V4.1 flash',
+  refPriceSearch: 'Search',
+  refPriceCandidates: 'Matching reference models',
+  refPriceMatchedKeywords: 'Matched keywords',
+  refPriceRefresh: 'Refresh prices',
+  refPriceApply: 'Fill general rates',
+  refPriceApplyModel: 'Fill model rate',
+  refPriceStale: 'cached/offline',
+  refPriceNoMatch: 'No matching public price found — enter prices manually below and save',
+  refPriceLoadError: 'Could not fetch online prices (retry or enter prices manually)',
+  adoption: 'Adoption rate', perAdoption: 'Estimated cost per adoption', samples: 'Resolved samples',
+  variantTurns: 'rounds',
+  switchOn: 'On',
+  switchOff: 'Off',
+  errorPrefix: '⚠ Autocomplete unavailable: ',
+}
+return { ZH, EN }
+})()
+
+// client/styles.js
+const { CSS, SETTINGS_STYLE } = (() => {
+const CSS = `
+@keyframes dsh-ca-pulse{0%,100%{opacity:1}50%{opacity:.42}}
+.dsh-ca-toggle{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:4px;width:auto;min-width:28px;height:28px;padding:0 8px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;opacity:.82;transition:background-color .12s ease,color .12s ease,opacity .12s ease;white-space:nowrap}
+.dsh-ca-toggle-label{font-size:12px;line-height:16px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.dsh-ca-toggle:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);opacity:1}
+.dsh-ca-toggle:active{background:var(--dsw-alias-bg-layer-1)}
+.dsh-ca-toggle:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.dsh-ca-toggle[data-on="1"]{color:var(--dsw-alias-brand-primary);opacity:1}
+.dsh-ca-toggle[data-on="1"]:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-brand-primary)}
+.dsh-ca-toggle[data-busy="1"] svg{animation:dsh-ca-pulse 1.2s ease-in-out infinite}
+.dsh-ca-privacy{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 7px;border:0;border-radius:8px;background:transparent;font-size:12px;white-space:nowrap;color:var(--dsw-alias-label-secondary,inherit);cursor:pointer}
+.dsh-ca-privacy:hover{background:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.12))}
+.dsh-ca-privacy[aria-pressed="true"]{color:var(--dsw-alias-brand-primary,#4d6bfe);background:rgba(77,107,254,.12);font-weight:600}
+.dsh-ca-privacy[data-warning="1"]{color:var(--dsw-alias-state-error-primary,#c0392b)}
+.dsh-ca-privacy:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4d6bfe);outline-offset:1px}
+.dsh-ca-privacy:disabled,.dsh-ca-switch:disabled{opacity:.65;cursor:default}
+.dsh-ca-ghost{color:var(--dsw-alias-label-secondary);opacity:.66}
+.dsh-ca-tab-hint{display:inline-block;margin-left:6px;padding:0 5px;border:0.5px solid currentColor;border-radius:4px;font-family:inherit;font-size:10px;line-height:15px;vertical-align:1px;opacity:.68}
+.dsh-ca-switch:hover .dsh-ca-switch-track{filter:brightness(1.08)}
+.dsh-ca-switch:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4d6bfe);outline-offset:3px;border-radius:8px}
+.dsh-ca-seg-btn:hover{filter:brightness(1.08)}
+.dsh-ca-seg-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4d6bfe);outline-offset:2px}
+.dsh-ca-stats-reset[data-armed="1"]{border-color:var(--dsw-alias-state-error-primary,#c0392b)!important;color:var(--dsw-alias-state-error-primary,#c0392b)!important;font-weight:600}
+.dsh-ca-input:focus-visible,.dsh-ca-select:focus-visible,.dsh-ca-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4d6bfe);outline-offset:1px}
+.dsh-ca-btn:hover{filter:brightness(1.08)}
+`
+
+// Critical layout and switch visuals are inline so the switches stay
+// visible even if a stylesheet rule or pseudo-element is not applied.
+// Only theme tokens are used for colors, each with a plain fallback.
+const SETTINGS_STYLE = {
+  page: { display: 'flex', flexDirection: 'column', gap: '20px', width: '100%', minWidth: 0, padding: '8px 0', color: 'var(--dsw-alias-label-primary, inherit)' },
+  title: { margin: '0 0 -4px', fontSize: '18px', lineHeight: '28px', fontWeight: 500 },
+  group: { display: 'flex', flexDirection: 'column', gap: '10px', minWidth: 0 },
+  groupTitle: { margin: 0, fontSize: '13px', lineHeight: '22px', fontWeight: 500, color: 'var(--dsw-alias-label-primary, inherit)' },
+  card: {
+    minWidth: 0, padding: '0 16px',
+    border: '0.5px solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l2, rgba(128,128,128,.32)))',
+    borderRadius: 'var(--dsw-radius-xl, 12px)',
+    background: 'var(--dsw-alias-settings-card-fill, transparent)',
+  },
+  row: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '24px', padding: '14px 0' },
+  rowText: { display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0, flex: '1 1 auto' },
+  rowTitle: { fontSize: '13px', lineHeight: '20px', fontWeight: 500, color: 'var(--dsw-alias-label-primary, inherit)' },
+  rowDesc: { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary, inherit)' },
+  note: { margin: 0, fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary, inherit)' },
+  switch: {
+    display: 'inline-flex', alignItems: 'center', gap: '8px', flex: 'none', margin: 0, padding: '4px 2px',
+    border: 0, background: 'transparent', color: 'var(--dsw-alias-label-secondary, inherit)',
+    font: 'inherit', fontSize: '12px', lineHeight: '16px', cursor: 'pointer',
+  },
+  track: { position: 'relative', display: 'inline-block', flex: 'none', width: '42px', height: '24px', borderRadius: '999px', transition: 'background-color .15s ease' },
+  thumb: { position: 'absolute', top: '3px', left: '3px', width: '18px', height: '18px', borderRadius: '50%', boxShadow: '0 1px 2px rgba(0,0,0,.3)', transition: 'transform .15s ease, background-color .15s ease' },
+  state: { minWidth: '3em', textAlign: 'left' },
+  segments: {
+    display: 'inline-flex', alignItems: 'center', gap: '4px', flex: 'none', padding: '3px', borderRadius: '10px',
+    background: 'var(--dsw-alias-bg-layer-2, rgba(128,128,128,.14))',
+    border: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.32))',
+  },
+  segment: {
+    minWidth: '34px', height: '26px', padding: '0 7px', border: 0, borderRadius: '7px',
+    background: 'transparent', color: 'var(--dsw-alias-label-secondary, inherit)',
+    font: 'inherit', fontSize: '12px', lineHeight: '26px', textAlign: 'center', cursor: 'pointer',
+    transition: 'background-color .12s ease, color .12s ease',
+  },
+  segmentActive: {
+    background: 'var(--dsw-alias-brand-primary, #111827)',
+    color: 'var(--dsw-alias-bg-layer-1, #ffffff)',
+    fontWeight: 600,
+  },
+}
+return { CSS, SETTINGS_STYLE }
+})()
+
+// client/transport.js
+const { subscribeSession } = (() => {
+// Each mounted composer owns one connection. Read state lazily after awaits.
+function subscribeSession({
+  sid, eligible, state, pollOwners, API, MAX_AGE_MS, POLL_MS, clear, applyPayload, interrupted,
+}) {
+  const owner = {}
+  pollOwners.set(sid, owner)
+  const active = () => pollOwners.get(sid) === owner && state.enabled
+  const isHidden = () => typeof document !== 'undefined' && document.hidden === true
+  let timer = null
+  let ctrl = null
+  let es = null
+  let watchdog = null
+  let sseRetryAt = 0
+  let sseBackoffMs = 5000
+  const noteSseFailure = () => {
+    sseRetryAt = Date.now() + sseBackoffMs
+    sseBackoffMs = Math.min(60000, Math.round(sseBackoffMs * 1.5))
+  }
+  const closeSse = () => {
+    clearTimeout(watchdog)
+    if (!es) return
+    const old = es
+    es = null
+    try { old.close() } catch { /* ignore */ }
+  }
+  owner.pause = () => {
+    closeSse()
+    if (timer) { clearTimeout(timer); timer = null }
+    ctrl?.abort()
+    ctrl = null
+  }
+  const schedule = (ms) => {
+    if (!active() || isHidden() || es) return
+    const delay = sseRetryAt > Date.now() ? Math.min(ms, sseRetryAt - Date.now()) : ms
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(tick, Math.max(0, delay))
+  }
+  const tick = async () => {
+    timer = null
+    if (isHidden() || es || !active()) return
+    if (Date.now() >= sseRetryAt && connectSse()) return
+    if (state.writing) await state.writing
+    if (!active() || isHidden() || es) return
+    const generation = state.generation
+    ctrl?.abort()
+    const request = ctrl = new AbortController()
+    const timeout = setTimeout(() => request.abort(), MAX_AGE_MS)
+    let nextDelay = POLL_MS
+    try {
+      if (state.writing) return
+      const res = await fetch(API + (eligible ? '/suggestion' : '/session-state') + '?sessionId=' + encodeURIComponent(sid), { cache: 'no-store', signal: request.signal })
+      if (!res.ok) throw new Error('HTTP ' + res.status)
+      const j = await res.json()
+      if (!active() || generation !== state.generation || ctrl !== request || isHidden() || request.signal.aborted || es) return
+      nextDelay = applyPayload(j)
+    } catch {
+      // Do not leave last round's text actionable while disconnected.
+      if (ctrl === request && active() && generation === state.generation && !es) {
+        interrupted()
+        clear()
+      }
+    } finally {
+      clearTimeout(timeout)
+      if (ctrl === request) schedule(nextDelay)
+    }
+  }
+  const connectSse = () => {
+    if (!eligible || typeof EventSource !== 'function' || !active() || isHidden()) return false
+    closeSse()
+    if (timer) { clearTimeout(timer); timer = null }
+    try {
+      const stream = new EventSource(API + '/events?sessionId=' + encodeURIComponent(sid))
+      es = stream
+      const arm = () => {
+        clearTimeout(watchdog)
+        watchdog = setTimeout(onError, MAX_AGE_MS * 2)
+      }
+      const onState = (ev) => {
+        if (!active() || es !== stream || isHidden() || state.writing) return
+        try {
+          const j = JSON.parse(String(ev?.data || ''))
+          if (j?.ok) { sseRetryAt = 0; sseBackoffMs = 5000; arm(); applyPayload(j) }
+        } catch { /* ignore malformed frame */ }
+      }
+      // Heartbeats carry the authoritative snapshot, never renew a stale ID blindly.
+      const onPing = onState
+      const onError = () => {
+        if (es !== stream) return
+        closeSse()
+        noteSseFailure()
+        if (active()) {
+          interrupted()
+          clear()
+          if (!isHidden()) void tick()
+        }
+      }
+      arm()
+      stream.addEventListener('state', onState)
+      stream.addEventListener('ping', onPing)
+      stream.addEventListener('error', onError)
+      return true
+    } catch {
+      closeSse()
+      noteSseFailure()
+      return false
+    }
+  }
+  const startTransport = () => {
+    if (isHidden()) return
+    if (!connectSse()) void tick()
+  }
+  owner.refresh = () => {
+    if (!es || !active() || isHidden()) return
+    clear()
+    if (!connectSse()) void tick()
+  }
+  const onVisibility = () => {
+    if (!active()) return
+    if (isHidden()) {
+      owner.pause()
+      interrupted()
+      clear()
+    } else {
+      if (timer) { clearTimeout(timer); timer = null }
+      startTransport()
+    }
+  }
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', onVisibility)
+  }
+  startTransport()
+  return () => {
+    if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+    closeSse()
+    if (pollOwners.get(sid) === owner) {
+      pollOwners.delete(sid)
+      clear(true)
+    }
+    if (timer) clearTimeout(timer)
+    if (ctrl) ctrl.abort()
+  }
+}
+return { subscribeSession }
+})()
+
+// client/stats.js
+const { renderStats } = (() => {
+function renderStats({
+  React, t, ui, liveStats, statsError, SETTINGS_STYLE, VARIANT_KEY_RE, setStatsScope, onReset,
+}) {
+  const h = React.createElement
+  // ---- prediction quality panel (today + per-variant breakdown) ----
+  const pct = (rate) => (typeof rate === 'number' && Number.isFinite(rate) ? (rate * 100).toFixed(1) + '%' : '—')
+  const fmtMs = (value) => (typeof value === 'number' && Number.isFinite(value) ? Math.round(value) + ' ms' : '—')
+  const formatVariant = (key) => {
+    const m = VARIANT_KEY_RE.exec(String(key || ''))
+    if (!m) return String(key || '')
+    return t(m[4] || 'balanced') + ' · ' + t('variantTurns') + ' ' + m[1] + ' · ' + (m[2] === 'on' ? t('memoryOn') : t('memoryOff')) + ' · ' + m[3]
+  }
+  const activeBucket = liveStats
+    ? (ui.scope === 'totals' ? (liveStats.totals || liveStats.today || null) : (liveStats.today || null))
+    : null
+  const statCell = (key, label, value) => h('div', {
+    key, className: 'dsh-ca-stat',
+    style: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 },
+  },
+    h('span', { key: 'label', style: { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary, inherit)' } }, label),
+    h('span', { key: 'value', style: { fontSize: '18px', lineHeight: '26px', fontWeight: 600, color: 'var(--dsw-alias-label-primary, inherit)', overflowWrap: 'anywhere' } }, value),
+  )
+  const costText = (() => {
+    if (!activeBucket) return '—'
+    if (!liveStats.pricing || !liveStats.pricing.configured) return t('statsCostUnset')
+    const v = activeBucket.costPer1000
+    if (typeof v !== 'number' || !Number.isFinite(v)) return '—'
+    return String(liveStats.currency || '') + (v > 0 && v < 0.01 ? v.toFixed(6) : v.toFixed(4))
+  })()
+  const mutedText = { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary, inherit)' }
+  let statsContent
+  if (!activeBucket) {
+    statsContent = h('div', { style: { ...mutedText, padding: '14px 0' } },
+      statsError ? t(statsError) : t('statsNoVariants'))
+  } else {
+    const outcomes = activeBucket.outcomes || {}
+    const variants = Array.isArray(liveStats.variants) ? liveStats.variants : []
+    const tokenInfo = activeBucket.tokens || {}
+    const cacheRead = tokenInfo.cacheRead || 0
+    const cacheWrite = tokenInfo.cacheWrite || 0
+    const totalInput = (tokenInfo.input || 0) + cacheRead + cacheWrite
+    const tokenLine = t('statsTokensIn') + ' ' + totalInput
+      + (cacheRead || cacheWrite ? ' (' + t('statsCacheRead') + ' ' + cacheRead + ' · ' + t('statsCacheWrite') + ' ' + cacheWrite + ')' : '')
+      + ' · ' + t('statsTokensOut') + ' ' + (tokenInfo.output || 0)
+    const q = activeBucket.quality
+    const rates = ['effectiveRate', 'rewriteRate', 'meanRetention', 'onTimeRate']
+    const qualityValues = row => {
+      const counts = [row.resolved, row.accepted, row.accepted, row.timingSamples]
+      return rates.map((key, i) => pct(row[key]) + ' (' + counts[i] + ')')
+    }
+    const charCost = row => row.costPer1000Chars == null ? '—' : liveStats.currency + row.costPer1000Chars
+    const tableRow = (key, tag, cells) => h('tr', { key }, ...cells.map((value, i) =>
+      h(tag, { key: i, style: { textAlign: i ? 'right' : 'left', padding: '4px 8px', whiteSpace: 'nowrap' } }, value)))
+    statsContent = h(React.Fragment, null,
+      q && h(React.Fragment, null,
+        h('div', { className: 'dsh-ca-stats-grid', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(145px,1fr))', gap: 8 } },
+          ...qualityValues(q).map((value, i) => statCell(rates[i], t(rates[i]), value)),
+          statCell('unknownQuality', t('unknownQuality'), String(q.unmeasured)),
+          statCell('charCost', t('charCost'), charCost(q))),
+        h('p', { style: mutedText }, t('qualityNote')),
+        h('div', null, t('reasonTitle') + ' · ' + q.classified + ' / ' + q.predictions),
+        h('p', { style: mutedText }, ['local', 'model', 'filtered', 'empty', 'truncated'].map((key, i) =>
+          t('reasonNames').split('|')[i] + ' ' + q.reasons[key] + ' (' + pct(q.predictions ? q.reasons[key] / q.predictions : null) + ')').join(' · ')),
+        liveStats.models?.length > 0 && h('details', { style: { marginBottom: 12 } },
+          h('summary', { style: { cursor: 'pointer' } }, t('modelTitle')),
+          h('div', { style: { overflowX: 'auto', fontSize: 12 } },
+            h('table', null,
+              h('thead', null, tableRow('head', 'th', ['modelTitle', 'callCount', ...rates, 'statsLatency', 'charCost'].map(k => t(k)))),
+              h('tbody', null, ...liveStats.models.map(m => tableRow(m.key, 'td', [
+                m.label, m.dispatched, ...qualityValues(m.quality), fmtMs(m.avgLatencyMs), charCost(m.quality),
+              ]))))))),
+      h('details', { className: 'dsh-ca-usage' },
+        h('summary', { style: { cursor: 'pointer', padding: '10px 0' } }, t('detailsTitle')),
+        h('div', {
+          className: 'dsh-ca-stats-grid',
+          style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '14px 18px', padding: '14px 0 10px' },
+        },
+          statCell('predictions', t('statsPredictions'), String(activeBucket.predictions || 0)),
+          statCell('abstain', t('statsAbstain'), pct(activeBucket.abstainRate)),
+          statCell('samples', t('samples'), activeBucket.resolved ?? '—'),
+          statCell('adoption', t('adoption'), pct(activeBucket.adoptionRate)),
+          statCell('perAdoption', t('perAdoption'), activeBucket.costPerAdoption == null ? '—' : liveStats.currency + activeBucket.costPerAdoption),
+          statCell('unchanged', t('statsUnchanged'), pct(activeBucket.unchangedRate)),
+          statCell('edited', t('statsEdited'), pct(activeBucket.editedRate)),
+          statCell('ignored', t('statsIgnored'), pct(activeBucket.ignoredRate)),
+          statCell('latency', t('statsLatency'), fmtMs(activeBucket.avgLatencyMs)),
+          statCell('saved', t('statsSaved'), (activeBucket.savedChars || 0) + t('statsSavedUnit')),
+          statCell('cost', t('statsCost'), costText),
+          statCell('displayRate', t('displayRate'), pct(activeBucket.displayRate)),
+          statCell('perThousand', t('perThousand'), String(activeBucket.callsPer1000Shown ?? '—')),
+          statCell('shown', t('shown'), String(activeBucket.shown || 0)),
+          statCell('tabs', t('tabs'), String(activeBucket.tabs || 0)),
+          statCell('unseen', t('unseen'), String(activeBucket.unseen || 0)),
+          statCell('retained', t('retained'), activeBucket.shown ? (100 * activeBucket.displaySaved / activeBucket.shown).toFixed(1) : '—'),
+          statCell('delay', t('displayDelay'), fmtMs(activeBucket.displayP50) + ' / ' + fmtMs(activeBucket.displayP95)),
+          statCell('coverage', t('coverage'), (activeBucket.pricedCalls || 0) + ' / ' + (activeBucket.dispatched || 0)),
+          statCell('partialCoverage', t('partialCoverage'), String(activeBucket.partialPricedCalls ?? '—')),
+          statCell('spend', t('spend'), activeBucket.spend == null ? '—' : liveStats.currency + activeBucket.spend),
+          statCell('displayCost', t('displayCost'), activeBucket.costPer1000Shown == null ? '—' : liveStats.currency + activeBucket.costPer1000Shown),
+        ),
+        h('div', { style: mutedText },
+          t('statsOutcomeSuccess') + ' ' + (outcomes.PREDICTED || 0) + ' · ' +
+          t('statsOutcomeAbstain') + ' ' + (outcomes.ABSTAIN || 0) + ' · ' +
+          t('statsOutcomeTimeout') + ' ' + (outcomes.TIMEOUT || 0) + ' · ' +
+          t('statsOutcomeError') + ' ' + (outcomes.ERROR || 0) + ' · ' +
+          t('statsResolved') + ' ' + (activeBucket.resolved || 0) + ' · ' +
+          t('statsDropped') + ' ' + (activeBucket.dropped || 0)),
+        h('div', { style: { ...mutedText, marginTop: '2px' } },
+          tokenLine),
+      ),
+      h('details', {
+        className: 'dsh-ca-stats-variants',
+        style: { borderTop: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.25))', marginTop: '12px', paddingTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px' },
+      },
+        h('summary', { style: { cursor: 'pointer', fontSize: '12px', lineHeight: '18px', fontWeight: 500, color: 'var(--dsw-alias-label-primary, inherit)' } }, t('statsVariants')),
+        variants.length
+          ? variants.map((v) => h('div', {
+            key: v.key, className: 'dsh-ca-stats-variant',
+            style: { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary, inherit)' },
+          }, formatVariant(v.key) + ' — ' +
+            t('samples') + ' ' + v.resolved + ' · ' +
+            t('effectiveRate') + ' ' + pct(v.quality?.effectiveRate) + ' · ' +
+            t('onTimeRate') + ' ' + pct(v.quality?.onTimeRate) + ' · ' +
+            t('adoption') + ' ' + pct(v.adoptionRate) + ' · ' +
+            t('perAdoption') + ' ' + (v.costPerAdoption == null ? '—' : liveStats.currency + v.costPerAdoption) + ' · ' +
+            t('statsPredictions') + ' ' + v.predictions + ' · ' +
+            t('statsAbstain') + ' ' + pct(v.abstainRate) + ' · ' +
+            t('statsUnchanged') + ' ' + pct(v.unchangedRate) + ' · ' +
+            t('statsEdited') + ' ' + pct(v.editedRate) + ' · ' +
+            t('statsIgnored') + ' ' + pct(v.ignoredRate) + ' · ' +
+            t('statsLatency') + ' ' + fmtMs(v.avgLatencyMs) + ' · ' +
+            t('statsSaved') + ' ' + v.savedChars + t('statsSavedUnit')))
+          : h('div', { style: mutedText }, t('statsNoVariants')),
+      ),
+      h('div', {
+        style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap', borderTop: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.25))', marginTop: '12px', padding: '10px 0 12px' },
+      },
+        h('span', { style: { ...mutedText, fontSize: '11px', lineHeight: '16px', flex: '1 1 240px', minWidth: 0 } }, t('statsCostHint')),
+        !liveStats?.storage?.readError && h('button', {
+          type: 'button', className: 'dsh-ca-stats-reset',
+          'data-armed': ui.resetArmed ? '1' : undefined,
+          title: t('statsResetTitle'),
+          onClick: onReset,
+          style: { flex: 'none', padding: '4px 10px', border: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.32))', borderRadius: '8px', background: 'transparent', color: 'var(--dsw-alias-label-secondary, inherit)', font: 'inherit', fontSize: '12px', lineHeight: '18px', cursor: 'pointer' },
+        }, ui.resetArmed ? t('statsResetConfirm') : t('statsReset')),
+      ),
+    )
+  }
+  const statsNotes = []
+  if (statsError && activeBucket) statsNotes.push(t(statsError))
+  const storageError = liveStats?.storage?.readError || liveStats?.storage?.lastSaveError
+  if (storageError && storageError !== statsError) statsNotes.push(t(storageError === 'STATS_READ_FAILED' ? 'STATS_READ_FAILED' : 'STATS_WRITE_FAILED'))
+  if (liveStats && liveStats.storage && liveStats.storage.loadedFromCorrupt) statsNotes.push(t('statsCorruptRecovered'))
+  const scopeControl = h('div', {
+    role: 'tablist', className: 'dsh-ca-stats-scope',
+    style: { ...SETTINGS_STYLE.segments, padding: '2px' },
+  }, [
+    ['today', t('statsScopeToday')],
+    ['totals', t('statsScopeTotals')],
+  ].map(([scopeKey, label]) => {
+    const active = ui.scope === scopeKey
+    return h('button', {
+      key: scopeKey, type: 'button', role: 'tab', 'aria-selected': active,
+      className: 'dsh-ca-seg-btn dsh-ca-scope-' + scopeKey,
+      onClick: () => setStatsScope(scopeKey),
+      style: { ...SETTINGS_STYLE.segment, height: '22px', lineHeight: '22px', padding: '0 8px', ...(active ? SETTINGS_STYLE.segmentActive : null) },
+    }, label)
+  }))
+  return h('section', { tabIndex: -1, className: 'dsh-ca-group dsh-ca-stats-group', style: SETTINGS_STYLE.group },
+    h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' } },
+      h('h3', { className: 'dsh-ca-group-title', style: SETTINGS_STYLE.groupTitle }, ui.scope === 'totals' ? t('statsTitleTotals') : t('statsTitle')),
+      scopeControl,
+    ),
+    h('div', { className: 'dsh-ca-card dsh-ca-stats-card', style: SETTINGS_STYLE.card }, statsContent),
+    ...(statsNotes.length ? [h('p', { key: 'stats-notes', className: 'dsh-ca-note', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-state-error-primary, #c0392b)' } }, statsNotes.join(' · '))] : []),
+    h('p', { className: 'dsh-ca-note', style: SETTINGS_STYLE.note }, t('statsHint')),
+  )
+}
+return { renderStats }
+})()
+
+
 /**
  * Client half of dsh-autocomplete-desktop.
  *
@@ -28,332 +827,11 @@ window.__ModuleLoader__.load({
     const API = '/composer-autocomplete'
     // Fallback only: the host sends the authoritative list with /config.
     const REASONING_EFFORTS = ['auto', 'none', 'low', 'medium', 'high']
-    const VARIANT_KEY_RE = /^turns=(\d+);memory=(on|off);prompt=([A-Za-z0-9._-]+)$/
+    const VARIANT_KEY_RE = /^turns=(\d+);memory=(on|off);prompt=([A-Za-z0-9._-]+)(?:;strategy=(fast|deep))?$/
     const ENABLED_KEY = 'dsh-composer-autocomplete:enabled'
     const PREFS_KEY = 'dsh-composer-autocomplete:prefs'
     const NS = 'composer-autocomplete'
 
-    const ZH = {
-      toggleOffTitle: '自动补全：关（点击开启；每轮回复结束会额外进行一次预测，失败时最多尝试 4 个候选模型；还可选在打开会话时预测）',
-      toggleOnTitle: '自动补全：开（空输入框里的灰色字就是建议；每个会话各自保留自己的建议；Tab 采纳，Esc 忽略；草稿删空会重现，发送或新一轮后才作废；点击关闭）',
-      toggleBusySuffix: '（预测中…）',
-      settingsNav: '自动补全',
-      settingsTitle: '自动补全',
-      settingsGroup: '个性化',
-      settingsEnableLabel: '启用自动补全',
-      settingsEnableDesc: '与输入框工具栏里的对话气泡按钮是同一个开关。开启后，每轮助手回复结束时会额外进行一次预测，失败时最多尝试 4 个候选模型（“打开会话时预测”由下方单独控制）。',
-      settingsEscLabel: '按 Esc 忽略建议',
-      settingsEscDesc: '开启：灰字显示时按 Esc 立即销毁本轮建议，下一轮才重新预测。关闭：Esc 不处理自动补全，建议只在本轮发送消息或关闭开关时失效（更接近 Codex 的行为）。',
-      settingsOpenLabel: '打开会话时自动补全',
-      settingsOpenDesc: '开启：首次打开一个新会话或旧会话（包括重启 DSH 之后）时，读取该会话最近的已完成对话并预测一次，每个会话各自独立。关闭：只在每轮助手回复结束后预测。',
-      settingsTurnsLabel: '上下文轮数',
-      settingsTurnsDesc: '预测时带上最近几轮完整的「你问 + 助手答」。轮数多会提供更多背景，也可能增加费用，未必猜得更准；可选 1–5 轮，默认 3 轮，总字数仍受 maxInputChars 限制。',
-      turnUnit: '轮',
-      settingsMemoryLabel: '短记忆（本会话早期摘要）',
-      settingsMemoryDesc: '默认开启。在最近几轮之前，再回看本会话最多 6 轮，摘要共 600 字以内。优先保留用户原话，长文截取首尾。摘要在本地提取，无需额外调用模型，但会增加预测时的输入用量。',
-      settingsNote: '设置保存在当前浏览器。连接同一宿主的窗口会同步预测设置。',
-      statsTitle: '预测质量（今日）',
-      statsTitleTotals: '预测质量（累计）',
-      statsScopeToday: '今日',
-      statsScopeTotals: '累计',
-      statsHint: '只记录数字指标，不保存提示词、建议原文或聊天内容。',
-      statsPredictions: '预测次数',
-      statsAbstain: '主动沉默率',
-      statsUnchanged: '原样采纳率',
-      statsEdited: '修改后采纳率',
-      statsIgnored: '完全忽略率',
-      statsLatency: '平均延迟',
-      statsSaved: '实际节省输入',
-      statsCost: '每千次预测（按通用价重估）',
-      displayRate: '展示率', perThousand: '每千次展示调用数',
-      shown: '实际展示', tabs: '按 Tab 采纳', unseen: '未展示即发送',
-      displayDelay: '展示耗时 P50 / P95', displayCost: '每千次展示估算费用',
-      retained: '每百次展示保留字数', coverage: '已完整计价 / 总调用', partialCoverage: '仅部分计价的调用', spend: '估算费用',
-      limits: '调用限制', limitHint: '每日上限填 0 表示不限。按已上报用量估算，达标后停止后续调用，可能超出预算。清空统计也会重置额度。',
-      timeout: '超时 (ms)', candidates: '最多候选', dailyCalls: '每日调用', dailyBudget: '每日预算',
-      modelRate: '所选模型单价', rateHint: '与通用价使用相同货币。三项都填 0 恢复通用价。',
-      saveLimits: '保存限制',
-      DAILY_CALL_LIMIT: '已达到每日调用上限，可在设置中调整或明天再试。',
-      DAILY_BUDGET: '已达到每日估算预算，可在设置中调整或明天再试。',
-      PRICE_REQUIRED: '启用每日预算后，请填写输入和输出单价。',
-      TIMEOUT: '预测超时，请检查网络或调高超时时间。',
-      NO_MODEL: '没有可用模型，请在自动补全设置中选择预测模型。',
-      NO_SESSION_MODEL: '尚未确认当前会话的服务商。请等待会话模型就绪，或在自动补全设置中指定模型。',
-      NO_RESULT: '未收到预测结果，请稍后再试。',
-      LLM_UNAVAILABLE: '模型服务不可用，请检查 DSH 的模型配置。',
-      AUTH_FAILED: '模型认证失败，请检查服务商的登录状态或密钥。',
-      RATE_LIMITED: '模型请求过于频繁，请稍后再试。',
-      ACCOUNT_QUOTA: '模型服务商额度不足，请检查账户余额或切换模型。',
-      MODEL_UNAVAILABLE: '所选模型不可用，请切换预测模型。',
-      PROVIDER_ERROR: '预测失败，请稍后重试或切换模型。',
-      statsCostUnset: '未填单价',
-      statsResolved: '已结算',
-      statsDropped: '已撤销',
-      statsSavedUnit: ' 字',
-      statsTokensIn: '输入 tokens（含缓存）',
-      statsTokensOut: '输出 tokens',
-      statsCacheRead: '缓存读',
-      statsCacheWrite: '缓存写',
-      statsOutcomeSuccess: '正常预测',
-      statsOutcomeAbstain: '主动沉默',
-      statsOutcomeTimeout: '超时',
-      statsOutcomeError: '错误',
-      statsVariants: '累计对照分组（轮数 · 短记忆 · 提示词版本）',
-      statsNoVariants: '暂无数据：开启自动补全并完成几轮对话后，这里会出现统计。',
-      statsReset: '清空统计',
-      statsResetConfirm: '确认清空？',
-      statsResetTitle: '清空所有预测统计（不可恢复）',
-      STATS_READ_FAILED: '统计读取失败。请检查文件权限后，在自动补全设置中重新读取。设有每日限额时暂停预测。',
-      STATS_WRITE_FAILED: '统计仅保留在内存中，请检查磁盘空间和写入权限。',
-      statsRequestError: '无法读取统计，请检查 DSH 连接后重试。',
-      statsResetError: '无法确认统计是否已清空，请刷新后查看。',
-      statsCorruptRecovered: '统计文件曾损坏：旧文件已备份，统计已重新开始。',
-      statsCostHint: '费用只统计已上报用量且有单价的部分。可在「模型与费用」设置单价，0 表示未配置。',
-      modelGroup: '模型与费用',
-      modelSelectLabel: '预测模型',
-      modelSelectDesc: '自动模式优先使用当前会话模型。无法确认服务商时，只有选择「允许跨服务商」才会从模型列表中自动选择。也可固定指定模型，保存后立即生效。',
-      modelAutoOption: '自动（优先当前会话模型）',
-      reasoningEffortLabel: '思考强度',
-      reasoningEffortDesc: '预测时的思考强度；「自动」优先选模型支持的最低档，选定强度不被当前模型支持时回退到自动。',
-      reasoningEffortAuto: '自动（最低开销）',
-      reasoningEffortNone: '关闭思考',
-      reasoningEffortLow: '低',
-      reasoningEffortMedium: '中',
-      reasoningEffortHigh: '高',
-      modelRefresh: '刷新列表',
-      pricingLabel: '估算单价',
-      pricingUnit: '每百万 token',
-      pricingDesc: '通用单价用于费用估算和每日预算。指定模型的单价优先。切换货币会按实时汇率换算单价。',
-      pricingCurrency: '货币',
-      pricingCurrencyUsd: '美元',
-      pricingCurrencyCny: '人民币',
-      fxRateLabel: '汇率',
-      fxUpdated: '更新',
-      fxStale: '离线缓存',
-      fxLoading: '汇率查询中…',
-      fxLoadError: '汇率获取失败，暂无法换算价格',
-      pricingInput: '输入',
-      pricingOutput: '输出',
-      pricingCacheRead: '缓存读',
-      pricingSave: '保存单价',
-      configTemporary: '仅本次生效，重启后恢复默认配置',
-      syncError: '设置未同步，请重试',
-      disablePending: '本窗口已停止预测，宿主尚未确认停用，其他窗口仍可能发起预测。',
-      policy: '失败回退范围', strict: '仅首选模型', same: '同一服务商', any: '允许跨服务商',
-      configSaved: '已保存并即时生效',
-      CONFIG_WRITE_FAILED: '配置未保存，请检查磁盘空间和写入权限后重试。',
-      CONFIG_READ_FAILED: '配置读取失败，已暂停预测。请检查文件权限后，在自动补全设置中重新读取。',
-      CONFIG_RECOVERY_FAILED: '无法安全备份或重置，请先重读或检查文件权限。',
-      CONFIG_CONFLICT: '其他窗口已修改配置。已保留你的输入，确认覆盖后请再次保存或重新选择。',
-      retryStorage: '重新读取配置和统计',
-      backupReset: '备份损坏的配置并恢复默认值',
-      confirmBackupReset: '确认备份并恢复默认配置？',
-      recoveryError: '无法确认恢复结果，请检查 DSH 连接后重新读取。',
-      configLoadError: '模型和费用设置读取失败。',
-      retryConfig: '重新读取设置',
-      configInvalid: '配置无效，请检查单价和调用限制的取值。',
-      configSaveError: '无法确认配置是否已保存，请检查 DSH 连接后重试。',
-      memoryOn: '短记忆开',
-      memoryOff: '短记忆关',
-      statusEnabled: '已开启', statusPaused: '已暂停',
-      statusOnTitle: '已开启：点击暂停本会话预测',
-      statusOffTitle: '已暂停：点击恢复预测',
-      pauseFailed: '会话状态未确认，请重试', actualModel: '本次预测模型',
-      redactSecretsLabel: '发送前脱敏密钥/令牌',
-      redactSecretsDesc: '开启后，在把对话原文发给预测模型前，先在本地把常见 API key、Token 等替换为 [REDACTED]（默认开）。',
-      refPriceTitle: '参考价格（在线）',
-      refPriceHint: '自动查询 OpenRouter 公开模型价格（美元/百万 tokens，仅供参考，以服务商账单为准）。支持模糊匹配带路由前缀或日期后缀的模型名；输入关键词后从候选里点选模型，点「填入」只填进下方输入框，可再手动修改后保存。',
-      refPriceSource: '来源：OpenRouter',
-      refPriceLoading: '查询中…',
-      refPriceEmpty: '输入模型名或关键词搜索参考价',
-      refPriceSearchLabel: '搜索参考模型',
-      refPriceSearchPlaceholder: '输入模型名关键词，如 DeepSeek V4.1 flash',
-      refPriceSearch: '搜索',
-      refPriceCandidates: '匹配到的参考模型',
-      refPriceMatchedKeywords: '匹配关键词',
-      refPriceRefresh: '刷新价格',
-      refPriceApply: '填入通用单价',
-      refPriceApplyModel: '填入所选模型',
-      refPriceStale: '离线缓存',
-      refPriceNoMatch: '未找到匹配的公开参考价，可直接在下方「估算单价」手动填写后保存',
-      refPriceLoadError: '在线查询价格失败（可稍后重试或手动填写）',
-      adoption: '综合采纳率', perAdoption: '每次采纳估算费用', samples: '已判定样本',
-      variantTurns: '轮数',
-      switchOn: '已开启',
-      switchOff: '已关闭',
-      errorPrefix: '⚠ 自动补全暂不可用：',
-    }
-    const EN = {
-      toggleOffTitle: 'Autocomplete: off (click to enable; each finished reply triggers one prediction, with up to 4 candidate models tried on failure; optionally also when opening a session)',
-      toggleOnTitle: 'Autocomplete: on (grey text in the empty composer is the suggestion; each session keeps its own suggestion; Tab accepts, Esc dismisses; clearing the draft brings it back; it ends on send/next turn; click to turn off)',
-      toggleBusySuffix: ' (predicting…)',
-      settingsNav: 'Autocomplete',
-      settingsTitle: 'Autocomplete',
-      settingsGroup: 'Personalization',
-      settingsEnableLabel: 'Enable autocomplete',
-      settingsEnableDesc: 'The same switch as the speech-bubble button in the composer toolbar. When on, each finished assistant reply triggers one prediction, with up to 4 candidate models tried on failure (predicting on session open is controlled separately below).',
-      settingsEscLabel: 'Esc dismisses the suggestion',
-      settingsEscDesc: 'On: pressing Esc while the ghost suggestion is visible immediately discards it for this round. Off: Esc is left alone; the suggestion only ends when this turn is sent or the toggle is turned off (closer to Codex).',
-      settingsOpenLabel: 'Predict when opening a session',
-      settingsOpenDesc: 'On: the first time a new or past session is opened (including after restarting DSH), its recent completed exchange(s) are read and predicted once; each session keeps its own suggestion. Off: predict only after each completed assistant reply.',
-      settingsTurnsLabel: 'Context rounds',
-      settingsTurnsDesc: 'How many recent completed rounds (your prompt + the assistant reply) are sent when predicting. More rounds can cost more without improving accuracy; choose 1–5, default 3. Total input stays capped by maxInputChars.',
-      turnUnit: '',
-      settingsMemoryLabel: 'Short-term memory (earlier rounds in this session)',
-      settingsMemoryDesc: 'On by default. Includes up to 6 earlier rounds from this session before the recent rounds, capped at 600 characters in total. Your own words take priority. Long passages keep the beginning and end. The summary is extracted locally without an extra model call, but adds input tokens to the prediction.',
-      settingsNote: 'Settings are saved in this browser. Windows connected to the same host share prediction settings.',
-      statsTitle: 'Prediction quality (today)',
-      statsTitleTotals: 'Prediction quality (all time)',
-      statsScopeToday: 'Today',
-      statsScopeTotals: 'All time',
-      statsHint: 'Numeric metrics only — prompts, suggestions and chat text are never stored in stats.',
-      statsPredictions: 'Predictions',
-      statsAbstain: 'Abstain rate',
-      statsUnchanged: 'Accepted unchanged',
-      statsEdited: 'Accepted then edited',
-      statsIgnored: 'Ignored',
-      statsLatency: 'Avg latency',
-      statsSaved: 'Typing saved',
-      statsCost: 'Cost / 1,000 at general rates',
-      displayRate: 'Display rate', perThousand: 'Calls / 1,000 shown',
-      shown: 'Shown', tabs: 'Accepted by Tab', unseen: 'Unseen before send',
-      displayDelay: 'Display time P50 / P95', displayCost: 'Est. cost / 1,000 shown',
-      retained: 'Chars kept / 100 shown', coverage: 'Fully priced / total calls', partialCoverage: 'Partially priced calls', spend: 'Estimated cost',
-      limits: 'Call limits', limitHint: '0 disables daily limits. Reported usage stops subsequent calls after the estimate reaches the budget. Overruns are possible. Resetting statistics resets limits.',
-      timeout: 'Timeout (ms)', candidates: 'Candidates', dailyCalls: 'Calls/day', dailyBudget: 'Budget/day',
-      modelRate: 'Selected model rates', rateHint: 'Uses the same currency. Set all three to 0 for general rates.',
-      saveLimits: 'Save limits',
-      DAILY_CALL_LIMIT: 'Daily call limit reached. Adjust the limit in Settings or try tomorrow.',
-      DAILY_BUDGET: 'Estimated daily budget reached. Adjust the budget in Settings or try tomorrow.',
-      PRICE_REQUIRED: 'Set input and output prices to use the daily budget.',
-      TIMEOUT: 'Prediction timed out. Check your connection or increase the timeout.',
-      NO_MODEL: 'No model available. Select a prediction model in Autocomplete settings.',
-      NO_SESSION_MODEL: 'The session provider is unknown. Wait for the session model or select a model in Autocomplete settings.',
-      NO_RESULT: 'No prediction received. Try again later.',
-      LLM_UNAVAILABLE: 'Model service unavailable. Check your DSH model settings.',
-      AUTH_FAILED: 'Model authentication failed. Check your provider sign-in or API key.',
-      RATE_LIMITED: 'Too many model requests. Try again later.',
-      ACCOUNT_QUOTA: 'Provider quota exhausted. Check your balance or switch models.',
-      MODEL_UNAVAILABLE: 'Model unavailable. Choose another prediction model.',
-      PROVIDER_ERROR: 'Prediction failed. Try again later or switch models.',
-      statsCostUnset: 'price unset',
-      statsResolved: 'resolved',
-      statsDropped: 'withdrawn',
-      statsSavedUnit: ' chars',
-      statsTokensIn: 'input tokens (incl. cache)',
-      statsTokensOut: 'output tokens',
-      statsCacheRead: 'cache read',
-      statsCacheWrite: 'cache write',
-      statsOutcomeSuccess: 'predicted',
-      statsOutcomeAbstain: 'abstain',
-      statsOutcomeTimeout: 'timeout',
-      statsOutcomeError: 'error',
-      statsVariants: 'All-time comparison (rounds · memory · prompt)',
-      statsNoVariants: 'No data yet. Turn autocomplete on and complete a few turns; numbers will appear here.',
-      statsReset: 'Reset stats',
-      statsResetConfirm: 'Confirm reset?',
-      statsResetTitle: 'Clear all prediction statistics (cannot be undone)',
-      STATS_READ_FAILED: 'Could not read stats. Check file permissions and reload in Autocomplete settings. Predictions pause when daily limits apply.',
-      STATS_WRITE_FAILED: 'Stats are in memory only. Check disk space and write permissions.',
-      statsRequestError: 'Could not load stats. Check your DSH connection and try again.',
-      statsResetError: 'Could not confirm the reset. Refresh to check your stats.',
-      statsCorruptRecovered: 'The stats file was corrupt: it was backed up and statistics restarted.',
-      statsCostHint: 'Estimates include only reported usage with a known price. Set prices under Model & Pricing. A zero means unset.',
-      modelGroup: 'Model & Pricing',
-      modelSelectLabel: 'Prediction model',
-      modelSelectDesc: 'Auto follows the current session model. If its provider is unknown, Auto can choose from the catalog only with “Allow other providers”. You can also pin a model here. Changes take effect immediately.',
-      modelAutoOption: 'Auto (follow current session model)',
-      reasoningEffortLabel: 'Reasoning effort',
-      reasoningEffortDesc: 'Effort used for predictions. Auto picks the cheapest supported tier; a chosen tier unsupported by the current model falls back to Auto.',
-      reasoningEffortAuto: 'Auto (lowest cost)',
-      reasoningEffortNone: 'None',
-      reasoningEffortLow: 'Low',
-      reasoningEffortMedium: 'Medium',
-      reasoningEffortHigh: 'High',
-      modelRefresh: 'Refresh',
-      pricingLabel: 'Pricing',
-      pricingUnit: '1M tokens',
-      pricingDesc: 'General rates apply to cost estimates and the daily budget. Model rates take priority. Switching currency converts prices at the live exchange rate.',
-      pricingCurrency: 'Currency',
-      pricingCurrencyUsd: 'US dollar',
-      pricingCurrencyCny: 'Chinese yuan',
-      fxRateLabel: 'Exchange rate',
-      fxUpdated: 'updated',
-      fxStale: 'cached/offline',
-      fxLoading: 'Fetching exchange rate…',
-      fxLoadError: 'Could not fetch the exchange rate; prices cannot be converted',
-      pricingInput: 'Input',
-      pricingOutput: 'Output',
-      pricingCacheRead: 'Cache read',
-      pricingSave: 'Save pricing',
-      configTemporary: 'Applied for this session only',
-      syncError: 'Settings not synced. Retry',
-      disablePending: 'Predictions stopped in this window. The host has not confirmed the change. Other windows may still request predictions.',
-      policy: 'Fallback scope', strict: 'First model only', same: 'Same provider', any: 'Allow other providers',
-      configSaved: 'Saved and applied',
-      CONFIG_WRITE_FAILED: 'Settings were not saved. Check disk space and write permissions, then retry.',
-      CONFIG_READ_FAILED: 'Could not read settings. Predictions are paused. Check file permissions and reload in Autocomplete settings.',
-      CONFIG_RECOVERY_FAILED: 'Could not safely back up or reset settings. Try reloading or check file permissions.',
-      CONFIG_CONFLICT: 'Another window changed these settings. Your edits are still here. Save or select again to confirm an overwrite.',
-      retryStorage: 'Reload settings and stats',
-      backupReset: 'Back up damaged settings and restore defaults',
-      confirmBackupReset: 'Confirm backup and reset to defaults?',
-      recoveryError: 'Could not confirm recovery. Check your DSH connection and reload.',
-      configLoadError: 'Could not load model and pricing settings.',
-      retryConfig: 'Retry loading settings',
-      configInvalid: 'Invalid settings. Check your rates and call limits.',
-      configSaveError: 'Could not confirm the change. Check your DSH connection and try again.',
-      memoryOn: 'memory on',
-      memoryOff: 'memory off',
-      statusEnabled: 'Enabled', statusPaused: 'Paused',
-      statusOnTitle: 'Enabled: click to pause predictions for this session',
-      statusOffTitle: 'Paused: click to resume predictions',
-      pauseFailed: 'Session change unconfirmed. Retry.', actualModel: 'Prediction model',
-      redactSecretsLabel: 'Redact secrets before sending',
-      redactSecretsDesc: 'When on, common API keys and tokens in the conversation are replaced with [REDACTED] locally before the transcript is sent to the helper model (default on).',
-      refPriceTitle: 'Reference prices (online)',
-      refPriceHint: 'Fetched from OpenRouter public model pricing (USD per 1M tokens, reference only; provider bills apply). Fuzzy matching tolerates routing prefixes and date suffixes. Type a keyword, pick a candidate, then "Fill" only writes to the inputs below so you can edit before saving.',
-      refPriceSource: 'Source: OpenRouter',
-      refPriceLoading: 'Searching…',
-      refPriceEmpty: 'Search a model name or keyword for reference prices',
-      refPriceSearchLabel: 'Search reference models',
-      refPriceSearchPlaceholder: 'Type a model keyword, e.g. DeepSeek V4.1 flash',
-      refPriceSearch: 'Search',
-      refPriceCandidates: 'Matching reference models',
-      refPriceMatchedKeywords: 'Matched keywords',
-      refPriceRefresh: 'Refresh prices',
-      refPriceApply: 'Fill general rates',
-      refPriceApplyModel: 'Fill model rate',
-      refPriceStale: 'cached/offline',
-      refPriceNoMatch: 'No matching public price found — enter prices manually below and save',
-      refPriceLoadError: 'Could not fetch online prices (retry or enter prices manually)',
-      adoption: 'Adoption rate', perAdoption: 'Estimated cost per adoption', samples: 'Resolved samples',
-      variantTurns: 'rounds',
-      switchOn: 'On',
-      switchOff: 'Off',
-      errorPrefix: '⚠ Autocomplete unavailable: ',
-    }
-
-    const CSS = `
-@keyframes dsh-ca-pulse{0%,100%{opacity:1}50%{opacity:.42}}
-.dsh-ca-toggle{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:4px;width:auto;min-width:28px;height:28px;padding:0 8px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;opacity:.82;transition:background-color .12s ease,color .12s ease,opacity .12s ease;white-space:nowrap}
-.dsh-ca-toggle-label{font-size:12px;line-height:16px;white-space:nowrap;font-variant-numeric:tabular-nums}
-.dsh-ca-toggle:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);opacity:1}
-.dsh-ca-toggle:active{background:var(--dsw-alias-bg-layer-1)}
-.dsh-ca-toggle:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
-.dsh-ca-toggle[data-on="1"]{color:var(--dsw-alias-brand-primary);opacity:1}
-.dsh-ca-toggle[data-on="1"]:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-brand-primary)}
-.dsh-ca-toggle[data-busy="1"] svg{animation:dsh-ca-pulse 1.2s ease-in-out infinite}
-.dsh-ca-ghost{color:var(--dsw-alias-label-secondary);opacity:.66}
-.dsh-ca-tab-hint{display:inline-block;margin-left:6px;padding:0 5px;border:0.5px solid currentColor;border-radius:4px;font-family:inherit;font-size:10px;line-height:15px;vertical-align:1px;opacity:.68}
-.dsh-ca-switch:hover .dsh-ca-switch-track{filter:brightness(1.08)}
-.dsh-ca-switch:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4d6bfe);outline-offset:3px;border-radius:8px}
-.dsh-ca-seg-btn:hover{filter:brightness(1.08)}
-.dsh-ca-seg-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4d6bfe);outline-offset:2px}
-.dsh-ca-stats-reset[data-armed="1"]{border-color:var(--dsw-alias-state-error-primary,#c0392b)!important;color:var(--dsw-alias-state-error-primary,#c0392b)!important;font-weight:600}
-.dsh-ca-input:focus-visible,.dsh-ca-select:focus-visible,.dsh-ca-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4d6bfe);outline-offset:1px}
-.dsh-ca-btn:hover{filter:brightness(1.08)}
-`
     const STYLE_ID = 'dsh-ca-style'
     function mountSharedStyle() {
       if (typeof document === 'undefined' || !document.head || typeof document.createElement !== 'function') return () => {}
@@ -436,7 +914,108 @@ window.__ModuleLoader__.load({
     const pausedSessions = new Set()
     const changingPause = new Set()
     const pauseErrors = new Set()
+    const privacy = new Map()
+    const changingPrivacy = new Set()
+    const privacyErrors = new Set()
+    const unconfirmedPrivacy = new Set()
+    const privacyReaders = new Set()
+    const PRIVACY_SIGNAL = 'dsh-composer-autocomplete:refresh-privacy'
+    function signalPrivacyChange() {
+      // No identifiers, state or conversation data cross the storage channel.
+      try {
+        window.localStorage.setItem(PRIVACY_SIGNAL, '1')
+        window.localStorage.removeItem(PRIVACY_SIGNAL)
+      } catch { /* focus also refreshes inactive windows */ }
+    }
+    function forgetPrivacy(sid, failed = false) {
+      const known = privacy.delete(sid)
+      if (failed) privacyErrors.add(sid)
+      if (known || failed) notifySug()
+    }
+    function clearSessionPreview(sid) {
+      updateSuggestion(sid, null)
+      updateIssue(sid, null)
+      setGenerating(sid, false)
+      mutedIssues.delete(sid)
+    }
+    function reflectPrivacy(sid, data) {
+      if (typeof data.privateSession !== 'boolean') return
+      if (typeof document !== 'undefined' && document.hidden) return
+      const active = data.privateSession
+      const error = Boolean(data.privacyError)
+      const readError = Boolean(data.privacyReadError)
+      const temporary = data.privacyPersistent === false
+      const privacyRevision = data.privacyRevision
+      const previous = privacy.get(sid)
+      if (active) clearSessionPreview(sid)
+      const recovered = privacyErrors.delete(sid)
+      const confirmed = active && unconfirmedPrivacy.delete(sid)
+      if (!recovered && !confirmed && previous?.active === active && previous.error === error &&
+          previous.readError === readError && previous.temporary === temporary &&
+          previous.privacyRevision === privacyRevision) return
+      privacy.set(sid, { active, error, readError, temporary, privacyRevision, epoch: data.settingsEpoch })
+      notifySug()
+    }
+    // With global predictions disabled, read only non-content toolbar state.
+    // A state read must never mark presence, subscribe to SSE or load history.
+    async function readPrivacy(sid, signal) {
+      if (writing) await writing
+      const startedEpoch = settingsEpoch
+      const res = await fetch(API + '/session-state?sessionId=' + encodeURIComponent(sid), { cache: 'no-store', signal })
+      const j = await res.json()
+      if (signal.aborted || startedEpoch !== settingsEpoch ||
+          (j?.settingsEpoch === settingsEpoch && j.settingsRevision < settingsRevision)) return
+      if (!res.ok || typeof j.privateSession !== 'boolean' || !receiveSettings(j)) throw new Error()
+      reflectPrivacy(sid, j)
+    }
+    async function changePrivacy(sid, target, seen) {
+      if (changingPrivacy.has(sid) || seen?.readError) return
+      // A background refresh must never grant permission to exit a newer lock.
+      if (!target && (!seen?.active || !Number.isSafeInteger(seen.privacyRevision))) return
+      changingPrivacy.add(sid)
+      privacyErrors.delete(sid)
+      clearSessionPreview(sid)
+      notifySug()
+      const ctrl = new AbortController()
+      const timeout = setTimeout(() => ctrl.abort(), MAX_AGE_MS)
+      try {
+        if (!settingsEpoch || !privacy.has(sid) || !enabled) await readPrivacy(sid, ctrl.signal)
+        if (!privacy.has(sid) || ctrl.signal.aborted || (!target && seen.epoch !== settingsEpoch)) throw new Error()
+        const res = await fetch(API + '/privacy', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl.signal,
+          body: JSON.stringify({
+            sessionId: sid, privateSession: target, epoch: settingsEpoch,
+            ...(!target ? { privacyRevision: seen.privacyRevision } : {}),
+          }),
+        })
+        const j = await res.json()
+        if (j?.settingsEpoch !== settingsEpoch || !Number.isInteger(j.settingsRevision) || j.settingsRevision < settingsRevision) throw new Error()
+        if (res.status === 409 && j.privateSession === true) {
+          receiveSettings({ ...j, ok: true })
+          reflectPrivacy(sid, j)
+          return
+        }
+        if (j.privacyError && j.privateSession) {
+          // A failed save may still force privacy for this run. Fence
+          // delayed snapshots even though the settings write was rejected.
+          receiveSettings({ ...j, ok: true })
+          reflectPrivacy(sid, j)
+          return
+        }
+        if (!res.ok || j.privateSession !== target || !receiveSettings(j)) throw new Error()
+        reflectPause(sid, j)
+      } catch {
+        if (target) unconfirmedPrivacy.add(sid)
+        forgetPrivacy(sid, true)
+      } finally {
+        clearTimeout(timeout)
+        signalPrivacyChange()
+        changingPrivacy.delete(sid)
+        notifySug()
+      }
+    }
     function reflectPause(sid, payload) {
+      reflectPrivacy(sid, payload)
       if (payload.paused === pausedSessions.has(sid)) return
       if (payload.paused) pausedSessions.add(sid)
       else pausedSessions.delete(sid)
@@ -552,6 +1131,16 @@ window.__ModuleLoader__.load({
     const draftKey = (key, c) => key.startsWith('rate')
       ? JSON.stringify([key, c.provider, c.model]) : key
     let configBase = {}
+    let savedCurrency = null
+    let draftRate = 0
+    const moneyField = key => key.startsWith('rate') || key.startsWith('price') || key === 'dailyBudget' || key === 'currency'
+    function convertPreview(view, symbol, rate) {
+      const factor = symbol === '¥' ? rate : 1 / rate
+      for (const key of FX_PRICE_KEYS) {
+        if (Number(view[key]) > 0) view[key] = formatConvertedPrice(Number(view[key]) * factor)
+      }
+      view.currency = symbol
+    }
     function editField(key, value) {
       const id = draftKey(key, configUi)
       drafts.set(id, { value, base: drafts.get(id)?.base ?? configBase })
@@ -567,6 +1156,17 @@ window.__ModuleLoader__.load({
         priceOutputPerM: String(c.priceOutputPerM ?? 0),
         priceCacheReadPerM: String(c.priceCacheReadPerM ?? 0),
       }
+      if (savedCurrency && savedCurrency !== view.currency) {
+        // A remote switch invalidates numeric drafts expressed in the old unit.
+        let discarded = false
+        for (const id of drafts.keys()) {
+          if (moneyField(id) || id.startsWith('["rate')) discarded = drafts.delete(id) || discarded
+        }
+        if (discarded) patchConfigUi({ error: 'currencyChanged' })
+      }
+      savedCurrency = view.currency
+      const pending = drafts.get('currency')?.value
+      if (pending && pending !== savedCurrency) convertPreview(view, pending, draftRate)
       for (const key of Object.keys(view)) {
         const draft = drafts.get(draftKey(key, c))
         if (draft) view[key] = draft.value
@@ -577,9 +1177,11 @@ window.__ModuleLoader__.load({
         ...(!j.readError ? { confirmReset: null } : {}),
         ...view, readError: Boolean(j.readError), loaded: !j.readError,
         provider: c.provider || 'auto', model: c.model || 'auto', fallback: c.fallback || 'strict',
+        strategy: ['fast', 'deep'].includes(c.strategy) ? c.strategy : 'balanced',
         reasoningEfforts,
         reasoningEffort: reasoningEfforts.includes(c.reasoningEffort) ? c.reasoningEffort : 'auto',
         redactSecrets: c.redactSecrets !== false,
+        personalization: c.personalization === true, preferences: j.preferences ?? null,
       })
     }
     async function loadConfigView(background = false) {
@@ -592,11 +1194,11 @@ window.__ModuleLoader__.load({
         if (request !== configRequest) return
         if (!res.ok || !j?.ok || !j.config) throw new Error()
         syncConfig(j)
-        if (!background || configUi.error === 'configLoadError') {
+        if (configUi.error !== 'currencyChanged' && (!background || configUi.error === 'configLoadError')) {
           patchConfigUi({ error: j.lastSaveError ? 'CONFIG_WRITE_FAILED' : '' })
         }
       } catch {
-        if (request === configRequest && !background) patchConfigUi({ error: 'configLoadError' })
+        if (request === configRequest) patchConfigUi({ loaded: false, error: 'configLoadError' })
       }
     }
     async function recoverStorage(target) {
@@ -625,7 +1227,7 @@ window.__ModuleLoader__.load({
         patchConfigUi({ models: j.models })
       } catch { /* catalog unavailable */ }
     }
-    const FX_PRICE_KEYS = ['priceInputPerM', 'priceOutputPerM', 'priceCacheReadPerM', 'rateInput', 'rateOutput', 'rateCache']
+    const FX_PRICE_KEYS = ['priceInputPerM', 'priceOutputPerM', 'priceCacheReadPerM', 'rateInput', 'rateOutput', 'rateCache', 'dailyBudget']
     let fxRequest = 0
     let fxPromise = null
     function loadFxRate(refresh = false) {
@@ -661,24 +1263,23 @@ window.__ModuleLoader__.load({
     function formatConvertedPrice(value) {
       return String(Number(value.toPrecision(8)))
     }
-    async function selectCurrency(symbol) {
+    function selectCurrency(symbol) {
       const from = configUi.currency === '¥' ? '¥' : '$'
       if (symbol === from || (symbol !== '$' && symbol !== '¥')) return
-      const hasPrices = FX_PRICE_KEYS.some(key => Number(configUi[key]) > 0)
-      let rate = configUi.fxRate > 0 ? configUi.fxRate : 0
-      if (hasPrices && !(rate > 0)) rate = await loadFxRate(false)
-      if (hasPrices && !(rate > 0)) return
-      if (hasPrices && rate > 0) {
-        const factor = from === '$' && symbol === '¥' ? rate : 1 / rate
-        for (const key of FX_PRICE_KEYS) {
-          const raw = configUi[key]
-          if (raw === '' || raw === undefined || raw === null) continue
-          const n = Number(raw)
-          if (!Number.isFinite(n) || n <= 0) continue
-          editField(key, formatConvertedPrice(n * factor))
-        }
+      if ([...drafts.keys()].some(id => id.startsWith('["rate') || id === 'dailyBudget')) {
+        patchConfigUi({ error: 'saveCurrencyFirst' })
+        return
+      }
+      const rate = (drafts.has('currency') && draftRate) || configUi.fxRate
+      if (!(rate > 0)) { void loadFxRate(false); return }
+      draftRate = rate
+      const preview = { ...configUi }
+      convertPreview(preview, symbol, rate)
+      for (const key of FX_PRICE_KEYS) {
+        if (key.startsWith('price') && drafts.has(key)) editField(key, preview[key])
       }
       editField('currency', symbol)
+      patchConfigUi({ ...Object.fromEntries(FX_PRICE_KEYS.map(key => [key, preview[key]])), error: '' })
     }
     const REF_SEARCH_DEBOUNCE_MS = 180
     let refRequest = 0
@@ -786,7 +1387,7 @@ window.__ModuleLoader__.load({
       const patch = {}
       let base = configBase
       for (const [key, value] of Object.entries(fields)) {
-        if (['provider', 'model', 'fallback', 'redactSecrets', 'reasoningEffort'].includes(key)) { patch[key] = value; continue }
+        if (['provider', 'model', 'fallback', 'redactSecrets', 'personalization', 'strategy', 'reasoningEffort'].includes(key)) { patch[key] = value; continue }
         const keys = key === 'modelRate' ? ['rateInput', 'rateOutput', 'rateCache'] : [key]
         for (const field of keys) {
           const id = draftKey(field, configUi)
@@ -797,10 +1398,11 @@ window.__ModuleLoader__.load({
           if (draft.base.baseEpoch !== configBase.baseEpoch || draft.base.baseRevision < base.baseRevision) base = draft.base
         }
       }
+      if (patch.currency && patch.currency !== savedCurrency) patch.usdCny = draftRate
       if (!Object.keys(patch).length) return
       clearConfigSavedTimer()
       configRequest++ // a read begun before the save cannot roll back this response
-      patchConfigUi({ saving: true, savedMessage: '', error: '' })
+      patchConfigUi({ saving: true, savedMessage: '', error: '', editingPreferences: patch.personalization !== undefined })
       try {
         const res = await fetch(API + '/config', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -808,7 +1410,12 @@ window.__ModuleLoader__.load({
         })
         const j = await res.json().catch(() => null)
         if (res.status === 409 && j?.error === 'CONFIG_CONFLICT' && j.config) {
+          const changedUnit = savedCurrency !== j.config.currency
           syncConfig(j)
+          if (changedUnit && configUi.error === 'currencyChanged') {
+            patchConfigUi({ saving: false })
+            return
+          }
           // A second, explicit save confirms the overwrite of this group only.
           for (const id of submitted.keys()) {
             const draft = drafts.get(id)
@@ -836,7 +1443,7 @@ window.__ModuleLoader__.load({
           savedMessage: tr ? tr(j.persisted === false ? 'configTemporary' : 'configSaved') : 'Saved',
           error: '',
         })
-        if (patch.provider !== undefined || patch.model !== undefined || patch.fallback !== undefined || patch.reasoningEffort !== undefined) {
+        if (patch.personalization !== undefined || patch.strategy !== undefined || patch.provider !== undefined || patch.model !== undefined || patch.fallback !== undefined || patch.reasoningEffort !== undefined) {
           receiveSettings(j)
           refreshStreams()
         }
@@ -847,6 +1454,38 @@ window.__ModuleLoader__.load({
         void loadStatsView()
       } catch {
         patchConfigUi({ saving: false, savedMessage: '', error: 'configSaveError' })
+      }
+    }
+
+    let preferenceResetTimer
+    async function resetPreferences() {
+      if (configUi.saving || configUi.recovering) return
+      clearTimeout(preferenceResetTimer)
+      if (!configUi.confirmPreferences) {
+        patchConfigUi({ confirmPreferences: true, resetNotice: '' })
+        preferenceResetTimer = setTimeout(() => patchConfigUi({ confirmPreferences: false }), RESET_CONFIRM_MS)
+        return
+      }
+      configRequest++
+      patchConfigUi({ saving: true, confirmPreferences: false })
+      const ctrl = new AbortController()
+      const timeout = setTimeout(() => ctrl.abort(), MAX_AGE_MS)
+      try {
+        const res = await fetch(API + '/preferences/reset', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl.signal,
+          body: JSON.stringify({ action: 'reset', epoch: configBase.baseEpoch || settingsEpoch }),
+        })
+        const j = await res.json()
+        if (!res.ok || !j?.ok || !j.preferences) throw new Error()
+        patchConfigUi({ preferences: j.preferences, resetNotice: 'preferencesCleared' })
+        refreshStreams()
+      } catch {
+        patchConfigUi({ resetNotice: 'preferencesResetFailed' })
+      } finally {
+        clearTimeout(timeout)
+        patchConfigUi({ saving: false })
+        preferenceResetTimer = setTimeout(() => patchConfigUi({ resetNotice: '' }), RESET_CONFIRM_MS)
+        await loadConfigView(true)
       }
     }
 
@@ -956,6 +1595,8 @@ window.__ModuleLoader__.load({
         // A restarted Host may reuse both revision numbers and suggestion ids.
         settingsGeneration += 1
         pausedSessions.clear()
+        privacy.clear()
+        privacyErrors.clear()
         settingsEpoch = data.settingsEpoch
         settingsRevision = -1
         clearLocalSuggestions()
@@ -1298,15 +1939,27 @@ window.__ModuleLoader__.load({
         const on = useEnabled()
         useSugRevision()
         const sid = props.sessionId
-        const eligible = props.useInput ? props.useInput(input =>
-          input?.draft === '' && !input.attachmentIds?.length && input.phase === 'plain') : true
+        const inputMode = props.useInput ? props.useInput(input => input?.draft ? 'draft' :
+          input?.draft === '' && !input.attachmentIds?.length && input.phase === 'plain' ? 'empty' : 'other') : 'empty'
+        const eligible = inputMode === 'empty'
+        const timingRef = useRef(null)
         const issue = sid ? issues.get(sid) : null
         const { syncFailed, disablePending } = useConfigUi()
         const busy = Boolean(on && sid && generatingSessions.has(sid))
         const actual = suggestions.get(sid)?.actual
         const sessionPaused = Boolean(on && sid && pausedSessions.has(sid))
-        const statusActive = Boolean(on && !sessionPaused)
-        const actionHint = !on ? t('toggleOffTitle') : sessionPaused ? t('statusOffTitle') : t('statusOnTitle')
+        const mode = privacy.get(sid)
+        const pendingPrivacy = changingPrivacy.has(sid)
+        const failedPrivacy = privacyErrors.has(sid) || unconfirmedPrivacy.has(sid)
+        const locked = Boolean(mode?.active)
+        const statusActive = Boolean(on && !sessionPaused && !locked && !pendingPrivacy)
+        const privacyHint = mode?.readError ? t('privacyDamagedHint')
+          : mode?.error ? t('privacyTemporaryError') : failedPrivacy ? t('privacyFailed')
+          : locked ? t(mode.temporary ? 'privacyTemporaryExit' : 'privacyExit') : t('privacyEnter')
+        const privacyLabel = pendingPrivacy ? t('privacyPending') : mode?.readError ? t('privacyDamaged')
+          : mode?.error ? t('privacyTemporaryWarning') : failedPrivacy ? t('privacyUnknown')
+          : !mode ? t('privacyPending') : locked ? t(mode.temporary ? 'privacyTemporary' : 'privacyOn') : t('privacyOff')
+        const actionHint = locked && on ? t('privacyBlocked') : !on ? t('toggleOffTitle') : sessionPaused ? t('statusOffTitle') : t('statusOnTitle')
         const pauseError = sid && pauseErrors.has(sid) ? t('pauseFailed') : ''
         const title = (disablePending ? t('disablePending') : actionHint) +
           (pauseError ? ' ⚠ ' + pauseError : '') +
@@ -1319,40 +1972,28 @@ window.__ModuleLoader__.load({
         // back to visibility-aware adaptive polling when EventSource is absent
         // or the stream drops. No local preference is ever sent in the URL.
         useEffect(() => {
-          if (!on || !sid || !eligible) return undefined
-          const owner = {}
-          pollOwners.set(sid, owner)
-          const active = () => pollOwners.get(sid) === owner && enabled
-          const isHidden = () => typeof document !== 'undefined' && document.hidden === true
-          let timer = null
-          let ctrl = null
-          let es = null
-          let watchdog = null
-          let sseRetryAt = 0
-          let sseBackoffMs = 5000
-          const noteSseFailure = () => {
-            sseRetryAt = Date.now() + sseBackoffMs
-            sseBackoffMs = Math.min(60000, Math.round(sseBackoffMs * 1.5))
+          const observed = timingRef.current
+          timingRef.current = null
+          if (!on || !sid) return undefined
+          if (!privacy.get(sid)?.active && !changingPrivacy.has(sid) && inputMode === 'draft' && observed?.sessionId === sid && observed.epoch === settingsEpoch && !document.hidden) {
+            fetch(API + '/input-start', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(observed), keepalive: true,
+            }).catch(() => {})
           }
-          const clear = () => {
+          const clear = (transition = false) => {
+            if (!transition) timingRef.current = null
             updateSuggestion(sid, null)
             updateIssue(sid, null)
             setGenerating(sid, false)
           }
-          const closeSse = () => {
-            clearTimeout(watchdog)
-            if (!es) return
-            const old = es
-            es = null
-            try { old.close() } catch { /* ignore */ }
-          }
-          owner.pause = () => {
-            closeSse()
-            if (timer) { clearTimeout(timer); timer = null }
-            ctrl?.abort()
-            ctrl = null
-          }
           const applyPayload = (j) => {
+            if (!eligible) {
+              // No history, suggestions or presence updates while drafting.
+              if (j?.settingsReady === false) sendSettings()
+              else if (receiveSettings(j) && typeof j.paused === 'boolean') reflectPause(sid, j)
+              return POLL_IDLE_MS
+            }
             if (j?.ok && j.settingsReady === false) {
               clearLocalSuggestions()
               sendSettings()
@@ -1363,7 +2004,8 @@ window.__ModuleLoader__.load({
               return POLL_MS
             }
             if (typeof j.paused === 'boolean') reflectPause(sid, j)
-            if (j.paused) { clear(); return POLL_IDLE_MS }
+            if (j.paused || j.privateSession || changingPrivacy.has(sid)) { clear(); return POLL_IDLE_MS }
+            timingRef.current = j.timingId ? { timingId: j.timingId, sessionId: sid, epoch: settingsEpoch } : null
             setGenerating(sid, j.status === 'generating')
             if (j.suggestion && typeof j.suggestion.text === 'string') {
               mutedIssues.delete(sid)
@@ -1382,124 +2024,56 @@ window.__ModuleLoader__.load({
             if (j.abstained) return POLL_IDLE_MS
             return POLL_MS
           }
-          const schedule = (ms) => {
-            if (!active() || isHidden() || es) return
-            const delay = sseRetryAt > Date.now() ? Math.min(ms, sseRetryAt - Date.now()) : ms
-            if (timer) clearTimeout(timer)
-            timer = setTimeout(tick, Math.max(0, delay))
-          }
-          const tick = async () => {
-            timer = null
-            if (isHidden() || es || !active()) return
-            if (Date.now() >= sseRetryAt && connectSse()) return
-            if (writing) await writing
-            if (!active() || isHidden() || es) return
-            const generation = settingsGeneration
+          return subscribeSession({
+            sid, eligible, pollOwners, API, MAX_AGE_MS, POLL_MS, clear, applyPayload,
+            interrupted: () => forgetPrivacy(sid, true),
+            state: {
+              get enabled() { return enabled },
+              get generation() { return settingsGeneration },
+              get writing() { return writing },
+            },
+          })
+        }, [on, sid, inputMode])
+        useEffect(() => {
+          if (!sid) return undefined
+          if (on) return () => forgetPrivacy(sid)
+          let ctrl
+          const refresh = () => {
             ctrl?.abort()
+            if (document.hidden) { forgetPrivacy(sid, true); return }
+            if (changingPrivacy.has(sid)) return
             const request = ctrl = new AbortController()
-            const timeout = setTimeout(() => request.abort(), MAX_AGE_MS)
-            let nextDelay = POLL_MS
-            try {
-              if (writing) return
-              const res = await fetch(API + '/suggestion?sessionId=' + encodeURIComponent(sid), { cache: 'no-store', signal: request.signal })
-              if (!res.ok) throw new Error('HTTP ' + res.status)
-              const j = await res.json()
-              if (!active() || generation !== settingsGeneration || ctrl !== request || isHidden() || request.signal.aborted || es) return
-              nextDelay = applyPayload(j)
-            } catch {
-              // Do not leave last round's text actionable while disconnected.
-              if (ctrl === request && active() && generation === settingsGeneration && !es) clear()
-            } finally {
-              clearTimeout(timeout)
-              if (ctrl === request) schedule(nextDelay)
-            }
+            const timer = setTimeout(() => {
+              if (request.signal.aborted) return
+              request.abort()
+              forgetPrivacy(sid, true)
+            }, MAX_AGE_MS)
+            readPrivacy(sid, request.signal).catch(() => {
+              if (!request.signal.aborted && !changingPrivacy.has(sid)) forgetPrivacy(sid, true)
+            }).finally(() => clearTimeout(timer))
           }
-          const connectSse = () => {
-            if (typeof EventSource !== 'function' || !active() || isHidden()) return false
-            closeSse()
-            if (timer) { clearTimeout(timer); timer = null }
-            try {
-              const stream = new EventSource(API + '/events?sessionId=' + encodeURIComponent(sid))
-              es = stream
-              const arm = () => {
-                clearTimeout(watchdog)
-                watchdog = setTimeout(onError, MAX_AGE_MS * 2)
-              }
-              const onState = (ev) => {
-                if (!active() || es !== stream || isHidden() || writing) return
-                try {
-                  const j = JSON.parse(String(ev?.data || ''))
-                  if (j?.ok) { sseRetryAt = 0; sseBackoffMs = 5000; arm(); applyPayload(j) }
-                } catch { /* ignore malformed frame */ }
-              }
-              // Heartbeats carry the authoritative snapshot, never renew a stale ID blindly.
-              const onPing = onState
-              const onError = () => {
-                if (es !== stream) return
-                closeSse()
-                noteSseFailure()
-                if (active()) {
-                  clear()
-                  if (!isHidden()) void tick()
-                }
-              }
-              arm()
-              stream.addEventListener('state', onState)
-              stream.addEventListener('ping', onPing)
-              stream.addEventListener('error', onError)
-              return true
-            } catch {
-              closeSse()
-              noteSseFailure()
-              return false
-            }
-          }
-          const startTransport = () => {
-            if (isHidden()) return
-            if (!connectSse()) void tick()
-          }
-          owner.refresh = () => {
-            if (!es || !active() || isHidden()) return
-            clear()
-            if (!connectSse()) void tick()
-          }
-          const onVisibility = () => {
-            if (!active()) return
-            if (isHidden()) {
-              owner.pause()
-              clear()
-            } else {
-              if (timer) { clearTimeout(timer); timer = null }
-              startTransport()
-            }
-          }
-          if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-            document.addEventListener('visibilitychange', onVisibility)
-          }
-          startTransport()
+          refresh()
+          privacyReaders.add(refresh)
+          window.addEventListener('focus', refresh)
+          document.addEventListener('visibilitychange', refresh)
           return () => {
-            if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
-              document.removeEventListener('visibilitychange', onVisibility)
-            }
-            closeSse()
-            if (pollOwners.get(sid) === owner) {
-              pollOwners.delete(sid)
-              clear()
-            }
-            if (timer) clearTimeout(timer)
-            if (ctrl) ctrl.abort()
+            ctrl?.abort()
+            privacyReaders.delete(refresh)
+            window.removeEventListener('focus', refresh)
+            document.removeEventListener('visibilitychange', refresh)
+            forgetPrivacy(sid)
           }
-        }, [on, sid, eligible])
+        }, [on, sid])
 
         return h(React.Fragment, null,
           h('button', {
             key: 'button', type: 'button', className: 'dsh-ca-toggle',
             'data-on': statusActive ? '1' : undefined,
-            'data-status': statusActive ? 'on' : 'paused',
+            'data-status': !on ? 'off' : locked ? 'private' : statusActive ? 'on' : 'paused',
             'data-busy': busy ? '1' : undefined,
             'aria-pressed': statusActive,
-            'aria-label': statusActive ? t('statusOnTitle') : t('statusOffTitle'),
-            disabled: Boolean(sid && changingPause.has(sid)),
+            'aria-label': actionHint,
+            disabled: Boolean((on && locked) || pendingPrivacy || changingPause.has(sid)),
             title,
             onClick: () => {
               if (!enabled) { setEnabled(true); return }
@@ -1508,7 +2082,7 @@ window.__ModuleLoader__.load({
             },
           },
             h(IconAutocomplete),
-            h('span', { key: 'status-label', className: 'dsh-ca-toggle-label' }, t(statusActive ? 'statusEnabled' : 'statusPaused')),
+            h('span', { key: 'status-label', className: 'dsh-ca-toggle-label' }, t(!on ? 'switchOff' : pendingPrivacy ? 'privacyPending' : locked ? 'privacySuspended' : statusActive ? 'statusEnabled' : 'statusPaused')),
             syncFailed ? '⚠' : null,
             issue || pauseError ? h('span', {
               key: 'issue-dot', className: 'dsh-ca-toggle-issue', 'aria-hidden': true,
@@ -1519,56 +2093,25 @@ window.__ModuleLoader__.load({
               },
             }) : null,
           ),
+          sid && h('button', {
+            key: 'privacy', type: 'button', className: 'dsh-ca-privacy',
+            'aria-label': privacyLabel + ' · ' + privacyHint, title: privacyHint,
+            'aria-pressed': locked && !failedPrivacy,
+            disabled: pendingPrivacy || changingPause.has(sid) || Boolean(mode?.readError) ||
+              (locked && !mode.error && !Number.isSafeInteger(mode.privacyRevision)),
+            'data-warning': mode?.error || failedPrivacy ? '1' : undefined,
+            onClick: () => changePrivacy(sid, !locked || failedPrivacy || Boolean(mode?.error), mode),
+          },
+            h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, 'aria-hidden': true },
+              h('rect', { x: 4, y: 10, width: 16, height: 12, rx: 3 }),
+              h('path', { d: locked ? 'M7 10V7a5 5 0 0110 0v3' : 'M7 10V7a5 5 0 0110 0' }),
+            ),
+            h('span', { 'aria-live': 'polite' }, privacyLabel)),
         )
       }
     }
 
     // ---- settings page (Settings → 自动补全) --------------------------------
-
-    // Critical layout and switch visuals are inline so the switches stay
-    // visible even if a stylesheet rule or pseudo-element is not applied.
-    // Only theme tokens are used for colors, each with a plain fallback.
-    const SETTINGS_STYLE = {
-      page: { display: 'flex', flexDirection: 'column', gap: '20px', width: '100%', minWidth: 0, padding: '8px 0', color: 'var(--dsw-alias-label-primary, inherit)' },
-      title: { margin: '0 0 -4px', fontSize: '18px', lineHeight: '28px', fontWeight: 500 },
-      group: { display: 'flex', flexDirection: 'column', gap: '10px', minWidth: 0 },
-      groupTitle: { margin: 0, fontSize: '13px', lineHeight: '22px', fontWeight: 500, color: 'var(--dsw-alias-label-primary, inherit)' },
-      card: {
-        minWidth: 0, padding: '0 16px',
-        border: '0.5px solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l2, rgba(128,128,128,.32)))',
-        borderRadius: 'var(--dsw-radius-xl, 12px)',
-        background: 'var(--dsw-alias-settings-card-fill, transparent)',
-      },
-      row: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '24px', padding: '14px 0' },
-      rowText: { display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0, flex: '1 1 auto' },
-      rowTitle: { fontSize: '13px', lineHeight: '20px', fontWeight: 500, color: 'var(--dsw-alias-label-primary, inherit)' },
-      rowDesc: { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary, inherit)' },
-      note: { margin: 0, fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary, inherit)' },
-      switch: {
-        display: 'inline-flex', alignItems: 'center', gap: '8px', flex: 'none', margin: 0, padding: '4px 2px',
-        border: 0, background: 'transparent', color: 'var(--dsw-alias-label-secondary, inherit)',
-        font: 'inherit', fontSize: '12px', lineHeight: '16px', cursor: 'pointer',
-      },
-      track: { position: 'relative', display: 'inline-block', flex: 'none', width: '42px', height: '24px', borderRadius: '999px', transition: 'background-color .15s ease' },
-      thumb: { position: 'absolute', top: '3px', left: '3px', width: '18px', height: '18px', borderRadius: '50%', boxShadow: '0 1px 2px rgba(0,0,0,.3)', transition: 'transform .15s ease, background-color .15s ease' },
-      state: { minWidth: '3em', textAlign: 'left' },
-      segments: {
-        display: 'inline-flex', alignItems: 'center', gap: '4px', flex: 'none', padding: '3px', borderRadius: '10px',
-        background: 'var(--dsw-alias-bg-layer-2, rgba(128,128,128,.14))',
-        border: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.32))',
-      },
-      segment: {
-        minWidth: '34px', height: '26px', padding: '0 7px', border: 0, borderRadius: '7px',
-        background: 'transparent', color: 'var(--dsw-alias-label-secondary, inherit)',
-        font: 'inherit', fontSize: '12px', lineHeight: '26px', textAlign: 'center', cursor: 'pointer',
-        transition: 'background-color .12s ease, color .12s ease',
-      },
-      segmentActive: {
-        background: 'var(--dsw-alias-brand-primary, #111827)',
-        color: 'var(--dsw-alias-bg-layer-1, #ffffff)',
-        fontWeight: 600,
-      },
-    }
 
     function makeSettings(t) {
       return function ComposerAutocompleteSettings() {
@@ -1591,13 +2134,19 @@ window.__ModuleLoader__.load({
           void loadModelsView(false)
           void loadFxRate(false)
           const timer = setInterval(refresh, 5000)
-          return () => { stopped = true; clearInterval(timer); cancelReferenceSearchTimer() }
+          return () => {
+            stopped = true
+            clearInterval(timer)
+            cancelReferenceSearchTimer()
+            clearTimeout(preferenceResetTimer)
+            patchConfigUi({ confirmPreferences: false, resetNotice: '' })
+          }
         }, [])
         // A real, visible pill switch: track + thumb + state word, all as
         // elements with inline styles so nothing depends on CSS pseudo-elements.
-        const switchButton = (checked, label, onClick) => h('button', {
+        const switchButton = (checked, label, onClick, disabled = false) => h('button', {
           type: 'button', role: 'switch', 'aria-checked': checked, 'aria-label': label + '：' + (checked ? t('switchOn') : t('switchOff')),
-          className: 'dsh-ca-switch', onClick, style: SETTINGS_STYLE.switch,
+          className: 'dsh-ca-switch', onClick, disabled, style: SETTINGS_STYLE.switch,
         },
           h('span', {
             key: 'track', className: 'dsh-ca-switch-track', 'aria-hidden': true,
@@ -1641,152 +2190,14 @@ window.__ModuleLoader__.load({
             style: { ...SETTINGS_STYLE.segment, ...(active ? SETTINGS_STYLE.segmentActive : null) },
           }, String(n) + turnLabel)
         }))
-        // ---- prediction quality panel (today + per-variant breakdown) ----
-        const pct = (rate) => (typeof rate === 'number' && Number.isFinite(rate) ? (rate * 100).toFixed(1) + '%' : '—')
-        const fmtMs = (value) => (typeof value === 'number' && Number.isFinite(value) ? Math.round(value) + ' ms' : '—')
-        const formatVariant = (key) => {
-          const m = VARIANT_KEY_RE.exec(String(key || ''))
-          if (!m) return String(key || '')
-          return t('variantTurns') + ' ' + m[1] + ' · ' + (m[2] === 'on' ? t('memoryOn') : t('memoryOff')) + ' · ' + m[3]
-        }
-        const activeBucket = liveStats
-          ? (ui.scope === 'totals' ? (liveStats.totals || liveStats.today || null) : (liveStats.today || null))
-          : null
-        const statCell = (key, label, value) => h('div', {
-          key, className: 'dsh-ca-stat',
-          style: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 },
-        },
-          h('span', { key: 'label', style: { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary, inherit)' } }, label),
-          h('span', { key: 'value', style: { fontSize: '18px', lineHeight: '26px', fontWeight: 600, color: 'var(--dsw-alias-label-primary, inherit)', whiteSpace: 'nowrap' } }, value),
-        )
-        const costText = (() => {
-          if (!activeBucket) return '—'
-          if (!liveStats.pricing || !liveStats.pricing.configured) return t('statsCostUnset')
-          const v = activeBucket.costPer1000
-          if (typeof v !== 'number' || !Number.isFinite(v)) return '—'
-          return String(liveStats.currency || '') + (v > 0 && v < 0.01 ? v.toFixed(6) : v.toFixed(4))
-        })()
-        const mutedText = { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary, inherit)' }
-        let statsContent
-        if (!activeBucket) {
-          statsContent = h('div', { style: { ...mutedText, padding: '14px 0' } },
-            statsError ? t(statsError) : t('statsNoVariants'))
-        } else {
-          const outcomes = activeBucket.outcomes || {}
-          const variants = Array.isArray(liveStats.variants) ? liveStats.variants : []
-          const tokenInfo = activeBucket.tokens || {}
-          const cacheRead = tokenInfo.cacheRead || 0
-          const cacheWrite = tokenInfo.cacheWrite || 0
-          const totalInput = (tokenInfo.input || 0) + cacheRead + cacheWrite
-          const tokenLine = t('statsTokensIn') + ' ' + totalInput
-            + (cacheRead || cacheWrite ? ' (' + t('statsCacheRead') + ' ' + cacheRead + ' · ' + t('statsCacheWrite') + ' ' + cacheWrite + ')' : '')
-            + ' · ' + t('statsTokensOut') + ' ' + (tokenInfo.output || 0)
-          statsContent = h(React.Fragment, null,
-            h('div', {
-              className: 'dsh-ca-stats-grid',
-              style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '14px 18px', padding: '14px 0 10px' },
-            },
-              statCell('predictions', t('statsPredictions'), String(activeBucket.predictions || 0)),
-              statCell('abstain', t('statsAbstain'), pct(activeBucket.abstainRate)),
-              statCell('samples', t('samples'), activeBucket.resolved ?? '—'),
-              statCell('adoption', t('adoption'), pct(activeBucket.adoptionRate)),
-              statCell('perAdoption', t('perAdoption'), activeBucket.costPerAdoption == null ? '—' : liveStats.currency + activeBucket.costPerAdoption),
-              statCell('unchanged', t('statsUnchanged'), pct(activeBucket.unchangedRate)),
-              statCell('edited', t('statsEdited'), pct(activeBucket.editedRate)),
-              statCell('ignored', t('statsIgnored'), pct(activeBucket.ignoredRate)),
-              statCell('latency', t('statsLatency'), fmtMs(activeBucket.avgLatencyMs)),
-              statCell('saved', t('statsSaved'), (activeBucket.savedChars || 0) + t('statsSavedUnit')),
-              statCell('cost', t('statsCost'), costText),
-              statCell('displayRate', t('displayRate'), pct(activeBucket.displayRate)),
-              statCell('perThousand', t('perThousand'), String(activeBucket.callsPer1000Shown ?? '—')),
-              statCell('shown', t('shown'), String(activeBucket.shown || 0)),
-              statCell('tabs', t('tabs'), String(activeBucket.tabs || 0)),
-              statCell('unseen', t('unseen'), String(activeBucket.unseen || 0)),
-              statCell('retained', t('retained'), activeBucket.shown ? (100 * activeBucket.displaySaved / activeBucket.shown).toFixed(1) : '—'),
-              statCell('delay', t('displayDelay'), fmtMs(activeBucket.displayP50) + ' / ' + fmtMs(activeBucket.displayP95)),
-              statCell('coverage', t('coverage'), (activeBucket.pricedCalls || 0) + ' / ' + (activeBucket.dispatched || 0)),
-              statCell('partialCoverage', t('partialCoverage'), String(activeBucket.partialPricedCalls ?? '—')),
-              statCell('spend', t('spend'), activeBucket.spend == null ? '—' : liveStats.currency + activeBucket.spend),
-              statCell('displayCost', t('displayCost'), activeBucket.costPer1000Shown == null ? '—' : liveStats.currency + activeBucket.costPer1000Shown),
-            ),
-            h('div', { style: mutedText },
-              t('statsOutcomeSuccess') + ' ' + (outcomes.PREDICTED || 0) + ' · ' +
-              t('statsOutcomeAbstain') + ' ' + (outcomes.ABSTAIN || 0) + ' · ' +
-              t('statsOutcomeTimeout') + ' ' + (outcomes.TIMEOUT || 0) + ' · ' +
-              t('statsOutcomeError') + ' ' + (outcomes.ERROR || 0) + ' · ' +
-              t('statsResolved') + ' ' + (activeBucket.resolved || 0) + ' · ' +
-              t('statsDropped') + ' ' + (activeBucket.dropped || 0)),
-            h('div', { style: { ...mutedText, marginTop: '2px' } },
-              tokenLine),
-            h('div', {
-              className: 'dsh-ca-stats-variants',
-              style: { borderTop: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.25))', marginTop: '12px', paddingTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px' },
-            },
-              h('div', { style: { fontSize: '12px', lineHeight: '18px', fontWeight: 500, color: 'var(--dsw-alias-label-primary, inherit)' } }, t('statsVariants')),
-              variants.length
-                ? variants.map((v) => h('div', {
-                  key: v.key, className: 'dsh-ca-stats-variant',
-                  style: { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary, inherit)' },
-                }, formatVariant(v.key) + ' — ' +
-                  t('samples') + ' ' + v.resolved + ' · ' +
-                  t('adoption') + ' ' + pct(v.adoptionRate) + ' · ' +
-                  t('perAdoption') + ' ' + (v.costPerAdoption == null ? '—' : liveStats.currency + v.costPerAdoption) + ' · ' +
-                  t('statsPredictions') + ' ' + v.predictions + ' · ' +
-                  t('statsAbstain') + ' ' + pct(v.abstainRate) + ' · ' +
-                  t('statsUnchanged') + ' ' + pct(v.unchangedRate) + ' · ' +
-                  t('statsEdited') + ' ' + pct(v.editedRate) + ' · ' +
-                  t('statsIgnored') + ' ' + pct(v.ignoredRate) + ' · ' +
-                  t('statsLatency') + ' ' + fmtMs(v.avgLatencyMs) + ' · ' +
-                  t('statsSaved') + ' ' + v.savedChars + t('statsSavedUnit')))
-                : h('div', { style: mutedText }, t('statsNoVariants')),
-            ),
-            h('div', {
-              style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap', borderTop: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.25))', marginTop: '12px', padding: '10px 0 12px' },
-            },
-              h('span', { style: { ...mutedText, fontSize: '11px', lineHeight: '16px', flex: '1 1 240px', minWidth: 0 } }, t('statsCostHint')),
-              !liveStats?.storage?.readError && h('button', {
-                type: 'button', className: 'dsh-ca-stats-reset',
-                'data-armed': ui.resetArmed ? '1' : undefined,
-                title: t('statsResetTitle'),
-                onClick: () => {
-                  if (!statsUi.resetArmed) { armStatsReset(); return }
-                  disarmStatsReset()
-                  void requestStatsReset()
-                },
-                style: { flex: 'none', padding: '4px 10px', border: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.32))', borderRadius: '8px', background: 'transparent', color: 'var(--dsw-alias-label-secondary, inherit)', font: 'inherit', fontSize: '12px', lineHeight: '18px', cursor: 'pointer' },
-              }, ui.resetArmed ? t('statsResetConfirm') : t('statsReset')),
-            ),
-          )
-        }
-        const statsNotes = []
-        if (statsError && activeBucket) statsNotes.push(t(statsError))
-        const storageError = liveStats?.storage?.readError || liveStats?.storage?.lastSaveError
-        if (storageError && storageError !== statsError) statsNotes.push(t(storageError === 'STATS_READ_FAILED' ? 'STATS_READ_FAILED' : 'STATS_WRITE_FAILED'))
-        if (liveStats && liveStats.storage && liveStats.storage.loadedFromCorrupt) statsNotes.push(t('statsCorruptRecovered'))
-        const scopeControl = h('div', {
-          role: 'tablist', className: 'dsh-ca-stats-scope',
-          style: { ...SETTINGS_STYLE.segments, padding: '2px' },
-        }, [
-          ['today', t('statsScopeToday')],
-          ['totals', t('statsScopeTotals')],
-        ].map(([scopeKey, label]) => {
-          const active = ui.scope === scopeKey
-          return h('button', {
-            key: scopeKey, type: 'button', role: 'tab', 'aria-selected': active,
-            className: 'dsh-ca-seg-btn dsh-ca-scope-' + scopeKey,
-            onClick: () => setStatsScope(scopeKey),
-            style: { ...SETTINGS_STYLE.segment, height: '22px', lineHeight: '22px', padding: '0 8px', ...(active ? SETTINGS_STYLE.segmentActive : null) },
-          }, label)
-        }))
-        const statsSection = h('section', { className: 'dsh-ca-group dsh-ca-stats-group', style: SETTINGS_STYLE.group },
-          h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' } },
-            h('h3', { className: 'dsh-ca-group-title', style: SETTINGS_STYLE.groupTitle }, ui.scope === 'totals' ? t('statsTitleTotals') : t('statsTitle')),
-            scopeControl,
-          ),
-          h('div', { className: 'dsh-ca-card dsh-ca-stats-card', style: SETTINGS_STYLE.card }, statsContent),
-          ...(statsNotes.length ? [h('p', { key: 'stats-notes', className: 'dsh-ca-note', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-state-error-primary, #c0392b)' } }, statsNotes.join(' · '))] : []),
-          h('p', { className: 'dsh-ca-note', style: SETTINGS_STYLE.note }, t('statsHint')),
-        )
+        const statsSection = renderStats({
+          React, t, ui, liveStats, statsError, SETTINGS_STYLE, VARIANT_KEY_RE, setStatsScope,
+          onReset() {
+            if (!statsUi.resetArmed) { armStatsReset(); return }
+            disarmStatsReset()
+            void requestStatsReset()
+          },
+        })
         const inputStyle = {
           height: '28px', padding: '0 8px',
           border: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.35))',
@@ -1802,6 +2213,31 @@ window.__ModuleLoader__.load({
           color: 'var(--dsw-alias-label-primary, inherit)',
           font: 'inherit', fontSize: '12px', lineHeight: '26px', cursor: 'pointer',
         }
+        const profile = cfgUi.preferences
+        const percent = value => Number.isFinite(value) ? (value * 100).toFixed(1) + '%' : '—'
+        const profileDetails = profile && h('details', {
+          className: 'dsh-ca-preferences', style: { ...SETTINGS_STYLE.rowDesc, padding: '0 0 12px' },
+        },
+          h('summary', { style: { cursor: 'pointer' } }, t('preferencesSummary') + ' · ' + profile.samples + ' ' + t('preferencesSamples')),
+          profile.readError ? null : h(React.Fragment, null,
+            cfgUi.personalization && !profile.lastSaveError && h('p', { className: 'dsh-ca-style-preview' },
+              profile.hints?.[t('profileLanguage')] || t('styleThreshold')),
+            h('p', null, [
+              t('meanLength') + ' ' + (Number.isFinite(profile.meanLength) ? profile.meanLength.toFixed(1) : '—'),
+              ...['shortRate', 'questionRate', 'punctuationRate'].map(key => t(key) + ' ' + percent(profile[key])),
+            ].join(' · ')),
+            h('p', null, t('lengthFeedback')),
+            ...['short', 'medium', 'long'].map(size => {
+              const counts = profile.byLength?.[size]
+              return counts && h('div', { key: size }, t('length_' + size) + ' · ' +
+                [counts.resolved, counts.effective, counts.rewritten].join(' / '))
+            })),
+          h('p', null, t('preferencesClearHint')),
+          h('button', {
+            type: 'button', className: 'dsh-ca-reset-preferences', style: btnStyle,
+            disabled: cfgUi.saving || cfgUi.recovering, onClick: resetPreferences,
+          }, t(cfgUi.confirmPreferences ? 'preferencesConfirm' : 'preferencesClear')),
+          cfgUi.resetNotice && h('span', { role: 'status', style: { marginLeft: 8 } }, t(cfgUi.resetNotice)))
         const selectedModelValue = (cfgUi.provider === 'auto' && cfgUi.model === 'auto')
           ? 'auto'
           : (cfgUi.provider + '\u0000' + cfgUi.model)
@@ -1835,6 +2271,7 @@ window.__ModuleLoader__.load({
             style: btnStyle,
           }, t('modelRefresh')),
         )
+        const currencyPending = Boolean(savedCurrency && cfgUi.currency !== savedCurrency)
         const priceField = (key, label, value, width, onChange) => h('label', {
           key, style: { display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary, inherit)' },
         },
@@ -1842,7 +2279,7 @@ window.__ModuleLoader__.load({
           h('input', {
             type: 'number', step: 'any', min: '0',
             className: 'dsh-ca-input dsh-ca-price-' + key,
-            disabled: !cfgUi.loaded,
+            disabled: !cfgUi.loaded || cfgUi.saving || (currencyPending && (key.startsWith('rate') || key === 'dailyBudget')),
             'aria-label': label,
             value,
             onChange: (ev) => onChange(String(ev?.target?.value ?? '')),
@@ -1863,7 +2300,7 @@ window.__ModuleLoader__.load({
             key: symbol, type: 'button', role: 'radio', 'aria-checked': active,
             'aria-label': label, title: label + ' ' + symbol,
             className: 'dsh-ca-currency-btn' + (active ? ' dsh-ca-currency-active' : ''),
-            disabled: !cfgUi.loaded || (cfgUi.fxLoading && !(cfgUi.fxRate > 0)),
+            disabled: !cfgUi.loaded || cfgUi.saving || (cfgUi.fxLoading && !(cfgUi.fxRate > 0)),
             onClick: () => { void selectCurrency(symbol) },
             style: { ...SETTINGS_STYLE.segment, ...(active ? SETTINGS_STYLE.segmentActive : null), fontSize: '14px', fontWeight: 600 },
           }, symbol)
@@ -1876,7 +2313,7 @@ window.__ModuleLoader__.load({
           ? t('fxRateLabel') + ': 1 USD = ' + String(Number(cfgUi.fxRate.toFixed(6))) + ' CNY' +
             (fxTime ? ' · ' + fxTime + ' ' + t('fxUpdated') : '') + (cfgUi.fxStale ? ' · ' + t('fxStale') : '')
           : cfgUi.fxError ? t('fxLoadError') : cfgUi.fxLoading ? t('fxLoading') : ''
-        const pricingDescNode = fxInfo
+        const pricingDescNode = currencyPending ? t('saveCurrencyFirst') : fxInfo
           ? [t('pricingDesc'), ' ', h('span', { key: 'fx', className: 'dsh-ca-fx-info', title: cfgUi.fxSource || undefined }, fxInfo)]
           : t('pricingDesc')
         const pricingControl = h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' } },
@@ -1935,14 +2372,20 @@ window.__ModuleLoader__.load({
           const output = String(refSelected.completion)
           const cache = String(refSelected.cacheRead != null ? refSelected.cacheRead : refSelected.prompt)
           if (target === 'general') {
-            editField('currency', '$')
+            if (currencySymbol !== '$') {
+              void selectCurrency('$')
+              if (configUi.currency !== '$') return
+            }
             editField('priceInputPerM', input)
             editField('priceOutputPerM', output)
             editField('priceCacheReadPerM', cache)
           } else {
-            editField('rateInput', input)
-            editField('rateOutput', output)
-            editField('rateCache', cache)
+            if (currencyPending || cfgUi.saving) return
+            const factor = currencySymbol === '$' ? 1 : cfgUi.fxRate
+            if (!(factor > 0)) return
+            editField('rateInput', formatConvertedPrice(Number(input) * factor))
+            editField('rateOutput', formatConvertedPrice(Number(output) * factor))
+            editField('rateCache', formatConvertedPrice(Number(cache) * factor))
           }
         }
         const refControls = h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', justifyContent: 'flex-end', maxWidth: '100%', flex: '1 1 260px' } },
@@ -1974,12 +2417,12 @@ window.__ModuleLoader__.load({
           }, t('refPriceRefresh')),
           h('button', {
             type: 'button', className: 'dsh-ca-btn dsh-ca-ref-apply', style: btnStyle,
-            disabled: !refSelected || !cfgUi.loaded, onClick: () => fillReference('general'),
+            disabled: !refSelected || !cfgUi.loaded || cfgUi.saving || (currencySymbol === '¥' && !cfgUi.fxRate), onClick: () => fillReference('general'),
           }, t('refPriceApply')),
           cfgUi.provider !== 'auto' && cfgUi.model !== 'auto'
             ? h('button', {
               type: 'button', className: 'dsh-ca-btn dsh-ca-ref-apply-model', style: btnStyle,
-              disabled: !refSelected || !cfgUi.loaded, onClick: () => fillReference('model'),
+              disabled: !refSelected || !cfgUi.loaded || cfgUi.saving || currencyPending || (currencySymbol === '¥' && !cfgUi.fxRate), onClick: () => fillReference('model'),
             }, t('refPriceApplyModel'))
             : null,
         )
@@ -2021,27 +2464,37 @@ window.__ModuleLoader__.load({
           ),
           refCandidateList,
         )
-        const modelSection = h('section', { className: 'dsh-ca-group dsh-ca-model-group', style: SETTINGS_STYLE.group },
+        const modelSection = h('section', { tabIndex: -1, className: 'dsh-ca-group dsh-ca-model-group', style: SETTINGS_STYLE.group },
           h('h3', { className: 'dsh-ca-group-title', style: SETTINGS_STYLE.groupTitle }, t('modelGroup')),
           h('div', { className: 'dsh-ca-card', style: SETTINGS_STYLE.card },
             row(t('modelSelectLabel'), t('modelSelectDesc'), modelControl, true),
-            row(t('reasoningEffortLabel'), t('reasoningEffortDesc'), h('select', {
+            row(t('strategy'), t((cfgUi.strategy || 'balanced') + 'Hint'), h('select', {
+              className: 'dsh-ca-select dsh-ca-strategy', 'aria-label': t('strategy'),
+              value: cfgUi.strategy || 'balanced', disabled: !cfgUi.loaded || cfgUi.saving,
+              style: inputStyle, onChange: ev => saveRuntimeConfig({ strategy: ev.target.value }),
+            }, ['fast', 'balanced', 'deep'].map(key => h('option', { key, value: key }, t(key)))), false),
+            row(t('reasoningEffortLabel'), cfgUi.strategy === 'deep' ? t('deepEffort') : t('reasoningEffortDesc'), h('select', {
               className: 'dsh-ca-select dsh-ca-effort-select', 'aria-label': t('reasoningEffortLabel'),
               value: cfgUi.reasoningEfforts.includes(cfgUi.reasoningEffort) ? cfgUi.reasoningEffort : 'auto',
               disabled: !cfgUi.loaded || cfgUi.saving,
               style: inputStyle,
               onChange: ev => saveRuntimeConfig({ reasoningEffort: String(ev?.target?.value ?? 'auto') }),
             }, cfgUi.reasoningEfforts.map(key => h('option', { key, value: key },
-              t('reasoningEffort' + key.charAt(0).toUpperCase() + key.slice(1))))), false),
+              key === 'auto' && cfgUi.strategy === 'deep' ? t('deepAuto') : t('reasoningEffort' + key.charAt(0).toUpperCase() + key.slice(1))))), false),
             row(t('policy'), '', h('select', {
               'aria-label': t('policy'), value: cfgUi.fallback, disabled: !cfgUi.loaded || cfgUi.saving,
               style: inputStyle, onChange: ev => saveRuntimeConfig({ fallback: ev.target.value }),
             }, ['strict', 'same', 'any'].map(key => h('option', { key, value: key }, t(key)))), false),
+            ),
+        )
+        const billingSection = h('section', { tabIndex: -1, className: 'dsh-ca-group dsh-ca-billing-group', style: SETTINGS_STYLE.group },
+          h('h3', { style: SETTINGS_STYLE.groupTitle }, t('billingGroup')),
+          h('div', { className: 'dsh-ca-card', style: SETTINGS_STYLE.card },
             refRow,
             row(pricingTitle, pricingDescNode, pricingControl, false),
             cfgUi.provider !== 'auto' && cfgUi.model !== 'auto'
               ? row(t('modelRate'), t('rateHint'), rateControls, false) : null,
-            row(t('limits'), t('limitHint'), limitControls, false),
+            row(t('limits') + ' · ' + currencySymbol, t('limitHint'), limitControls, false),
           ),
           ...(cfgUi.savedMessage ? [h('p', { key: 'cfg-saved', className: 'dsh-ca-note dsh-ca-cfg-saved', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-brand-primary, #4d6bfe)' } }, cfgUi.savedMessage)] : []),
           ...(cfgUi.error ? [h('p', { key: 'cfg-err', className: 'dsh-ca-note dsh-ca-cfg-error', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-state-error-primary, #c0392b)' } }, t(cfgUi.error))] : []),
@@ -2062,7 +2515,17 @@ window.__ModuleLoader__.load({
             }, t(cfgUi.confirmReset === 'config' ? 'confirmBackupReset' : 'backupReset')) : null,
           ) : null,
           h('h2', { className: 'dsh-ca-title', style: SETTINGS_STYLE.title }, t('settingsTitle')),
-          h('section', { className: 'dsh-ca-group', style: SETTINGS_STYLE.group },
+          h('nav', { 'aria-label': t('jumpNav'), style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
+            ...[['general', 'settingsGroup'], ['model', 'modelGroup'], ['billing', 'billingGroup'], ['stats', 'qualityNav']].map(([group, label]) =>
+              h('button', {
+                key: group, type: 'button', className: 'dsh-ca-btn', style: btnStyle,
+                onClick: ev => {
+                  const target = ev.currentTarget.closest('.dsh-ca-page').querySelector('.dsh-ca-' + group + '-group')
+                  target.focus({ preventScroll: true })
+                  target.scrollIntoView({ block: 'start' })
+                },
+              }, t(label)))),
+          h('section', { tabIndex: -1, className: 'dsh-ca-group dsh-ca-general-group', style: SETTINGS_STYLE.group },
             h('h3', { className: 'dsh-ca-group-title', style: SETTINGS_STYLE.groupTitle }, t('settingsGroup')),
             h('div', { className: 'dsh-ca-card', style: SETTINGS_STYLE.card },
               row(t('settingsEnableLabel'), t('settingsEnableDesc'), switchButton(on, t('settingsEnableLabel'), () => setEnabled(!enabled)), true),
@@ -2070,10 +2533,21 @@ window.__ModuleLoader__.load({
               row(t('settingsOpenLabel'), t('settingsOpenDesc'), switchButton(current.openSession !== false, t('settingsOpenLabel'), () => setPref('openSession', !(prefs.openSession !== false))), false),
               row(t('settingsTurnsLabel'), t('settingsTurnsDesc'), turnsControl, false),
               row(t('settingsMemoryLabel'), t('settingsMemoryDesc'), switchButton(current.memory === true, t('settingsMemoryLabel'), () => setPref('memory', prefs.memory !== true)), false),
-              row(t('redactSecretsLabel'), t('redactSecretsDesc'), switchButton(cfgUi.redactSecrets !== false, t('redactSecretsLabel'), () => saveRuntimeConfig({ redactSecrets: cfgUi.redactSecrets === false })), false),
+              row(t('redactSecretsLabel'), t('redactSecretsDesc'), !cfgUi.loaded ? h('button', { role: 'switch', disabled: true, 'aria-label': t('redactionUnknown') }, t('redactionUnknown')) : switchButton(cfgUi.redactSecrets !== false, t('redactSecretsLabel'), () => saveRuntimeConfig({ redactSecrets: cfgUi.redactSecrets === false })), false),
+              row(t('personalization'), t('personalizationHint'),
+                switchButton(Boolean(cfgUi.personalization), t('personalization'),
+                  () => saveRuntimeConfig({ personalization: !configUi.personalization }),
+                  !cfgUi.loaded || cfgUi.saving || cfgUi.recovering || !profile || Boolean(profile.readError && !cfgUi.personalization)), false),
+              cfgUi.editingPreferences && cfgUi.error
+                ? h('p', { role: 'alert', style: SETTINGS_STYLE.note }, t(cfgUi.error)) : null,
+              profile && (profile.readError || profile.lastSaveError || !profile.persistent)
+                ? h('p', { role: 'status', style: SETTINGS_STYLE.note }, t(profile.readError ? 'preferencesUnreadable'
+                  : profile.lastSaveError ? 'preferencesWriteFailed' : 'preferencesTemporary')) : null,
+              profileDetails,
             ),
           ),
           modelSection,
+          billingSection,
           statsSection,
           h('p', { className: 'dsh-ca-note', style: SETTINGS_STYLE.note }, t('settingsNote')),
         )
@@ -2107,6 +2581,10 @@ window.__ModuleLoader__.load({
           runtime.ctx = ctx
           runtime.t = t
           const onStorage = (event) => {
+            if (event.key === PRIVACY_SIGNAL && event.newValue === '1') {
+              for (const refresh of privacyReaders) refresh()
+              return
+            }
             if (event.key !== null && event.key !== ENABLED_KEY && event.key !== PREFS_KEY) return
             settingsGeneration += 1
             const on = readEnabled(), next = loadPrefs()
@@ -2122,11 +2600,17 @@ window.__ModuleLoader__.load({
           return () => {
             unmountStyle()
             disarmStatsReset()
+            clearTimeout(preferenceResetTimer)
             clearConfigSavedTimer()
             window.removeEventListener('storage', onStorage)
             settingsGeneration += 1
             settingsRevision = -1
             pendingSettings.clear()
+            privacy.clear()
+            changingPrivacy.clear()
+            unconfirmedPrivacy.clear()
+            privacyReaders.clear()
+            privacyErrors.clear()
             drafts.clear()
             configRequest++
             pollOwners.clear()
@@ -2224,3 +2708,5 @@ window.__ModuleLoader__.load({
     }
   },
 })
+
+})()

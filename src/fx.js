@@ -64,6 +64,7 @@ export function createFxRate(options = {}) {
   let inflight = null
   let activeAbort = null
   let saveSeq = 0
+  let pendingSave = Promise.resolve()
   let disposed = false
 
   function snapshot(c, extra = {}) {
@@ -82,7 +83,9 @@ export function createFxRate(options = {}) {
       version: 1, at: cache.at, base: BASE, quote: QUOTE, rate: cache.rate,
       source: cache.source, sourceUrl: cache.sourceUrl, providerUpdatedAt: cache.providerUpdatedAt,
     })
-    fs.promises.mkdir(path.dirname(target), { recursive: true })
+    // Commit snapshots in request order so late writes cannot roll back a refresh.
+    pendingSave = pendingSave
+      .then(() => fs.promises.mkdir(path.dirname(target), { recursive: true }))
       .then(() => fs.promises.writeFile(tmp, payload, { mode: 0o600 }))
       .then(() => fs.promises.rename(tmp, target))
       .catch(() => {
@@ -176,5 +179,5 @@ export function createFxRate(options = {}) {
     try { activeAbort?.abort() } catch { /* ignore */ }
   }
 
-  return { getRate, dispose }
+  return { getRate, dispose, flush: () => pendingSave }
 }

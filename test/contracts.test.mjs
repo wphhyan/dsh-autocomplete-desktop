@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { ZH, EN } from '../client/locale.js'
 import {
   CONTEXT_TURNS_DEFAULT,
   CONTEXT_TURNS_MAX,
@@ -31,6 +32,12 @@ function intConst(source, name) {
   assert.ok(m, 'missing ' + name)
   return Number(m[1])
 }
+
+test('settings navigation and disclosure labels exist in both locales', () => {
+  for (const key of ['settingsGroup', 'modelGroup', 'billingGroup', 'qualityNav', 'jumpNav', 'detailsTitle', 'statsVariants']) {
+    assert.ok(ZH[key] && EN[key], key)
+  }
+})
 
 test('reasoning effort enum has one host source and the client renders the server list', () => {
   assert.deepEqual(stringArray(client, 'REASONING_EFFORTS'), REASONING_EFFORTS)
@@ -70,7 +77,7 @@ test('variant key format is shared and the client parses the same shape', () => 
   const key = formatVariantKey(3, true, PROMPT_VERSION)
   assert.equal(key, 'turns=3;memory=on;prompt=' + PROMPT_VERSION)
   const parsed = VARIANT_KEY_RE.exec(key)
-  assert.deepEqual(parsed.slice(1), ['3', 'on', PROMPT_VERSION])
+  assert.deepEqual(parsed.slice(1), ['3', 'on', PROMPT_VERSION, undefined])
   assert.equal(VARIANT_KEY_RE.test('turns=5;memory=off;prompt=' + PROMPT_VERSION), true)
   assert.equal(VARIANT_KEY_RE.test('turns=5;memory=maybe;prompt=' + PROMPT_VERSION), false)
   assert.equal(VARIANT_KEY_RE.test('turns=5;memory=on;prompt=V2.7 extra'), false)
@@ -87,8 +94,7 @@ test('prediction error codes match between host producers, contract and client',
   assert.deepEqual([...clientCodes].sort(), [...PREDICTION_ERROR_CODES].sort())
   // Every surfaced code has both localized messages.
   for (const code of PREDICTION_ERROR_CODES) {
-    const hits = client.match(new RegExp('\\n      ' + code + ": '", 'g')) || []
-    assert.ok(hits.length >= 2, 'missing locale strings for ' + code + ': ' + hits.length)
+    assert.ok(ZH[code] && EN[code], 'missing locale strings for ' + code)
   }
   // Literal codes passed to fail(...) in the host must be declared in the contract.
   const failCodes = [...host.matchAll(/\bfail\(([^)]*)\)/g)]

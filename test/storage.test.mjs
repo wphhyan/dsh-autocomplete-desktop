@@ -220,3 +220,32 @@ test('a failed quarantine must not later move or overwrite a repaired file on ex
   assert.ok(stats.retryRead())
   assert.equal(stats.summary().totals.dispatched, 3)
 })
+
+test('invalid prices, route rates and limits preserve the original configuration', t => {
+  const f = fixture(t)
+  for (const value of [{ timeoutMs: -1 }, { maxCandidates: 9 }, { priceInputPerM: null },
+    { rates: { '["local","model"]': [1, -2, 0] } }, { rates: [] }, { currency: '' }]) {
+    const raw = JSON.stringify(value)
+    fs.writeFileSync(f.configFile, raw)
+    const config = f.config()
+    assert.equal(config.readError, 'CONFIG_READ_FAILED')
+    assert.equal(config.applyPatch({ dailyCalls: 4 }).status, 503)
+    assert.equal(fs.readFileSync(f.configFile, 'utf8'), raw)
+  }
+})
+
+test('malformed current daily usage blocks capped calls until recovery', t => {
+  const f = fixture(t)
+  f.pricing.dailyCalls = 1
+  for (const row of [null, { dispatched: 'bad' }, { dispatched: -1 }, { spend: 'unknown' }, { spend: -1 }]) {
+    const raw = JSON.stringify({ days: { [localDayKey()]: row } })
+    fs.writeFileSync(f.statsFile, raw)
+    const stats = f.stats()
+    assert.equal(stats.reserve(variant, model).error, 'STATS_READ_FAILED')
+    assert.equal(stats.flush().ok, false)
+    assert.equal(fs.readFileSync(f.statsFile, 'utf8'), raw)
+    fs.writeFileSync(f.statsFile, JSON.stringify({ days: { [localDayKey()]: { dispatched: 1 } } }))
+    assert.ok(stats.retryRead())
+    assert.equal(stats.reserve(variant, model).error, 'DAILY_CALL_LIMIT')
+  }
+})

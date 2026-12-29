@@ -9,7 +9,31 @@ import { CONTEXT_TURNS_DEFAULT, REASONING_EFFORTS } from './contract.js'
 
 export { REASONING_EFFORTS } from './contract.js'
 
+const strategies = ['fast', 'balanced', 'deep']
+
+// Derive request-only limits. Switching profiles never rewrites the user's caps.
+export function predictionPlan(config, latest, contextTurns, maxInputChars, memoryEnabled) {
+  const { strategy, timeoutMs, maxCandidates, reasoningEffort } = config
+  const plan = { timeoutMs, maxCandidates, reasoningEffort, contextTurns, maxInputChars, memoryEnabled }
+  if (strategy !== 'fast' && strategy !== 'deep') return plan
+  const question = String(latest?.user ?? '').trim()
+  const followUp = question.length <= 24 || /继续|刚才|上述|前面|上文|第.{1,4}[条项个]|之前|\b(?:previous|above|earlier|continue|that|those)\b/i.test(question)
+  if (strategy === 'fast') {
+    return {
+      ...plan, contextTurns: Math.min(contextTurns, followUp ? 2 : 1),
+      maxInputChars: Math.min(maxInputChars, 1600), memoryEnabled: false,
+      timeoutMs: Math.min(timeoutMs, 6000), maxCandidates: 1,
+    }
+  }
+  return {
+    ...plan, contextTurns: followUp ? contextTurns : Math.min(contextTurns, 2),
+    reasoningEffort: reasoningEffort === 'auto' ? 'medium' : reasoningEffort,
+  }
+}
+
 export const DEFAULTS = {
+  strategy: 'balanced',
+  personalization: false,
   provider: 'auto',
   model: 'auto',
   reasoningEffort: 'auto',
@@ -60,10 +84,14 @@ export function createConfigStore(cfg, { warn }) {
     ...Object.fromEntries(Object.entries(limits).map(([key, [, , fallback]]) =>
       [key, validLimit(key, cfg[key]) ? cfg[key] : fallback])),
     rates: {},
+    // Money in stats stays in the original unit across display changes.
+    unitsPerBase: 1,
     timeoutMs: Math.max(100, Math.min(120000, Math.round(Number(cfg.timeoutMs)) || DEFAULTS.timeoutMs)),
     fallback: policies.includes(cfg.fallback) ? cfg.fallback : 'strict',
     provider: normalizeConfigId(cfg.provider),
     model: normalizeConfigId(cfg.model),
+    personalization: cfg.personalization === true,
+    strategy: strategies.includes(cfg.strategy) ? cfg.strategy : DEFAULTS.strategy,
     reasoningEffort: REASONING_EFFORTS.includes(cfg.reasoningEffort) ? cfg.reasoningEffort : 'auto',
     priceInputPerM: normalizePrice(cfg.priceInputPerM, 0),
     priceOutputPerM: normalizePrice(cfg.priceOutputPerM, 0),
@@ -97,10 +125,26 @@ export function createConfigStore(cfg, { warn }) {
         if (key in parsed && (typeof parsed[key] !== 'string' || !parsed[key].trim())) return null
       }
       if ('fallback' in parsed && !policies.includes(parsed.fallback)) return null
+      if ('strategy' in parsed && !strategies.includes(parsed.strategy)) return null
       if ('reasoningEffort' in parsed && !REASONING_EFFORTS.includes(parsed.reasoningEffort)) return null
+      if ('personalization' in parsed && typeof parsed.personalization !== 'boolean') return null
       if ('redactSecrets' in parsed && typeof parsed.redactSecrets !== 'boolean') return null
-      for (const key of ['dailyCalls', 'dailyBudget']) {
+      for (const key of Object.keys(limits)) {
         if (key in parsed && !validLimit(key, parsed[key])) return null
+      }
+      if ('unitsPerBase' in parsed && (!Number.isFinite(parsed.unitsPerBase) || parsed.unitsPerBase <= 0)) return null
+      const validPrice = n => typeof n === 'number' && normalizePrice(n, null) !== null
+      for (const field of ['priceInputPerM', 'priceOutputPerM', 'priceCacheReadPerM']) {
+        if (field in parsed && !validPrice(parsed[field])) return null
+      }
+      if ('currency' in parsed && !normalizeCurrency(parsed.currency, '')) return null
+      if ('rates' in parsed) {
+        if (!parsed.rates || typeof parsed.rates !== 'object' || Array.isArray(parsed.rates)) return null
+        for (const [id, prices] of Object.entries(parsed.rates)) {
+          const route = JSON.parse(id)
+          if (!Array.isArray(route) || route.length !== 2 || !route.every(s => typeof s === 'string' && s.trim()) ||
+              !Array.isArray(prices) || prices.length !== 3 || !prices.every(validPrice)) return null
+        }
       }
       return parsed
     } catch { /* preserve malformed files until explicit recovery */ }
@@ -123,6 +167,7 @@ export function createConfigStore(cfg, { warn }) {
       return
     }
     for (const key of Object.keys(limits)) if (validLimit(key, parsed[key])) current[key] = parsed[key]
+    current.unitsPerBase = parsed.unitsPerBase ?? 1
     if (parsed.rates && typeof parsed.rates === 'object') {
       for (const [id, rates] of Object.entries(parsed.rates)) {
         if (id.startsWith('[') && Array.isArray(rates) && rates.length === 3 &&
@@ -130,6 +175,7 @@ export function createConfigStore(cfg, { warn }) {
       }
     }
     if (policies.includes(parsed.fallback)) current.fallback = parsed.fallback
+    if (strategies.includes(parsed.strategy)) current.strategy = parsed.strategy
     if (REASONING_EFFORTS.includes(parsed.reasoningEffort)) current.reasoningEffort = parsed.reasoningEffort
     if (typeof parsed.provider === 'string') current.provider = normalizeConfigId(parsed.provider)
     if (typeof parsed.model === 'string') current.model = normalizeConfigId(parsed.model)
@@ -137,6 +183,7 @@ export function createConfigStore(cfg, { warn }) {
     if (parsed.priceOutputPerM !== undefined) current.priceOutputPerM = normalizePrice(parsed.priceOutputPerM, current.priceOutputPerM)
     if (parsed.priceCacheReadPerM !== undefined) current.priceCacheReadPerM = normalizePrice(parsed.priceCacheReadPerM, current.priceCacheReadPerM)
     if (typeof parsed.currency === 'string') current.currency = normalizeCurrency(parsed.currency, current.currency)
+    if (typeof parsed.personalization === 'boolean') current.personalization = parsed.personalization
     if (typeof parsed.redactSecrets === 'boolean') current.redactSecrets = parsed.redactSecrets
     for (const key of Object.keys(base)) if (key in parsed) overrides[key] = current[key]
   }
@@ -163,7 +210,7 @@ export function createConfigStore(cfg, { warn }) {
     const tmp = configPath + '.tmp-' + process.pid + '-' + (++saveSeq)
     try {
       fs.mkdirSync(path.dirname(configPath), { recursive: true })
-      fs.writeFileSync(tmp, JSON.stringify({ version: 1, updatedAt: Date.now(), ...overrides }, null, 2))
+      fs.writeFileSync(tmp, JSON.stringify({ version: 1, updatedAt: Date.now(), ...overrides }, null, 2), { mode: 0o600, flag: 'wx' })
       if (corrupt) {
         fs.writeFileSync(configPath + '.corrupt-' + Date.now(), corrupt, { flag: 'wx', mode: 0o600 })
         if (!fs.readFileSync(configPath).equals(corrupt)) throw new Error('config changed during recovery')
@@ -186,10 +233,11 @@ export function createConfigStore(cfg, { warn }) {
     }
     const next = { ...current }
     const fields = new Set(Object.keys(body))
+    fields.delete('unitsPerBase')
     if (body.reset === true) {
-      Object.assign(next, base)
+      Object.assign(next, base, { currency: current.currency, unitsPerBase: current.unitsPerBase })
     } else {
-      const keys = [...Object.keys(limits), 'modelRate', 'fallback', 'provider', 'model', 'reasoningEffort', 'priceInputPerM', 'priceOutputPerM', 'priceCacheReadPerM', 'currency', 'redactSecrets']
+      const keys = [...Object.keys(limits), 'modelRate', 'strategy', 'fallback', 'provider', 'model', 'reasoningEffort', 'priceInputPerM', 'priceOutputPerM', 'priceCacheReadPerM', 'currency', 'redactSecrets', 'personalization']
       if (!keys.some((k) => body[k] !== undefined)) return { status: 400, error: 'no config fields provided' }
       fields.delete('rates')
       for (const key of Object.keys(limits)) {
@@ -226,13 +274,17 @@ export function createConfigStore(cfg, { warn }) {
         }
         next.model = normalizeConfigId(body.model)
       }
+      if (body.strategy !== undefined) {
+        if (!strategies.includes(body.strategy)) return { status: 400, error: 'invalid strategy' }
+        next.strategy = body.strategy
+      }
       if (body.reasoningEffort !== undefined) {
         if (!REASONING_EFFORTS.includes(body.reasoningEffort)) return { status: 400, error: 'invalid reasoningEffort' }
         next.reasoningEffort = body.reasoningEffort
       }
       for (const field of ['priceInputPerM', 'priceOutputPerM', 'priceCacheReadPerM']) {
         if (body[field] !== undefined) {
-          const n = Number(body[field])
+          const n = body[field]
           if (!Number.isFinite(n) || n < 0 || n > 1e6) {
             return { status: 400, error: field + ' must be a number between 0 and 1000000' }
           }
@@ -244,17 +296,41 @@ export function createConfigStore(cfg, { warn }) {
           return { status: 400, error: 'currency must be a non-empty string (<= 8 chars)' }
         }
         next.currency = body.currency.trim()
+        if (next.currency !== current.currency) {
+          const fx = body.usdCny
+          if (![current.currency, next.currency].every(s => ['$', '¥'].includes(s)) ||
+              !Number.isFinite(fx) || fx < 0.001 || fx > 1000 || body.modelRate || fields.has('dailyBudget')) {
+            return { status: 400, error: 'currency conversion requires USD/CNY rate' }
+          }
+          const factor = next.currency === '$' ? 1 / fx : fx
+          const convert = n => Number((n * factor).toPrecision(14))
+          next.unitsPerBase = convert(current.unitsPerBase)
+          next.dailyBudget = convert(current.dailyBudget)
+          next.rates = Object.fromEntries(Object.entries(current.rates).map(([id, rates]) => [id, rates.map(convert)]))
+          for (const key of ['priceInputPerM', 'priceOutputPerM', 'priceCacheReadPerM']) {
+            if (!fields.has(key)) next[key] = convert(current[key])
+            fields.add(key)
+          }
+          if (!validLimit('dailyBudget', next.dailyBudget) || !Number.isFinite(next.unitsPerBase) || next.unitsPerBase <= 0 ||
+              [next.priceInputPerM, next.priceOutputPerM, next.priceCacheReadPerM, ...Object.values(next.rates).flat()]
+                .some(n => normalizePrice(n, null) === null)) return { status: 400, error: 'conversion out of range' }
+          for (const key of ['rates', 'unitsPerBase', 'dailyBudget']) fields.add(key)
+        }
+      }
+      if (body.personalization !== undefined) {
+        if (typeof body.personalization !== 'boolean') return { status: 400, error: 'personalization must be a boolean' }
+        next.personalization = body.personalization
       }
       if (body.redactSecrets !== undefined) {
         if (typeof body.redactSecrets !== 'boolean') return { status: 400, error: 'redactSecrets must be a boolean' }
         next.redactSecrets = body.redactSecrets
       }
     }
-    const modelChanged = next.fallback !== current.fallback || next.provider !== current.provider
+    const modelChanged = next.strategy !== current.strategy || next.fallback !== current.fallback || next.provider !== current.provider
       || next.model !== current.model || next.reasoningEffort !== current.reasoningEffort
     const prev = { ...current }
     const priorOverrides = overrides
-    overrides = body.reset === true ? {} : { ...overrides }
+    overrides = body.reset === true ? { currency: next.currency, unitsPerBase: next.unitsPerBase } : { ...overrides }
     if (body.reset !== true) for (const key of Object.keys(base)) if (fields.has(key)) overrides[key] = next[key]
     Object.assign(current, next)
     const saved = saveNow()
@@ -279,6 +355,13 @@ export function createConfigStore(cfg, { warn }) {
   load()
 
   return {
+    // Keep custom profiles and in-memory tests isolated from the default home.
+    sidecar(name) {
+      if (!configPath) return false
+      return path.resolve(typeof cfg.configFile === 'string'
+        ? configPath + '.' + name + '.json'
+        : path.join(path.dirname(configPath), 'composer-autocomplete-' + name + '.json'))
+    },
     get persistent() { return Boolean(configPath) },
     get lastSaveError() { return lastSaveError },
     get readError() { return readError },

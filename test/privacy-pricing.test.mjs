@@ -73,7 +73,7 @@ test('redactSecrets masks API keys, tokens, JWTs, bearer and PEM blocks but keep
 test('buildPredictionInput redacts user, assistant and provenance segments by default', () => {
   const exchanges = [{
     user: '我的 key 是 ' + S.sk + '，别外泄',
-    assistant: '好的，' + S.bearer + ' 已收到',
+    assistant: '好的，Bearer ' + S.bearerVal + ' 已收到',
     provenance: 'typed',
   }, {
     user: '再改一下 ' + S.aws,
@@ -85,6 +85,7 @@ test('buildPredictionInput redacts user, assistant and provenance segments by de
   const { input } = buildPredictionInput(exchanges, opts)
   assert.ok(!input.includes(S.sk), 'user secret leaked: ' + input)
   assert.ok(!input.includes(S.aws), 'segment secret leaked: ' + input)
+  assert.ok(!input.includes(S.bearerVal))
   assert.ok(input.includes('我的 key 是 '))
   assert.ok(input.includes('好的'))
   const raw = buildPredictionInput(exchanges, { ...opts, redactSecrets: false })
@@ -218,7 +219,7 @@ test('online reference pricing: fetch, cache, TTL refresh, offline fallback and 
   assert.equal(stale.models.length, 2)
   failNext = false
 
-  await new Promise(resolve => setTimeout(resolve, 150))
+  await ref.flush()
   assert.ok(fs.existsSync(cacheFile), 'reference cache persisted')
   assert.equal(fs.statSync(cacheFile).mode & 0o777, 0o600, 'cache file is 0600')
   let networkUsed = false
@@ -310,4 +311,40 @@ test('/composer-autocomplete/prices route serves online reference prices with HT
   assert.deepEqual(matched.json.keywords, ['x', 'y'])
   assert.equal((await host.call('/composer-autocomplete/prices/match?q=')).code, 400)
   assert.equal((await host.call('/composer-autocomplete/prices/match?q=' + 'a'.repeat(201))).code, 400)
+})
+
+test('redaction survives a credential split across accepted and typed spans in recent and older turns', () => {
+  const prefix = '请检查 password='
+  const ex = { user: prefix + S.password, assistant: '收到', provenance: 'edited',
+    provenanceDetail: { segments: [{ source: 'predicted', text: prefix }, { source: 'typed', text: S.password }] } }
+  for (const list of [[ex], [ex, { user: '继续', assistant: '好' }]]) {
+    const { input } = buildPredictionInput(list, { contextTurns: 1, maxInputChars: 3600, memoryEnabled: true, memoryChars: 600, memoryRounds: 6 })
+    assert.ok(input.includes('[REDACTED]'))
+    assert.ok(!input.includes(S.password))
+  }
+})
+
+test('enabling redaction while preparing prevents old input from dispatching', async t => {
+  let release, started, dispatched = 0
+  const waiting = new Promise(resolve => { started = resolve })
+  const gate = new Promise(resolve => { release = resolve })
+  const host = makeHost({ llm: { async prepareCall(config) {
+    started()
+    await gate
+    return { config, async *stream() { dispatched++ } }
+  } } }, { provider: 'test', model: 'test', redactSecrets: false })
+  t.after(host.dispose)
+  const api = '/composer-autocomplete/'
+  await host.call(api + 'state', { body: { enabled: true, predictOnOpen: false } })
+  await host.call(api + 'suggestion?sessionId=a')
+  const emit = (type, data) => host.handlers.get('session/event')({ id: 'a' }, { type, data })
+  emit('turn/start')
+  emit('user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: S.sk }] })
+  emit('assistant/message', { message: { content: [{ type: 'text', text: 'ok' }] } })
+  emit('turn/end', { reason: { kind: 'completed' } })
+  await waiting
+  assert.equal((await host.call(api + 'config', { body: { redactSecrets: true } })).code, 200)
+  release()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(dispatched, 0)
 })

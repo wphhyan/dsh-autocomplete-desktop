@@ -118,7 +118,7 @@ export function analyzeProvenance(finalText, acceptedText) {
   // diff rather than stalling the session event handler.
   if (acceptedChars.length > 800 || finalChars.length > 8000) {
     return {
-      kind: 'edited', typedChars: finalChars.length, retainedChars: 0,
+      kind: 'edited', typedChars: finalChars.length, retainedChars: 0, measured: false,
       segments: finalChars.length ? [{ source: 'typed', text: finalTrim }] : [],
     }
   }

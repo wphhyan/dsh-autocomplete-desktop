@@ -1876,8 +1876,8 @@ for (const stage of ['prepare', 'fallback', 'stream']) {
   // Low budget skips fallback candidate after first candidate consumes >75% of timeoutMs
   const slowFail = makeCtx({
     replies: ['不会触发'],
-    providers: [{ id: 'p2', name: 'P2' }],
-    models: { p2: ['p2-chat'] },
+    providers: [{ id: 'p1', name: 'P1' }],
+    models: { p1: ['backup-chat'] },
   })
   slowFail.ctx.llm.prepareCall = async (config) => {
     slowFail.prepareCalls.push({ ...config })
@@ -1886,7 +1886,7 @@ for (const stage of ['prepare', 'fallback', 'stream']) {
     err.code = 'RATE_LIMIT'
     throw err
   }
-  const disposeLow = apply(slowFail.ctx, { provider: 'p1', model: 'm1', timeoutMs: 200 })
+  const disposeLow = apply(slowFail.ctx, { provider: 'p1', model: 'm1', fallback: 'same', timeoutMs: 200 })
   const callLow = makeCaller(slowFail.routes)
   await callLow('/composer-autocomplete/state', { method: 'POST', body: { enabled: true, predictOnOpen: true } })
   await callLow('/composer-autocomplete/suggestion', { query: { sessionId: 'lowb', onOpen: '1' } })
@@ -1895,6 +1895,18 @@ for (const stage of ['prepare', 'fallback', 'stream']) {
   assert.equal(settled.status, 'error')
   assert.equal(slowFail.prepareCalls.length, 1, 'fallback candidate is skipped when remaining timeout budget is too low')
   disposeLow()
+  const fastFail = makeCtx({ providers: [{ id: 'p1' }], models: { p1: ['backup-chat'] } })
+  fastFail.ctx.llm.prepareCall = async config => {
+    fastFail.prepareCalls.push(config)
+    throw new Error('fast failure')
+  }
+  const stopFast = apply(fastFail.ctx, { provider: 'p1', model: 'm1', fallback: 'same', timeoutMs: 2000 })
+  const callFast = makeCaller(fastFail.routes)
+  await callFast('/composer-autocomplete/state', { method: 'POST', body: { enabled: true } })
+  await callFast('/composer-autocomplete/suggestion', { query: { sessionId: 'fast' } })
+  await turn(callFast, fastFail.handlers, 'fast', '问', '答')
+  assert.deepEqual(fastFail.prepareCalls.map(c => c.model), ['m1', 'backup-chat'])
+  stopFast()
 
   // Old daily buckets (>90 days) are pruned on load while preserving totals
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ca-prune-'))
@@ -1959,7 +1971,7 @@ for (const stage of ['prepare', 'fallback', 'stream']) {
     // Update model & pricing live via POST /config (no restart needed)
     r = await call1('/composer-autocomplete/config', {
       method: 'POST',
-      body: { provider: 'fast', model: 'fast-mini', priceInputPerM: 2, priceOutputPerM: 8, priceCacheReadPerM: 0.2, currency: '$' },
+      body: { provider: 'fast', model: 'fast-mini', priceInputPerM: 2, priceOutputPerM: 8, priceCacheReadPerM: 0.2, currency: '$', usdCny: 7.2 },
     })
     assert.equal(r.code, 200)
     assert.equal(r.json.persisted, true)
@@ -2090,6 +2102,10 @@ for (const fallback of [undefined, 'same', 'any']) {
   c.handlers.get('session/event')({ id: 'policy' }, { type: 'model/selection', data: { provider: 'external', model: 'chat' } })
   for (const event of makeEvents([{ user: 'question', assistant: 'answer' }])) c.handlers.get('session/event')({ id: 'policy' }, event)
   await waitSettled(call, 'policy')
+  const rows = (await call('/composer-autocomplete/stats')).json.models
+  assert.equal(rows.length, c.calls.length)
+  assert.ok(rows.every(row => row.dispatched === 1))
+  assert.ok(rows.find(row => row.quality.predictions === 1).label.includes('/' + c.calls.at(-1).model + ' ·'))
   assert.deepEqual(c.calls.map(v => v.model), ['first', ...(fallback === 'same' ? ['other-mini'] : fallback === 'any' ? ['chat'] : [])])
   dispose()
 }
@@ -2491,6 +2507,21 @@ import { EventEmitter } from 'node:events'
 assert.equal(pickPredictionEffort([{ id: 'high' }, { id: 'low' }], 'high'), 'high')
 assert.equal(pickPredictionEffort([{ id: 'low' }, { id: 'high' }], 'none'), 'low')
 assert.equal(pickPredictionEffort([{ id: 'low' }], 'high'), 'low')
+{
+  const c = makeCtx({ replies: ['继续说明'], efforts: [{ id: 'low' }, { id: 'medium' }] })
+  const dispose = apply(c.ctx, { provider: 'p', model: 'm' })
+  try {
+    const call = makeCaller(c.routes)
+    await call('/composer-autocomplete/config', { method: 'POST', body: { strategy: 'deep' } })
+    await call('/composer-autocomplete/state', { method: 'POST', body: { enabled: true, predictOnOpen: false } })
+    await call('/composer-autocomplete/suggestion', { query: { sessionId: 's-deep' } })
+    await turn(call, c.handlers, 's-deep', '请解释', '好的')
+    assert.equal(c.calls[0].reasoningEffort, 'medium')
+    await call('/composer-autocomplete/config', { method: 'POST', body: { strategy: 'fast' } })
+    const after = await call('/composer-autocomplete/suggestion', { query: { sessionId: 's-deep' } })
+    assert.ok(!after.json.suggestion)
+  } finally { dispose() }
+}
 {
   const c = makeCtx({ replies: ['继续说明'], efforts: [{ id: 'low' }, { id: 'high' }] })
   const dispose = apply(c.ctx, { provider: 'p', model: 'm' })

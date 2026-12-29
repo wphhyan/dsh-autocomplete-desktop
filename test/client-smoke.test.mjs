@@ -220,8 +220,8 @@ const bundleOut = render(bundleCfgReg.component, { view: 'page' })
 assert.equal(typeof bundleOut.tree.type, 'function', 'bundle config renders the settings component')
 const bundleInner = render(bundleOut.tree.type, bundleOut.tree.props || {})
 const bundleSwitches = findSwitches(bundleInner.tree)
-assert.equal(bundleSwitches.length, 5, 'bundle page exposes all five switches directly')
-assert.deepEqual(bundleSwitches.map((b) => b.props['aria-checked']), [true, true, true, true, true])
+assert.equal(bundleSwitches.length, 6, 'bundle page exposes all six switches directly')
+assert.deepEqual(bundleSwitches.map((b) => b.props['aria-checked']), [true, true, true, true, undefined, false])
 assert.equal(findRadios(bundleInner.tree).length, 5, 'bundle page also exposes the 1–5 context-round selector')
 assert.ok(flatText(bundleInner.tree).includes('settingsTitle'))
 assert.ok(flatText(bundleInner.tree).includes('settingsOpenLabel'), 'third option labels the open-session prediction')
@@ -230,7 +230,7 @@ assert.ok(flatText(bundleInner.tree).includes('settingsMemoryLabel'), 'bundle pa
 
 let settingsOut = render(settingsReg.component, {})
 let switches = findSwitches(settingsOut.tree)
-assert.equal(switches.length, 5, 'settings page has five switches (incl. secret redaction)')
+assert.equal(switches.length, 6, 'settings include secret redaction and opt-in personalization')
 assert.equal(switches[0].props['aria-checked'], true, 'master switch mirrors enabled=true')
 assert.equal(switches[1].props['aria-checked'], true, 'escDismiss defaults to true')
 assert.equal(switches[2].props['aria-checked'], true, 'openSession defaults to true')
@@ -494,7 +494,7 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   assert.match(text, /:partialCoverage3/)
   assert.ok(text.includes(':statsCorruptRecovered'), 'recovery from a corrupt stats file is visible')
   assert.ok(text.includes(':variantTurns') && text.includes(':memoryOff') && text.includes(':memoryOn') && text.includes('V2.2'), 'variant buckets show rounds, memory flag and prompt version')
-  assert.equal(findSwitches(view.tree).length, 5, 'stats panel adds no extra switches')
+  assert.equal(findSwitches(view.tree).length, 6, 'stats panel adds no extra switches')
   // Today / All-time scope toggle
   const totalsTab = findNodes(view.tree, (n) => n.type === 'button' && n.props?.className?.includes('dsh-ca-scope-totals'))[0]
   assert.ok(totalsTab, 'totals scope tab present')
@@ -568,6 +568,7 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   let mockCfg = { provider: 'auto', model: 'auto', priceInputPerM: 0, priceOutputPerM: 0, priceCacheReadPerM: 0, currency: '¥' }
   fetchImpl = async (url, init = {}) => {
     const u = String(url)
+    if (u.endsWith('/fx')) return { ok: true, json: async () => ({ ok: true, rate: 7.2 }) }
     if (u.startsWith('/composer-autocomplete/models')) {
       if (u.includes('refresh=1')) modelsRefreshed = true
       return {
@@ -604,6 +605,8 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   await new Promise(resolve => setImmediate(resolve))
   const failedLoad = render(settingsReg.component, {}).tree
   assert.match(flatText(failedLoad), /:configLoadError/)
+  assert.ok(findSwitches(failedLoad)[4].props.disabled)
+  assert.match(flatText(failedLoad), /:redactionUnknown/)
   assert.doesNotMatch(flatText(failedLoad), /PRIVATE_CONFIG_READ/)
   const retry = findNodes(failedLoad, n => n.type === 'button' && flatText(n).includes(':retryConfig'))[0]
   const reading = retry.props.onClick()
@@ -657,7 +660,7 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   const savePriceBtn = findNodes(view.tree, (n) => n.type === 'button' && n.props?.className?.includes('dsh-ca-pricing-save'))[0]
   savePriceBtn.props.onClick()
   await new Promise((resolve) => setTimeout(resolve, 25))
-  assert.deepEqual(savedConfigPosts[1], { currency: '$', priceInputPerM: 1.5, priceOutputPerM: 6, priceCacheReadPerM: 0.15 })
+  assert.deepEqual(savedConfigPosts[1], { currency: '$', usdCny: 7.2, priceInputPerM: 1.5, priceOutputPerM: 6, priceCacheReadPerM: 0.15 })
   view = render(settingsReg.component, {})
   assert.ok(flatText(view.tree).includes(':configSaved'), 'shows saved feedback after updating pricing')
   const field = key => findNodes(render(settingsReg.component, {}).tree,
@@ -741,7 +744,7 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   view = render(settingsReg.component, {})
   findNodes(view.tree, (n) => n.type === 'button' && n.props?.className?.includes('dsh-ca-pricing-save'))[0].props.onClick()
   await new Promise(resolve => setTimeout(resolve, 25))
-  assert.deepEqual(savedPost, { currency: '$', priceInputPerM: 1, priceOutputPerM: 2, priceCacheReadPerM: 0.1 })
+  assert.deepEqual(savedPost, { currency: '$', usdCny: 7.2 })
   stop()
   fetchImpl = baseFetch
 }
@@ -1074,6 +1077,7 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   const savedPosts = []
   fetchImpl = async (url, init = {}) => {
     const u = String(url)
+    if (u.endsWith('/fx')) return { ok: true, json: async () => ({ ok: true, rate: 7.2 }) }
     if (u.includes('/prices/match')) {
       return { ok: true, json: async () => ({
         ok: true, source: 'openrouter', currency: 'USD', fetchedAt: 1700000000000, stale: false,
@@ -1093,10 +1097,10 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
     if (u.endsWith('/config')) {
       if (init?.method === 'POST') {
         savedPosts.push(JSON.parse(init.body))
-        const cfg = { provider: 'local', model: 'qwen-mini', ...Object.fromEntries(Object.entries(JSON.parse(init.body)).filter(([k]) => k !== 'baseRevision' && k !== 'baseEpoch')) }
+        const cfg = { provider: 'local', model: 'qwen-mini', currency: '¥', ...Object.fromEntries(Object.entries(JSON.parse(init.body)).filter(([k]) => k !== 'baseRevision' && k !== 'baseEpoch')) }
         return { ok: true, json: async () => ({ ok: true, persisted: true, configRevision: 2, settingsEpoch: state.settingsEpoch, config: cfg }) }
       }
-      return { ok: true, json: async () => ({ ok: true, configRevision: 1, settingsEpoch: state.settingsEpoch, config: { provider: 'local', model: 'qwen-mini', redactSecrets: true, priceInputPerM: 0, priceOutputPerM: 0, priceCacheReadPerM: 0 } }) }
+      return { ok: true, json: async () => ({ ok: true, configRevision: 1, settingsEpoch: state.settingsEpoch, config: { provider: 'local', model: 'qwen-mini', currency: '¥', redactSecrets: true, priceInputPerM: 0, priceOutputPerM: 0, priceCacheReadPerM: 0 } }) }
     }
     if (u.endsWith('/stats')) return { ok: true, json: async () => ({ ok: true, today: {}, totals: {} }) }
     return baseFetch(url, init)
@@ -1109,6 +1113,14 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
     const valueText = () => flatText(findNodes(render(settingsReg.component, {}).tree, n => n.props?.className?.includes('dsh-ca-ref-value'))[0])
     assert.ok(valueText().includes('$0.5'), 'reference input price displayed: ' + valueText())
     assert.ok(valueText().includes('$2'), 'reference output price displayed: ' + valueText())
+
+    const modelButton = findNodes(render(settingsReg.component, {}).tree, n => n.props?.className?.includes('dsh-ca-ref-apply-model'))[0]
+    modelButton.props.onClick()
+    const selectedInput = findNodes(render(settingsReg.component, {}).tree, n => n.props?.className === 'dsh-ca-input dsh-ca-price-rateInput')[0]
+    assert.equal(selectedInput.props.value, '3.6')
+    const saveModel = findNodes(render(settingsReg.component, {}).tree, n => n.type === 'button' && flatText(n).includes(':pricingSave')).at(-1)
+    await saveModel.props.onClick()
+    assert.deepEqual(savedPosts.at(-1).modelRate.prices, [3.6, 14.4, 0.72])
 
     // Fill into general rate drafts (user can still edit), then save.
     const applyBtn = findNodes(render(settingsReg.component, {}).tree, n => n.props?.className?.includes('dsh-ca-ref-apply') && !n.props?.className?.includes('model'))[0]

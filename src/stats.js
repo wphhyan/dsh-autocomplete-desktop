@@ -3,6 +3,7 @@
  * corrupt-file quarantine, and 90-day daily-bucket pruning.
  */
 
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -15,8 +16,18 @@ export function localDayKey(at = Date.now()) {
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
 }
 
+// Only observations collected by 1.7+ enter these denominators.
+const qualityFields = [
+  'resolved', 'accepted', 'effective', 'rewritten', 'retentionSum', 'retainedChars',
+  'unmeasured', 'onTime', 'late', 'predictions', 'local', 'model', 'filtered', 'empty', 'truncated',
+  'calls', 'priced', 'spend',
+]
+const modelKeyPattern = /^[a-f0-9]{16}$/
+const maxModels = 128
+
 function emptyCounters() {
   return {
+    quality: Object.fromEntries(qualityFields.map(key => [key, 0])),
     displayGenerated: 0, displaySaved: 0, shown: 0, tabs: 0, unseen: 0, dispatched: 0,
     pricedCalls: 0, partialPricedCalls: 0, spend: 0,
     displayLatency: {},
@@ -38,7 +49,7 @@ function emptyCounters() {
 }
 
 function emptyStats() {
-  return { version: 1, updatedAt: 0, totals: emptyCounters(), days: {}, variants: {} }
+  return { version: 1, updatedAt: 0, totals: emptyCounters(), days: {}, variants: {}, models: {} }
 }
 
 function mergeCounters(target, delta) {
@@ -58,6 +69,7 @@ export function normalizeCounters(raw) {
   for (const key of ['displayGenerated', 'displaySaved', 'shown', 'tabs', 'unseen', 'dispatched', 'pricedCalls', 'partialPricedCalls', 'spend', 'predictions', 'modelCalls', 'callsWithUsage', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'latencyMsSum', 'acceptedUnchanged', 'acceptedEdited', 'ignored', 'dropped', 'savedChars']) {
     c[key] = num(raw[key])
   }
+  for (const key of qualityFields) c.quality[key] = num(raw.quality?.[key])
   c.spend = Number(c.spend.toFixed(12))
   for (const [ms, count] of Object.entries(raw.displayLatency || {})) {
     if (/^\d{1,6}$/.test(ms)) c.displayLatency[ms] = num(count)
@@ -165,6 +177,24 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
       quarantineCorrupt()
       return fresh
     }
+    // Missing counters are allowed for legacy files. Corrupt current-day
+    // usage must not silently grant a new allowance or overwrite the file.
+    const today = localDayKey()
+    const days = parsed.days
+    const row = days?.[today]
+    const record = value => value && typeof value === 'object' && !Array.isArray(value)
+    if (('days' in parsed && !record(days)) || (days && today in days &&
+        (!record(row) || ('dispatched' in row && (!Number.isSafeInteger(row.dispatched) || row.dispatched < 0)) ||
+         ('spend' in row && (!Number.isFinite(row.spend) || row.spend < 0))))) {
+      readError = 'STATS_READ_FAILED'
+      warn('invalid daily usage; writes paused until recovery', { code: readError })
+      return fresh
+    }
+    for (const [key, counters] of Object.entries(parsed.models || {})) {
+      if (modelKeyPattern.test(key) && Object.keys(fresh.models).length < maxModels) {
+        fresh.models[key] = normalizeCounters(counters)
+      }
+    }
     fresh.updatedAt = Number(parsed.updatedAt) || 0
     fresh.totals = normalizeCounters(parsed.totals)
     if (parsed.days && typeof parsed.days === 'object') {
@@ -194,8 +224,9 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
     data = restored
     if (delta.updatedAt) {
       mergeCounters(data.totals, delta.totals)
-      for (const scope of ['days', 'variants']) {
+      for (const scope of ['days', 'variants', 'models']) {
         for (const [key, counters] of Object.entries(delta[scope])) {
+          if (scope === 'models' && !data.models[key] && Object.keys(data.models).length >= maxModels) continue
           mergeCounters(data[scope][key] ??= emptyCounters(), counters)
         }
       }
@@ -212,7 +243,7 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
     const tmp = statsPath + '.tmp-' + process.pid + '-' + (++saveSeq)
     try {
       fs.mkdirSync(path.dirname(statsPath), { recursive: true })
-      fs.writeFileSync(tmp, JSON.stringify(data))
+      fs.writeFileSync(tmp, JSON.stringify(data), { mode: 0o600, flag: 'wx' })
       fs.renameSync(tmp, statsPath)
       if (writeVersion === version) {
         lastSavedAt = Date.now()
@@ -240,7 +271,7 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
       if (isDisposed() || expectedVersion !== version) return
       try {
         await fs.promises.mkdir(path.dirname(statsPath), { recursive: true })
-        await fs.promises.writeFile(tmp, payload)
+        await fs.promises.writeFile(tmp, payload, { mode: 0o600, flag: 'wx' })
         if (isDisposed() || expectedVersion !== version) {
           try { await fs.promises.unlink(tmp) } catch { /* ignore */ }
           return
@@ -276,19 +307,38 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
     return { ok: true, persistent: false }
   }
 
-  function buckets(variant, dayOrAt = Date.now()) {
+  // Keep labels in memory only. The persisted key groups actual candidates
+  // and requested reasoning tiers without storing provider/model strings.
+  const labels = new Map()
+  function modelKey(cand, effort) {
+    if (!cand?.provider || !cand?.model) return null
+    const tier = effort || 'default'
+    const key = createHash('sha256').update(JSON.stringify([cand.provider, cand.model, tier])).digest('hex').slice(0, 16)
+    if (!data.models[key] && Object.keys(data.models).length >= maxModels) return null
+    const valid = id => typeof id === 'string' && /^[\p{L}\p{N}._@:+/-]{1,120}$/u.test(id) && !id.includes('//')
+    if ([cand.provider, cand.model, tier].every(valid)) labels.set(key, cand.provider + '/' + cand.model + ' · ' + tier)
+    return key
+  }
+
+  function buckets(variant, dayOrAt = Date.now(), group = null) {
     const day = typeof dayOrAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dayOrAt) ? dayOrAt : localDayKey(dayOrAt)
     if (!data.days[day]) {
       data.days[day] = emptyCounters()
       pruneOldDays(data.days)
     }
     if (!data.variants[variant]) data.variants[variant] = emptyCounters()
-    return [data.totals, data.days[day], data.variants[variant]]
+    const rows = [data.totals, data.variants[variant]]
+    if (data.days[day]) rows.push(data.days[day])
+    if (group && modelKeyPattern.test(group) && (data.models[group] || Object.keys(data.models).length < maxModels)) {
+      rows.push(data.models[group] ??= emptyCounters())
+    }
+    return rows
   }
 
-  function mark(variant, day, name, latency) {
-    for (const c of buckets(variant, day)) {
-      c[name]++
+  function mark(variant, day, name, latency, group) {
+    for (const c of buckets(variant, day, group)) {
+      if (name === 'onTime' || name === 'late') c.quality[name]++
+      else c[name]++
       if (name === 'shown') {
         const ms = Math.max(100, Math.min(120000, Math.ceil(latency / 100) * 100))
         c.displayLatency[ms] = (c.displayLatency[ms] || 0) + 1
@@ -298,7 +348,7 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
   }
 
   // Reserve synchronously before dispatch so concurrent sessions share the cap.
-  function reserve(variant, cand) {
+  function reserve(variant, cand, effort) {
     const day = localDayKey()
     const today = data.days[day]
     const cfg = getPricing()
@@ -307,10 +357,13 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
       [cfg.priceInputPerM, cfg.priceOutputPerM, cfg.priceCacheReadPerM]
     if (cfg.dailyCalls && today?.dispatched >= cfg.dailyCalls) return { error: 'DAILY_CALL_LIMIT' }
     if (cfg.dailyBudget && (!input || !output)) return { error: 'PRICE_REQUIRED' }
-    if (cfg.dailyBudget && today?.spend >= cfg.dailyBudget) return { error: 'DAILY_BUDGET' }
+    const units = cfg.unitsPerBase || 1
+    if (cfg.dailyBudget && Number(((today?.spend || 0) * units).toFixed(12)) >= cfg.dailyBudget) return { error: 'DAILY_BUDGET' }
+    const group = modelKey(cand, effort)
     // A dispatched stream can report usage before cancellation, or finish on
     // another day. Charge its tokens and cost to this day even without an outcome.
-    for (const c of buckets(variant, day)) {
+    for (const c of buckets(variant, day, group)) {
+      c.quality.calls++
       c.dispatched++
       c.modelCalls++
     }
@@ -319,7 +372,7 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
     let seen = false
     let missingPrice = false
     let coverage = null
-    return { usage(u) {
+    return { group, usage(u) {
       if (initial !== epoch || isDisposed()) return
       const clean = emptyCounters()
       if (!addUsage(clean, u)) return
@@ -329,22 +382,27 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
       const previous = coverage
       missingPrice ||= missing
       if (cost > 0 || previous) coverage = missingPrice ? 'partialPricedCalls' : 'pricedCalls'
-      for (const c of buckets(variant, day)) {
+      for (const c of buckets(variant, day, group)) {
         addUsage(c, clean)
         if (!seen) c.callsWithUsage++
         if (coverage !== previous) {
+          if (previous === 'pricedCalls') c.quality.priced--
+          if (coverage === 'pricedCalls') c.quality.priced++
           if (previous) c[previous]--
           c[coverage]++
         }
-        c.spend = Number((c.spend + cost).toFixed(12))
+        c.quality.spend = Number((c.quality.spend + cost / units).toFixed(12))
+        c.spend = Number((c.spend + cost / units).toFixed(12))
       }
       seen = true
       touch()
     } }
   }
 
-  function recordOutcome({ outcome, latencyMs, variant }) {
-    for (const c of buckets(variant, localDayKey())) {
+  function recordOutcome({ outcome, latencyMs, variant, group, reason, day = localDayKey() }) {
+    for (const c of buckets(variant, day, group)) {
+      c.quality.predictions++
+      if (outcome === 'ABSTAIN' && ['local', 'model', 'filtered', 'empty', 'truncated'].includes(reason)) c.quality[reason]++
       c.predictions += 1
       if (outcome === 'PREDICTED') c.displayGenerated++
       c.outcomes[outcome] = (c.outcomes[outcome] || 0) + 1
@@ -353,8 +411,18 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
     touch()
   }
 
-  function recordChoice(kind, savedChars, variant, day) {
-    for (const c of buckets(variant || getDefaultVariant(), day || localDayKey())) {
+  function recordChoice(kind, savedChars, variant, day, group, originalChars, measured = true) {
+    for (const c of buckets(variant || getDefaultVariant(), day || localDayKey(), group)) {
+      const q = c.quality
+      if (kind === 'ignored') q.resolved++
+      else if (measured && originalChars > 0) {
+        q.resolved++
+        q.accepted++
+        q.retainedChars += savedChars
+        q.retentionSum += Math.min(1, savedChars / originalChars)
+        if (savedChars > 0) q.effective++
+        else q.rewritten++
+      } else q.unmeasured++
       if (kind === 'unchanged') c.acceptedUnchanged += 1
       else if (kind === 'edited') c.acceptedEdited += 1
       else c.ignored += 1
@@ -366,14 +434,15 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
     touch()
   }
 
-  function recordDropped(variant, day) {
-    for (const c of buckets(variant || getDefaultVariant(), day || localDayKey())) c.dropped += 1
+  function recordDropped(variant, day, group) {
+    for (const c of buckets(variant || getDefaultVariant(), day || localDayKey(), group)) c.dropped += 1
     touch()
   }
 
   function summarizeCounters(c) {
     const { priceInputPerM, priceOutputPerM, priceCacheReadPerM } = getPricing()
     const { cost } = priceUsage(c, priceInputPerM, priceOutputPerM, priceCacheReadPerM)
+    const spend = c.spend * (getPricing().unitsPerBase || 1)
     const percentile = fraction => {
       let remaining = Math.ceil(c.shown * fraction)
       for (const [ms, count] of Object.entries(c.displayLatency)) {
@@ -385,15 +454,30 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
     const resolved = c.acceptedUnchanged + c.acceptedEdited + c.ignored
     const rate = (part, whole) => (whole > 0 ? part / whole : null)
     const round = (v, digits) => (v == null ? null : Number(v.toFixed(digits)))
+    const q = c.quality
+    const timingSamples = q.onTime + q.late
+    const spendMeasured = q.spend * (getPricing().unitsPerBase || 1)
+    const classified = q.local + q.model + q.filtered + q.empty + q.truncated
     return {
+      quality: {
+        resolved: q.resolved, effective: q.effective, accepted: q.accepted, rewritten: q.rewritten,
+        unmeasured: q.unmeasured, retainedChars: q.retainedChars,
+        effectiveRate: rate(q.effective, q.resolved), rewriteRate: rate(q.rewritten, q.accepted),
+        meanRetention: rate(q.retentionSum, q.accepted),
+        onTime: q.onTime, late: q.late, timingSamples, onTimeRate: rate(q.onTime, timingSamples),
+        costPer1000Chars: q.calls && q.calls === q.priced && q.retainedChars && !q.unmeasured
+          ? round(spendMeasured * 1000 / q.retainedChars, 8) : null,
+        predictions: q.predictions, classified,
+        reasons: Object.fromEntries(['local', 'model', 'filtered', 'empty', 'truncated'].map(key => [key, q[key]])),
+      },
       displayRate: rate(c.shown, c.displayGenerated),
       callsPer1000Shown: c.shown ? Math.round(1000 * c.dispatched / c.shown) : null,
       displaySaved: c.displaySaved, shown: c.shown, tabs: c.tabs, unseen: c.unseen, dispatched: c.dispatched,
       displayP50: percentile(0.5), displayP95: percentile(0.95),
-      spend: c.spend > 0 ? round(c.spend, 6) : null,
+      spend: spend > 0 ? round(spend, 6) : null,
       pricedCalls: c.pricedCalls,
       partialPricedCalls: c.partialPricedCalls,
-      costPer1000Shown: c.shown && c.spend > 0 ? round(c.spend * 1000 / c.shown, 6) : null,
+      costPer1000Shown: c.shown && spend > 0 ? round(spend * 1000 / c.shown, 6) : null,
       predictions: c.predictions,
       outcomes: { ...c.outcomes },
       modelCalls: c.modelCalls,
@@ -406,9 +490,9 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
       dropped: c.dropped,
       resolved,
       adoptionRate: rate(c.acceptedUnchanged + c.acceptedEdited, resolved),
-      costPerAdoption: c.dispatched && c.pricedCalls === c.dispatched && c.spend > 0 &&
+      costPerAdoption: c.dispatched && c.pricedCalls === c.dispatched && spend > 0 &&
         c.acceptedUnchanged + c.acceptedEdited > 0
-        ? round(c.spend / (c.acceptedUnchanged + c.acceptedEdited), 8) : null,
+        ? round(spend / (c.acceptedUnchanged + c.acceptedEdited), 8) : null,
       unchangedRate: rate(c.acceptedUnchanged, resolved),
       editedRate: rate(c.acceptedEdited, resolved),
       ignoredRate: rate(c.ignored, resolved),
@@ -450,6 +534,9 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
       },
       today: { date: today, ...summarizeCounters(data.days[today] || emptyCounters()) },
       totals: summarizeCounters(data.totals),
+      models: Object.entries(data.models).map(([key, c]) => ({
+        key, label: labels.get(key) || '#' + key.slice(0, 8), ...summarizeCounters(c),
+      })).sort((a, b) => b.quality.resolved - a.quality.resolved || b.dispatched - a.dispatched),
       variants: Object.entries(data.variants).map(([key, c]) => ({ key, ...summarizeCounters(c) })),
     }
   }
@@ -460,6 +547,8 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
     data.totals = emptyCounters()
     data.days = {}
     data.variants = {}
+    data.models = {}
+    labels.clear()
     data.updatedAt = Date.now()
     return flush()
   }

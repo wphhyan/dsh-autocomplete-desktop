@@ -20,7 +20,16 @@ After a completed reply, the empty composer suggests your next message in subtle
 
 </div>
 
+Use the shortcuts in Settings to jump to personalization, model and strategy, pricing and limits, or quality. Expand usage and comparison sections for details.
+
+Settings show effective adoption, full rewrites and whether predictions appeared before typing. Compare models by cost per 1,000 retained characters. New metrics start with v1.7.
+
+Save model and budget edits before switching currencies. Saving general rates after a switch converts all model rates and the daily budget. Prior spending uses the currency configured at upgrade. Mixed historical amounts cannot be reconstructed.
+
 ## Session controls and adoption
+
+- **Private session**. Use the lock in the composer and wait for confirmation. Unlike pause, this stops plugin prediction and learning and clears plugin context. After exit only new turns are used. A temporary or unsaved lock may allow history to reload after restart. This does not affect DSH chat or retract existing requests.
+- **Local writing preferences** are off by default. When enabled, the plugin aggregates message length, question marks, punctuation and feedback by suggestion length across sessions. After at least eight typed samples with 75% agreement on a trait, a fixed style hint may accompany the prediction request. You can inspect and clear aggregates in Personalization. Switching off retains them without learning or using them.
 
 The composer toggle shows an icon with an adjacent status label ("Enabled" or "Paused"). Click it to pause or resume predictions for the current session across windows (or turn global predictions back on if globally off). Pausing preserves context and cannot reverse charges for dispatched calls. Hover the prediction toggle while a suggestion is visible to see the selected provider and model.
 
@@ -155,7 +164,7 @@ Adjust live in **Settings → Autocomplete** or on the plugin detail page. Upgra
 | 🔢 **Context rounds** | `3` | Choose `1–5` recent exchanges sharing `maxInputChars` |
 | 🗂️ **Short-term memory** | On | Turn off to send only the selected recent exchanges |
 | 🤖 **Prediction model (live)** | Auto | Follows the current session model by default, or pin any catalog model directly in Settings (persisted to `~/.dsh/composer-autocomplete-config.json`, survives upgrades, no restart) |
-| 🧠 **Reasoning effort (live)** | Auto (lowest cost) | Reasoning effort for predictions: `auto` / `none` / `low` / `medium` / `high`, saved to the same config file; falls back to the lowest supported effort when the chosen tier is unavailable |
+| 🧠 **Reasoning effort (live)** | Auto (medium preferred in Deep, lowest cost otherwise) | Reasoning effort for predictions: `auto` / `none` / `low` / `medium` / `high`, saved to the same config file; falls back to the lowest supported effort when the chosen tier is unavailable |
 | 💰 **Pricing per 1M tokens (live)** | `0` (unset) | Toggle the `$` / `¥` currency icons in Settings (the selected icon is highlighted, the billing unit follows that currency, and input/output/cache-read plus selected-model prices are converted at the live USD/CNY rate) and set prices directly; **Reference prices (online)** fuzzy-searches OpenRouter public prices by any model keyword (routing prefixes and date suffixes are tolerated), lets you pick a candidate and fill it in (USD reference only; edit before saving), and keeps manual entry available when nothing matches |
 
 ---
@@ -183,6 +192,7 @@ Edit the existing `config` block in [cordis.patch.yml](./cordis.patch.yml) and *
 | Key | Default | Description |
 | :--- | :--- | :--- |
 | `provider` · `model` | `auto` | Follow the session model. Allowing other providers enables catalog selection if the provider is unknown |
+| `strategy` | `balanced` | Fast caps context at 1–2 turns and 1,600 characters, skips short memory and limits attempts to one candidate and six seconds. Deep uses up to two turns or the configured limit for follow-ups. Auto prefers medium effort in Deep and can increase cost. |
 | `reasoningEffort` | `auto` | Reasoning effort for predictions: `auto` / `none` / `low` / `medium` / `high` (UI preference takes priority) |
 | `maxOutputTokens` | `512` | Output token cap per candidate; truncated replies stay hidden |
 | `maxSuggestionChars` | `120` | Maximum characters for a single suggestion |
@@ -214,6 +224,8 @@ Windows submit only edited fields. Review any conflicts before saving again. If 
 ## 🧪 Development & Testing
 
 Zero runtime dependencies. Run checks and unit tests with **Node.js 18+**:
+
+After editing sources in `client/`, run `npm run build:client` and keep the generated `client.js` with your changes. Installation requires no build step.
 
 ```bash
 npm run check

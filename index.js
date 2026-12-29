@@ -12,19 +12,24 @@
  */
 
 import { createHash, randomUUID } from 'node:crypto'
-import { createConfigStore, DEFAULTS } from './src/config.js'
+import { createConfigStore, DEFAULTS, predictionPlan } from './src/config.js'
 import {
   CONTEXT_TURNS_MAX,
   CONTEXT_TURNS_MIN,
   formatVariantKey,
   REASONING_EFFORTS,
 } from './src/contract.js'
+import { createPreferences } from './src/preferences.js'
+import { createPrivateSessions } from './src/private-sessions.js'
 import { createEventHub } from './src/events.js'
 import { createFxRate } from './src/fx.js'
 import { createModelResolver, foldedRoute, sessionRoute } from './src/models.js'
-import { createPriceReference, matchReferencePriceCandidates, modelQueryTokens } from './src/pricing.js'
+import { createRouter, readJsonBody, sendJson } from './src/http.js'
+import { registerCatalogRoutes } from './src/catalog-routes.js'
+import { createPriceReference } from './src/pricing.js'
 import {
   buildPredictionInput,
+  classifyPrediction,
   cleanSuggestion,
   conflictsWithIntent,
   detectPrimaryLanguage,
@@ -82,75 +87,6 @@ export function pickPredictionEffort(efforts, preferred = 'auto') {
     if (r !== undefined && r < rank) { rank = r; best = id }
   }
   return best
-}
-
-function sendJson(res, code, payload) {
-  const body = JSON.stringify(payload)
-  res.writeHead(code, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store',
-  })
-  res.end(body)
-}
-
-class InvalidBody extends Error {}
-
-function readJsonBody(req, limit = 65536) {
-  return new Promise((resolveBody, reject) => {
-    const chunks = []
-    let size = 0
-    let settled = false
-    req.on('data', (chunk) => {
-      if (settled) return
-      size += chunk.length
-      if (size > limit) {
-        settled = true
-        chunks.length = 0
-        // Already-attached 'data' handler ignores further chunks once settled,
-        // so the stream keeps draining without buffering into memory.
-        reject(new InvalidBody('BODY_TOO_LARGE'))
-        return
-      }
-      chunks.push(chunk)
-    })
-    req.on('end', () => {
-      if (settled) return
-      settled = true
-      const raw = Buffer.concat(chunks).toString('utf8').trim()
-      if (!raw) return resolveBody({})
-      try { resolveBody(JSON.parse(raw)) } catch { reject(new InvalidBody('INVALID_JSON')) }
-    })
-    req.on('error', (e) => { if (!settled) { settled = true; reject(e) } })
-    req.on('close', () => { if (!settled) { settled = true; reject(new InvalidBody('INVALID_JSON')) } })
-  })
-}
-
-// Write endpoints accept same-origin browser requests and JSON bodies only.
-// Browsers send Origin/Sec-Fetch-Site on POST, blocking cross-site CSRF attempts
-// whose CORS preflight would fail. Non-browser callers with no Origin still work.
-function checkWriteRequest(req, res) {
-  const headers = req.headers || {}
-  if (String(headers['sec-fetch-site'] || '').toLowerCase() === 'cross-site') {
-    sendJson(res, 403, { ok: false, error: 'FORBIDDEN_ORIGIN' })
-    return false
-  }
-  const origin = headers.origin
-  if (typeof origin === 'string' && origin) {
-    if (!origin.startsWith('dsh-app://')) {
-      let parsedHost = ''
-      try { parsedHost = new URL(origin).host.toLowerCase() } catch { /* invalid origin */ }
-      if (!parsedHost || parsedHost !== String(headers.host || '').toLowerCase()) {
-        sendJson(res, 403, { ok: false, error: 'FORBIDDEN_ORIGIN' })
-        return false
-      }
-    }
-  }
-  const contentType = String(headers['content-type'] || '').split(';')[0].trim().toLowerCase()
-  if (contentType && contentType !== 'application/json') {
-    sendJson(res, 415, { ok: false, error: 'UNSUPPORTED_MEDIA_TYPE' })
-    return false
-  }
-  return true
 }
 
 // Provider messages and even their "code" fields can contain request bodies.
@@ -221,11 +157,33 @@ export const apply = (ctx, rawConfig = {}) => {
   const log = (message, detail) => report('info', message, detail)
   const warn = (message, detail) => report('warn', message, detail)
 
-  function variantKeyFor(turns = contextTurns, memory = memoryEnabled) {
-    return formatVariantKey(clampContextTurns(turns), memory, PROMPT_VERSION)
+  function variantKeyFor(turns = contextTurns, memory = memoryEnabled, styled = false) {
+    const base = formatVariantKey(clampContextTurns(turns), memory, PROMPT_VERSION) + (styled ? '.style' : '')
+    const { strategy } = configStore.current
+    return strategy === 'balanced' ? base : base + ';strategy=' + strategy
   }
 
   const configStore = createConfigStore(cfg, { warn })
+  const preferences = createPreferences({
+    file: [false, null, ''].includes(cfg.statsFile) ? false : configStore.sidecar('preferences'), warn,
+  })
+  const privacy = createPrivateSessions({ file: configStore.sidecar('private-sessions'), warn })
+  // A failed opt-in must still stop this host, even if persistence is unavailable.
+  const temporaryPrivate = new Set()
+  // A delayed unlock from one window cannot override another window's
+  // newer lock. Host restarts are fenced separately by settingsEpoch.
+  const privacyRevisions = new Map()
+  const isPrivate = sid => temporaryPrivate.has(sid) || privacy.isPrivate(sid)
+  const sessionFlags = sid => ({
+    paused: pausedSessions.has(sid),
+    privateSession: isPrivate(sid),
+    privacyRevision: privacyRevisions.get(sid) ?? 0,
+    privacyReadError: Boolean(privacy.readError),
+    privacyPersistent: privacy.persistent && !temporaryPrivate.has(sid) && !privacy.readError,
+    privacyError: Boolean(privacy.readError || temporaryPrivate.has(sid)),
+  })
+  let learningEpoch = 0
+  const learningEnabled = () => configStore.current.personalization && !configStore.readError
   const statsStore = createStatsStore(cfg, {
     promptVersion: PROMPT_VERSION,
     getPricing: () => configStore.current,
@@ -278,7 +236,7 @@ export const apply = (ctx, rawConfig = {}) => {
     settingsEpoch, configRevision, readError: configStore.readError,
     persistent: configStore.persistent, lastSaveError: configStore.lastSaveError,
     reasoningEfforts: [...REASONING_EFFORTS],
-    config: configStore.snapshot(),
+    config: configStore.snapshot(), preferences: preferences.snapshot(),
   })
 
   function touchPresence(sid) {
@@ -295,7 +253,8 @@ export const apply = (ctx, rawConfig = {}) => {
     return {
       ok: true,
       ...settings(),
-      paused: pausedSessions.has(sid),
+      ...sessionFlags(sid),
+      timingId: ['generating', 'ready'].includes(st?.status) ? st.timing?.id : undefined,
       status: st?.status || 'idle',
       suggestion: st?.suggestion || null,
       ...errorFields(st?.error),
@@ -317,7 +276,7 @@ export const apply = (ctx, rawConfig = {}) => {
   })
 
   function syncSession(sid) {
-    if (!enabled) return
+    if (!enabled || isPrivate(sid)) return
     if (!predictOnOpen) {
       // The first live reply can finish before the composer gets a session ID.
       const pending = states.get(sid)
@@ -337,7 +296,7 @@ export const apply = (ctx, rawConfig = {}) => {
     return {
       exchanges: [], currentUser: '', currentAssistant: '', currentProvenance: 'typed',
       currentProvenanceDetail: null,
-      acceptedChoice: null,
+      acceptedChoice: null, learningEpoch: null, usedStyle: false, offeredText: null,
       abstained: false,
       outcome: null, outcomeAt: 0, lastLatencyMs: null,
       pendingChoice: null,
@@ -359,6 +318,10 @@ export const apply = (ctx, rawConfig = {}) => {
         }
       }
       st = newState()
+      // Once private, the host log may contain a protected interval. Only
+      // accept complete live turns after the boundary, including on restart.
+      st.liveOnly = privacy.excludesHistory(sid)
+      st.initialized = st.liveOnly
       states.set(sid, st)
     }
     return st
@@ -377,14 +340,17 @@ export const apply = (ctx, rawConfig = {}) => {
     if (st.status === 'generating') st.status = 'idle'
   }
 
-  function clearAll() {
+  function clearAll(onlyStyled = false) {
     for (const st of states.values()) {
+      if (onlyStyled && !st.usedStyle) continue
       cancelPending(st)
       st.suggestion = null
       st.status = 'idle'
       st.error = null
       st.firstUntil = 0
-      st.triedKey = ''
+      // Do not spend another call on the same turn when clearing a profile.
+      if (!onlyStyled) st.triedKey = ''
+      st.usedStyle = false
       st.resolved = null
       st.abstained = false
       st.outcome = null
@@ -393,10 +359,17 @@ export const apply = (ctx, rawConfig = {}) => {
       const pending = st.pendingChoice
       if (pending && !pending.resolved) {
         pending.resolved = true
-        if (!pending.accepted && pending.statsEpoch === statsStore.epoch) statsStore.recordDropped(pending.variantKey, pending.day)
+        if (!pending.accepted && pending.statsEpoch === statsStore.epoch) statsStore.recordDropped(pending.variantKey, pending.day, pending.group)
       }
       st.pendingChoice = null
     }
+  }
+
+  function invalidateLearning() {
+    learningEpoch++
+    clearAll(true)
+    settingsRevision++
+    eventHub.emitAll(suggestionPayloadFor)
   }
 
   function keyFor(st) {
@@ -432,11 +405,14 @@ export const apply = (ctx, rawConfig = {}) => {
   }
 
   function ensureHistory(sid, st) {
-    if (st.initialized || st.historyLoading || disposed) return
+    if (st.initialized || st.historyLoading || disposed || privacy.excludesHistory(sid)) return
     st.historyLoading = true
     const epoch = st.epoch
     Promise.resolve()
-      .then(() => readSessionEvents(sid))
+      .then(() => {
+        if (!disposed && enabled && predictOnOpen && states.get(sid) === st &&
+            st.epoch === epoch && !isPrivate(sid)) return readSessionEvents(sid)
+      })
       .then((history) => {
         if (disposed || st.epoch !== epoch || states.get(sid) !== st || !enabled || !predictOnOpen) return
         st.initialized = true
@@ -471,7 +447,11 @@ export const apply = (ctx, rawConfig = {}) => {
     const key = keyFor(st)
     const startedAt = Date.now()
     const generationStatsEpoch = statsStore.epoch
-    const variant = variantKeyFor()
+    const plan = predictionPlan(configStore.current, st.exchanges.at(-1), contextTurns, maxInputChars, memoryEnabled)
+    const sampleEpoch = learningEnabled() ? learningEpoch : null
+    let variant = variantKeyFor(plan.contextTurns, plan.memoryEnabled)
+    const timing = { id: randomUUID(), statsEpoch: generationStatsEpoch, first: null }
+    st.timing = timing
     st.token = token
     st.triedKey = key
     st.status = 'generating'
@@ -486,7 +466,7 @@ export const apply = (ctx, rawConfig = {}) => {
 
     const controller = new AbortController()
     st.abort = controller
-    const { timeoutMs, maxCandidates } = configStore.current
+    const { timeoutMs, maxCandidates } = plan
     const deadline = startedAt + timeoutMs
     const timer = setTimeout(expire, timeoutMs)
     st.timer = timer
@@ -521,9 +501,10 @@ export const apply = (ctx, rawConfig = {}) => {
       if (!failure || (code === 'TIMEOUT' && failure.code !== 'TIMEOUT')) failure = { code, cand }
       warn('helper candidate failed', { provider: cand.provider, model: cand.model, code })
     }
+    let group = null
     let modelCalls = 0
     let settled = false
-    const settle = (outcome) => {
+    const settle = (outcome, reason) => {
       if (settled) return
       settled = true
       const latencyMs = Date.now() - startedAt
@@ -531,16 +512,17 @@ export const apply = (ctx, rawConfig = {}) => {
       st.outcomeAt = Date.now()
       st.lastLatencyMs = latencyMs
       if (generationStatsEpoch === statsStore.epoch) {
-        statsStore.recordOutcome({ outcome, latencyMs, variant })
+        statsStore.recordOutcome({ outcome, latencyMs, variant, reason, group,
+          day: outcome === 'PREDICTED' ? st.suggestion.day : localDayKey() })
       }
       log('prediction outcome', { outcome, latencyMs, variant, modelCalls })
     }
 
-    const abstain = () => {
+    const abstain = (reason) => {
       st.token = null
       st.status = 'idle'
       st.abstained = true
-      settle('ABSTAIN')
+      settle('ABSTAIN', reason)
       notifySession(sid)
     }
     try {
@@ -549,11 +531,17 @@ export const apply = (ctx, rawConfig = {}) => {
         return fail(statsStore.readError)
       }
       const latest = st.exchanges.at(-1)
-      if (latest.provenance === 'reaction' || handsFloorToPredictor(latest.assistant)) return abstain()
+      if (latest.provenance === 'reaction' || handsFloorToPredictor(latest.assistant)) return abstain('local')
       const { input, lang } = buildPredictionInput(st.exchanges, {
-        contextTurns, maxInputChars, memoryEnabled, memoryChars, memoryRounds,
+        ...plan, memoryChars, memoryRounds,
         redactSecrets: configStore.current.redactSecrets !== false,
       })
+      const hint = sampleEpoch === learningEpoch ? preferences.hint(lang) : ''
+      st.usedStyle = Boolean(hint)
+      // Only fixed style descriptors cross the session boundary. Distinguish
+      // actual usage (not just the setting) in the existing variant breakdown.
+      if (hint) variant = variantKeyFor(plan.contextTurns, plan.memoryEnabled, true)
+      const system = predictionPrompt(input, lang, st.firstTurn) + (hint ? '\n' + hint : '')
       if (!ctx.llm || typeof ctx.llm.prepareCall !== 'function') {
         return fail('LLM_UNAVAILABLE')
       }
@@ -581,11 +569,13 @@ export const apply = (ctx, rawConfig = {}) => {
         const cand = candidates[ci]
         currentCandidate = cand
         try {
+          let requestedEffort
           const call = await ctx.llm.prepareCall(
             { provider: cand.provider, model: cand.model, maxTokens: maxOutputTokens },
             signal,
             (controls, model) => {
-              const effort = pickPredictionEffort(model?.reasoning?.efforts, configStore.current.reasoningEffort)
+              const effort = pickPredictionEffort(model?.reasoning?.efforts, plan.reasoningEffort)
+              requestedEffort = effort
               return effort === undefined ? controls : { ...controls, reasoningEffort: effort }
             },
           )
@@ -594,7 +584,7 @@ export const apply = (ctx, rawConfig = {}) => {
           const options = {
             ...call.config,
             messages: [{ role: 'user', content: [{ type: 'text', text: input }] }],
-            system: predictionPrompt(input, lang, st.firstTurn),
+            system,
             signal,
           }
           let raw = ''
@@ -604,8 +594,9 @@ export const apply = (ctx, rawConfig = {}) => {
             if (!modelCalls) st.triedKey = ''
             return
           }
-          const ticket = statsStore.reserve(variant, cand)
+          const ticket = statsStore.reserve(variant, cand, requestedEffort)
           if (ticket.error) return fail(ticket.error, cand)
+          group = ticket.group
           modelCalls += 1
           for await (const chunk of call.stream(options)) {
             // A provider may still return usage for an already dispatched,
@@ -620,13 +611,14 @@ export const apply = (ctx, rawConfig = {}) => {
             noteFailure(finish, cand)
             continue
           }
-          const parsed = parsePrediction(raw, maxSuggestionChars)
+          const parsed = classifyPrediction(raw, maxSuggestionChars)
           st.resolved = { provider: cand.provider, model: cand.model, source: cand.source }
-          if (parsed.abstained || finish?.kind === 'max-tokens' ||
-              isUnconfirmedApproval(parsed.text, latest.assistant) ||
+          if (finish?.kind === 'max-tokens') return abstain('truncated')
+          if (parsed.abstained) return abstain(parsed.reason)
+          if (isUnconfirmedApproval(parsed.text, latest.assistant) ||
               conflictsWithIntent(parsed.text, latest) ||
               st.exchanges.slice(-Math.min(contextTurns, 3)).some(ex =>
-                echoesAcceptedFrame(parsed.text, ex, ex === latest))) return abstain()
+                echoesAcceptedFrame(parsed.text, ex, ex === latest))) return abstain('filtered')
           st.token = null
           const text = parsed.text
           const createdAt = Date.now()
@@ -636,15 +628,24 @@ export const apply = (ctx, rawConfig = {}) => {
           if (previous && !previous.resolved) {
             previous.resolved = true
             if (!previous.accepted && previous.statsEpoch === statsStore.epoch) {
-              statsStore.recordDropped(previous.variantKey, previous.day)
+              statsStore.recordDropped(previous.variantKey, previous.day, previous.group)
             }
           }
           st.suggestion = suggestion
-          st.pendingChoice = { startedAt, shown: false, suggestionId: suggestion.id, variantKey: variant, day, resolved: false, accepted: false, statsEpoch: generationStatsEpoch }
+          // An asynchronous Tab receipt may be lost or arrive after turn/start.
+          // Keep one in-memory reference until the next message to avoid
+          // training the user's style on a copy of our own suggestion.
+          st.offeredText = text
+          st.pendingChoice = {
+            startedAt, timing, group, shown: false, suggestionId: suggestion.id,
+            variantKey: variant, day, resolved: false, accepted: false, statsEpoch: generationStatsEpoch,
+            sampleEpoch, length: Array.from(text).length,
+          }
           st.status = 'ready'
           st.error = null
           st.abstained = false
           settle('PREDICTED')
+          if (timing.first === 'late') statsStore.mark(variant, day, 'late', null, group)
           log('suggestion ready', { chars: Array.from(text).length, provider: cand.provider, model: cand.model, source: cand.source })
           notifySession(sid)
           break
@@ -667,7 +668,7 @@ export const apply = (ctx, rawConfig = {}) => {
   }
 
   function maybeGenerate(sid, st) {
-    if (disposed || !enabled || pausedSessions.has(sid) || !isPresent(sid)) return
+    if (disposed || !enabled || isPrivate(sid) || pausedSessions.has(sid) || !isPresent(sid)) return
     if (!st.completed) return
     const latest = Array.isArray(st.exchanges) ? st.exchanges[st.exchanges.length - 1] : null
     if (!latest || !latest.user.trim() || !latest.assistant.trim()) return
@@ -681,28 +682,54 @@ export const apply = (ctx, rawConfig = {}) => {
   function markShown(pending) {
     if (pending.shown || pending.statsEpoch !== statsStore.epoch) return
     pending.shown = true
-    statsStore.mark(pending.variantKey, pending.day, 'shown', Date.now() - pending.startedAt)
+    if (!pending.timing.first) {
+      pending.timing.first = 'onTime'
+      statsStore.mark(pending.variantKey, pending.day, 'onTime', null, pending.group)
+    }
+    statsStore.mark(pending.variantKey, pending.day, 'shown', Date.now() - pending.startedAt, pending.group)
+  }
+
+  function learnChoice(choice, kind, result) {
+    if (choice.sampleEpoch !== learningEpoch || !learningEnabled()) return
+    preferences.feedback({
+      length: choice.length, kind, retainedChars: result?.retainedChars ?? 0, measured: result?.measured !== false,
+    })
   }
 
   function classifyUserText(st, text) {
     const accepted = st.acceptedChoice
     st.acceptedChoice = null
+    const offered = st.offeredText
+    st.offeredText = null
+    if (!accepted && offered && st.learningEpoch === learningEpoch) {
+      const overlap = analyzeProvenance(text, offered)
+      if (overlap.measured === false || overlap.retainedChars > 0 || text.includes(offered)) {
+        // Ambiguous attribution is neither an ignored sample nor evidence
+        // of the user's phrasing. Do not infer consent or a Tab action.
+        st.learningEpoch = null
+      }
+    }
     const result = analyzeProvenance(text, accepted ? accepted.text : null)
     const reaction = reactionAfterTab(text, accepted?.text)
     const pending = st.pendingChoice
     if (pending && !pending.resolved) {
       pending.resolved = true
       const isAcceptedOne = Boolean(accepted) && pending.suggestionId === accepted.suggestionId
+      if (!isAcceptedOne && pending.shown && st.learningEpoch === learningEpoch) learnChoice(pending, 'ignored')
       if (!isAcceptedOne && pending.statsEpoch === statsStore.epoch) {
-        if (pending.shown) statsStore.recordChoice('ignored', 0, pending.variantKey, pending.day)
-        else statsStore.mark(pending.variantKey, pending.day, 'unseen')
+        if (pending.shown) statsStore.recordChoice('ignored', 0, pending.variantKey, pending.day, pending.group)
+        else statsStore.mark(pending.variantKey, pending.day, 'unseen', null, pending.group)
       }
+    }
+    if (accepted && st.learningEpoch === learningEpoch) {
+      learnChoice(accepted, result.kind === 'accepted' ? 'unchanged' : 'edited', result)
     }
     if (accepted && accepted.statsEpoch === statsStore.epoch) {
       const variant = accepted.variantKey || variantKeyFor()
       const day = accepted.day || localDayKey(accepted.at || Date.now())
-      if (result.kind === 'accepted') statsStore.recordChoice('unchanged', result.retainedChars, variant, day)
-      else statsStore.recordChoice('edited', result.retainedChars, variant, day)
+      statsStore.recordChoice(result.kind === 'accepted' ? 'unchanged' : 'edited',
+        result.retainedChars, variant, day, accepted.group, Array.from(accepted.text).length,
+        result.measured !== false)
     }
     return reaction ? { kind: 'reaction', text: reaction } : result
   }
@@ -710,9 +737,11 @@ export const apply = (ctx, rawConfig = {}) => {
   function onSessionEvent(session, event) {
     if (disposed || !event || typeof event.type !== 'string') return
     const sid = sessionIdOf(session)
-    if (!sid) return
+    if (!sid || isPrivate(sid)) return
     if (!enabled && !['model/selection', 'request/header'].includes(event.type)) return
     const st = stateOf(sid)
+    // Never attach the tail of a private turn to the first public exchange.
+    if (st.liveOnly && !st.liveTurn && ['user/message', 'assistant/message', 'turn/end'].includes(event.type)) return
     if (['turn/start', 'user/message', 'assistant/message', 'turn/end'].includes(event.type)) {
       st.initialized = true
       st.epoch += 1
@@ -726,6 +755,9 @@ export const apply = (ctx, rawConfig = {}) => {
 
     switch (event.type) {
       case 'turn/start': {
+        st.liveTurn = true
+        st.learningEpoch = learningEnabled() && !pausedSessions.has(sid) ? learningEpoch : null
+        st.usedStyle = false
         st.firstUntil = 0
         st.firstTurn = !st.exchanges.length && !(event.data?.turn > 1)
         cancelPending(st)
@@ -766,10 +798,15 @@ export const apply = (ctx, rawConfig = {}) => {
         break
       }
       case 'turn/end': {
+        st.liveTurn = false
         if (event.data?.reason?.kind === 'completed' && st.currentUser && st.currentAssistant) {
           // A hot-loaded plugin may have missed the only header event. Never
           // let an older folded header override a newer explicit selection.
           st.foldedModel = st.sessionModel ? null : foldedRoute(session)
+          if (st.learningEpoch === learningEpoch && learningEnabled() &&
+              !pausedSessions.has(sid) && st.currentProvenance === 'typed') {
+            preferences.observe(st.currentUser)
+          }
           const detail = st.currentProvenanceDetail
           const assistant = st.currentProvenance === 'reaction' ? '（略）' : st.currentAssistant
           const exchange = { user: st.currentUser, assistant, provenance: st.currentProvenance }
@@ -787,6 +824,7 @@ export const apply = (ctx, rawConfig = {}) => {
         st.currentAssistant = ''
         st.currentProvenance = 'typed'
         st.currentProvenanceDetail = null
+        st.learningEpoch = null
         if (st.completed) maybeGenerate(sid, st)
         break
       }
@@ -803,31 +841,14 @@ export const apply = (ctx, rawConfig = {}) => {
       warn('webServer service is unavailable; HTTP routes were not registered')
       return
     }
-    const route = (method, routePath, fn) => {
-      const allowed = Array.isArray(method) ? method : [method]
-      disposers.push(webServer.register({
-        kind: 'exact',
-        path: routePath,
-        async handler(req, res) {
-          try {
-            const m = String(req.method || '').toUpperCase()
-            if (!allowed.includes(m)) {
-              sendJson(res, 405, { ok: false, error: 'method not allowed' })
-              return
-            }
-            if (m !== 'GET' && m !== 'HEAD' && !checkWriteRequest(req, res)) return
-            await fn(req, res, m)
-          } catch (e) {
-            if (res.headersSent) return res.end()
-            if (e instanceof InvalidBody) {
-              sendJson(res, e.message === 'BODY_TOO_LARGE' ? 413 : 400, { ok: false, error: e.message })
-              return
-            }
-            sendJson(res, 500, { ok: false, error: 'INTERNAL_ERROR' })
-          }
-        },
-      }))
-    }
+    const route = createRouter(webServer, disposers)
+
+    // Reading toolbar state must never count as an active composer.
+    route('GET', '/composer-autocomplete/session-state', async (req, res) => {
+      const sid = new URL(req.url || '/', 'http://localhost').searchParams.get('sessionId')
+      if (!sid) return sendJson(res, 400, { ok: false, error: 'sessionId is required' })
+      sendJson(res, 200, { ok: true, ...settings(), ...sessionFlags(sid) })
+    })
 
     route('GET', '/composer-autocomplete/suggestion', async (req, res) => {
       const url = new URL(req.url || '/', 'http://localhost')
@@ -873,7 +894,9 @@ export const apply = (ctx, rawConfig = {}) => {
           presence.clear()
           pausedSessions.clear()
           for (const [id, old] of states) {
-            if (old.sessionModel) states.set(id, { ...newState(), sessionModel: old.sessionModel })
+            if (old.sessionModel) states.set(id, {
+              ...newState(), sessionModel: old.sessionModel, liveOnly: old.liveOnly, initialized: old.liveOnly,
+            })
             else states.delete(id)
           }
         }
@@ -885,6 +908,25 @@ export const apply = (ctx, rawConfig = {}) => {
         notifyAllSessions()
       }
       sendJson(res, 200, { ok: true, ...settings() })
+    })
+
+    // One timing race per prediction, shared by every window. Only count
+    // misses once a usable suggestion exists. No draft content is accepted.
+    route('POST', '/composer-autocomplete/input-start', async (req, res) => {
+      const body = await readJsonBody(req)
+      const st = states.get(body?.sessionId)
+      const timing = st?.timing
+      const valid = timing && body.epoch === settingsEpoch && timing.id === body.timingId &&
+        timing.statsEpoch === statsStore.epoch && !timing.first &&
+        (st.status === 'generating' || (st.status === 'ready' && st.pendingChoice?.timing === timing))
+      if (valid) {
+        timing.first = 'late'
+        if (st.status === 'ready') {
+          const p = st.pendingChoice
+          statsStore.mark(p.variantKey, p.day, 'late', null, p.group)
+        }
+      }
+      sendJson(res, 200, { ok: true, ignored: !valid })
     })
 
     route('POST', '/composer-autocomplete/shown', async (req, res) => {
@@ -909,9 +951,11 @@ export const apply = (ctx, rawConfig = {}) => {
       const pending = st?.pendingChoice
       const idMatches = body.suggestionId === undefined || body.suggestionId === null
         || (Boolean(pending) && pending.suggestionId === body.suggestionId)
-      const liveText = st?.suggestion && pending && st.suggestion.id === pending.suggestionId
-        ? String(st.suggestion.text).replace(/\r\n/g, '\n').trim()
-        : null
+      const lateTab = st?.liveTurn && !st.currentUser && pending && !pending.resolved &&
+        body.epoch === settingsEpoch && body.suggestionId === pending.suggestionId
+      const offered = st?.suggestion?.id === pending?.suggestionId && st?.suggestion
+        ? st.suggestion.text : lateTab ? st.offeredText : null
+      const liveText = offered ? String(offered).replace(/\r\n/g, '\n').trim() : null
       const textMatches = liveText !== null && String(body.text).replace(/\r\n/g, '\n').trim() === liveText
       if (!pending || pending.resolved || !idMatches || !textMatches ||
           (body.epoch !== undefined && body.epoch !== settingsEpoch)) {
@@ -920,13 +964,52 @@ export const apply = (ctx, rawConfig = {}) => {
         return
       }
       markShown(pending)
-      if (!pending.accepted && pending.statsEpoch === statsStore.epoch) statsStore.mark(pending.variantKey, pending.day, 'tabs')
+      if (!pending.accepted && pending.statsEpoch === statsStore.epoch) statsStore.mark(pending.variantKey, pending.day, 'tabs', null, pending.group)
       st.acceptedChoice = {
-        text: body.text, at: Date.now(), suggestionId: pending.suggestionId,
+        text: liveText, at: Date.now(), suggestionId: pending.suggestionId, group: pending.group,
         variantKey: pending.variantKey, day: pending.day, statsEpoch: pending.statsEpoch,
+        sampleEpoch: pending.sampleEpoch, length: pending.length,
       }
       pending.accepted = true
       sendJson(res, 200, { ok: true })
+    })
+
+    route('POST', '/composer-autocomplete/privacy', async (req, res) => {
+      const body = await readJsonBody(req)
+      const sid = body?.sessionId
+      if (typeof sid !== 'string' || !sid.trim() || sid.length > 4096 || typeof body.privateSession !== 'boolean') {
+        return sendJson(res, 400, { ok: false, error: 'INVALID_PRIVACY' })
+      }
+      if (body.epoch !== settingsEpoch || disposed) {
+        return sendJson(res, 409, { ok: false, error: 'STALE_SESSION' })
+      }
+      if (!body.privateSession && body.privacyRevision !== (privacyRevisions.get(sid) ?? 0)) {
+        return sendJson(res, 409, { ok: false, error: 'STALE_PRIVACY', ...settings(), ...sessionFlags(sid) })
+      }
+      const changing = isPrivate(sid) !== body.privateSession || temporaryPrivate.has(sid)
+      const saved = !privacy.readError && (!changing || privacy.setPrivate(sid, body.privateSession))
+      if (changing || body.privateSession || !saved) {
+        if (saved) temporaryPrivate.delete(sid)
+        else if (!privacy.readError) temporaryPrivate.add(sid)
+        // Removing the state also invalidates asynchronous history reads,
+        // old Tab receipts, timing IDs, and unfinished turns in every window.
+        for (const [id, st] of states) {
+          if (id !== sid && !privacy.readError) continue
+          cancelPending(st)
+          states.delete(id)
+        }
+        settingsRevision++
+        if (privacy.readError) eventHub.emitAll(suggestionPayloadFor)
+        else {
+          if (body.privateSession || !saved) privacyRevisions.set(sid, settingsRevision)
+          else privacyRevisions.delete(sid)
+          notifySession(sid)
+        }
+      }
+      sendJson(res, saved ? 200 : 503, {
+        ...suggestionPayloadFor(sid), ok: saved,
+        ...(!saved ? { error: privacy.readError || privacy.lastSaveError || 'PRIVACY_WRITE_FAILED' } : {}),
+      })
     })
 
     route('POST', '/composer-autocomplete/pause', async (req, res) => {
@@ -943,6 +1026,7 @@ export const apply = (ctx, rawConfig = {}) => {
           pausedSessions.add(sid)
           const st = states.get(sid)
           if (st) {
+            st.learningEpoch = null
             cancelPending(st)
             st.suggestion = null
             st.resolved = null
@@ -950,7 +1034,7 @@ export const apply = (ctx, rawConfig = {}) => {
             const pending = st.pendingChoice
             if (pending && !pending.resolved && !pending.accepted) {
               pending.resolved = true
-              if (pending.statsEpoch === statsStore.epoch) statsStore.recordDropped(pending.variantKey, pending.day)
+              if (pending.statsEpoch === statsStore.epoch) statsStore.recordDropped(pending.variantKey, pending.day, pending.group)
             }
             st.error = null
             st.status = 'idle'
@@ -987,8 +1071,9 @@ export const apply = (ctx, rawConfig = {}) => {
         const pending = st.pendingChoice
         if (pending && !pending.resolved && !pending.accepted) {
           markShown(pending)
+          learnChoice(pending, 'ignored')
           pending.resolved = true
-          if (pending.statsEpoch === statsStore.epoch) statsStore.recordChoice('ignored', 0, pending.variantKey, pending.day)
+          if (pending.statsEpoch === statsStore.epoch) statsStore.recordChoice('ignored', 0, pending.variantKey, pending.day, pending.group)
         }
       } else if (st?.error && body.errorId === st.error.id && body.id === undefined && body.epoch === settingsEpoch) {
         st.status = 'idle'
@@ -1057,56 +1142,16 @@ export const apply = (ctx, rawConfig = {}) => {
       sendJson(res, 200, { ok: true, persisted: Boolean(saved?.persistent), ...statsStore.summary() })
     })
 
-    route('GET', '/composer-autocomplete/prices', async (req, res) => {
-      const url = new URL(req.url || '/', 'http://localhost')
-      const result = await priceReference.getPrices({ refresh: url.searchParams.get('refresh') === '1' })
-      sendJson(res, result.ok ? 200 : 502, result)
+    route('POST', '/composer-autocomplete/preferences/reset', async (req, res) => {
+      const body = await readJsonBody(req)
+      if (body?.action !== 'reset') return sendJson(res, 400, { ok: false, error: 'INVALID_RESET' })
+      if (body.epoch !== settingsEpoch || disposed) return sendJson(res, 409, { ok: false, error: 'STALE_SESSION' })
+      const saved = preferences.reset()
+      invalidateLearning()
+      sendJson(res, saved ? 200 : 503, { ok: saved, preferences: preferences.snapshot() })
     })
 
-    route('GET', '/composer-autocomplete/prices/match', async (req, res) => {
-      const url = new URL(req.url || '/', 'http://localhost')
-      const query = String(url.searchParams.get('q') || '').trim()
-      if (!query) return sendJson(res, 400, { ok: false, error: 'QUERY_REQUIRED', candidates: [] })
-      if (Array.from(query).length > 200) return sendJson(res, 400, { ok: false, error: 'QUERY_TOO_LONG', candidates: [] })
-      const provider = String(url.searchParams.get('provider') || '').trim().slice(0, 120)
-      const rawLimit = Number(url.searchParams.get('limit'))
-      const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(10, Math.floor(rawLimit)) : 5
-      const prices = await priceReference.getPrices({ refresh: url.searchParams.get('refresh') === '1' })
-      const models = Array.isArray(prices.models) ? prices.models : []
-      const meta = {
-        source: prices.source, sourceUrl: prices.sourceUrl, currency: prices.currency, unit: prices.unit,
-        fetchedAt: prices.fetchedAt, stale: Boolean(prices.stale),
-      }
-      if (!prices.ok && !models.length) {
-        return sendJson(res, 502, {
-          ok: false, error: prices.error || 'PRICE_FETCH_FAILED', candidates: [],
-          query, provider: provider || 'auto', ...meta,
-        })
-      }
-      const candidates = matchReferencePriceCandidates(models, provider, query, { limit })
-      sendJson(res, 200, {
-        ok: true, ...meta, ...(prices.error ? { error: prices.error } : {}),
-        query, provider: provider || 'auto', keywords: modelQueryTokens(query, provider), candidates,
-      })
-    })
-
-    route('GET', '/composer-autocomplete/fx', async (req, res) => {
-      const url = new URL(req.url || '/', 'http://localhost')
-      const result = await fxRate.getRate({ refresh: url.searchParams.get('refresh') === '1' })
-      sendJson(res, result.ok ? 200 : 502, result)
-    })
-
-    route('GET', '/composer-autocomplete/models', async (req, res) => {
-      const url = new URL(req.url || '/', 'http://localhost')
-      const refresh = url.searchParams.get('refresh') === '1'
-      const models = await modelResolver.listAvailableModels(refresh)
-      sendJson(res, 200, {
-        ok: true,
-        provider: configStore.current.provider,
-        model: configStore.current.model,
-        models,
-      })
-    })
+    registerCatalogRoutes(route, { modelResolver, priceReference, fxRate, configStore })
 
     route(['GET', 'POST'], '/composer-autocomplete/config', async (req, res, method) => {
       if (method === 'GET') {
@@ -1127,6 +1172,10 @@ export const apply = (ctx, rawConfig = {}) => {
           return sendJson(res, 409, { ok: false, error: 'CONFIG_CONFLICT', ...configView() })
         }
       }
+      const previous = configStore.current
+      const enablingRedaction = !previous.redactSecrets
+      const oldCurrency = previous.currency
+      const wasLearning = previous.personalization
       const result = configStore.applyPatch(body)
       if (result.status !== 200) {
         sendJson(res, result.status, {
@@ -1137,7 +1186,15 @@ export const apply = (ctx, rawConfig = {}) => {
         })
         return
       }
-      recordConfigWrite(body)
+      recordConfigWrite(oldCurrency !== result.config.currency ? { reset: true } : body)
+      if (enablingRedaction && result.config.redactSecrets) {
+        for (const [sid, st] of states) {
+          if (st.status !== 'generating') continue
+          cancelPending(st)
+          notifySession(sid)
+        }
+      }
+      if (wasLearning !== result.config.personalization) invalidateLearning()
       if (result.modelChanged) {
         clearAll()
         settingsRevision += 1
@@ -1148,7 +1205,7 @@ export const apply = (ctx, rawConfig = {}) => {
         ok: true,
         configRevision,
         persisted: result.persisted,
-        config: result.config,
+        config: result.config, preferences: preferences.snapshot(),
         reasoningEfforts: [...REASONING_EFFORTS],
         ...settings(),
       })
@@ -1156,8 +1213,8 @@ export const apply = (ctx, rawConfig = {}) => {
 
     route('GET', '/composer-autocomplete/status', async (_req, res) => {
       const now = Date.now()
-      const present = eventHub.sessions()
-      for (const [sid, at] of presence) if (!eventHub.has(sid) && now - at < presenceTtlMs) present.push(sid)
+      const present = eventHub.sessions().filter(sid => !isPrivate(sid))
+      for (const [sid, at] of presence) if (!eventHub.has(sid) && now - at < presenceTtlMs && !isPrivate(sid)) present.push(sid)
       const sessions = []
       for (const [sid, st] of states) {
         sessions.push({
@@ -1179,7 +1236,7 @@ export const apply = (ctx, rawConfig = {}) => {
         ok: true, ...settings(), promptVersion: PROMPT_VERSION,
         sseSubscribers: eventHub.size(),
         config: {
-          provider: cur.provider, model: cur.model, reasoningEffort: cur.reasoningEffort,
+          personalization: cur.personalization, strategy: cur.strategy, provider: cur.provider, model: cur.model, reasoningEffort: cur.reasoningEffort,
           maxOutputTokens, maxSuggestionChars,
           maxInputChars, contextTurns, memory: memoryEnabled, memoryChars, memoryRounds,
           timeoutMs: cur.timeoutMs, priceInputPerM: cur.priceInputPerM, priceOutputPerM: cur.priceOutputPerM,
@@ -1199,6 +1256,7 @@ export const apply = (ctx, rawConfig = {}) => {
     priceReference.dispose()
     fxRate.dispose()
     for (const st of states.values()) cancelPending(st)
+    preferences.flush()
     statsStore.flush()
     for (const d of disposers.reverse()) { try { if (typeof d === 'function') d() } catch { /* ignore */ } }
     states.clear()

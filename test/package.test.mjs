@@ -103,7 +103,7 @@ async function checkPackage(dir) {
   for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
     assert.deepEqual(Object.keys(manifest[field] ?? {}), [], `unexpected runtime ${field}`)
   }
-  assert.ok(!pack.files.some(({ path }) => /^(?:node_modules|test)\//.test(path)), 'bundled dependencies or tests')
+  assert.ok(!pack.files.some(({ path }) => /^(?:node_modules|test|scripts|client)\//.test(path)), 'bundled dependencies or tests')
   checkEngines(manifest.engines.dsh)
 
   // Exercise Node's export map from inside the extracted package, including

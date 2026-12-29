@@ -73,7 +73,7 @@ dsh plugin --profile desktop add dsh-autocomplete-desktop
 
 7. **验证**：
    - 左侧「插件」里出现 **对话预测**（Next Message Autocomplete）和蓝色气泡图标，版本与安装目标一致，状态运行中；
-   - 插件详情页的简短说明下方、包含的组件上方，直接有 **启用自动补全 / 按 Esc 忽略建议 / 打开会话时自动补全 / 短记忆（本会话早期摘要）** 四个开关、`1–5 轮` 上下文选择器，以及下方「预测质量（今日）」统计面板；
+   - 插件详情页的简短说明下方、包含的组件上方，直接有 **启用自动补全 / 按 Esc 忽略建议 / 打开会话时自动补全 / 短记忆（本会话早期摘要） / 密钥脱敏 / 本地表达偏好** 六个开关、`1–5 轮` 上下文选择器，以及下方「预测质量（今日）」统计面板；
    - 输入框左侧工具行有对话气泡按钮。经用户同意开启后，用测试会话检查首轮灰字、Tab 填入可编辑草稿和 Esc 忽略。模型可能主动留空。
    - 可选自检：有测试目录的源码包可运行 `npm run check` 和 `npm test`。
 
@@ -91,7 +91,7 @@ dsh plugin --profile desktop add dsh-autocomplete-desktop
 
 ## 4. 非 deepseek-account 用户：怎么改 provider / model
 
-插件**不要求**用户登录 DeepSeek 账号。自 `0.9.0` 起，**推荐直接在「设置 → 自动补全 → 模型与费用」里下拉选择预测模型并填写单价**——保存后会持久化到 `~/.dsh/composer-autocomplete-config.json`，**立即生效、无需重启、升级不覆盖**。
+插件**不要求**用户登录 DeepSeek 账号。自 `0.9.0` 起，**推荐直接在「设置 → 自动补全 → 模型与策略」里选择预测模型，在「价格与限额」里填写单价**——保存后会持久化到 `~/.dsh/composer-autocomplete-config.json`，**立即生效、无需重启、升级不覆盖**。
 
 如果需要通过配置文件设置团队默认值，也可以按下面修改 `cordis.patch.yml`：
 
@@ -134,7 +134,7 @@ dsh plugin --profile desktop add dsh-autocomplete-desktop
 | 现象 | 处理 |
 |---|---|
 | 插件列表里看不到 / 还在显示旧名字 | 确认 profile 的 `dependencies`、`dsh.profile.bundles` 与 Junction 都指向新包名和新目录，然后**完全退出并重开** DSH |
-| 四个开关在设置里但没在插件详情页 | 重启 DSH 并核对插件版本。插件详情页应注册 `plugins.bundle.config` |
+| 开关在设置里但没在插件详情页 | 重启 DSH 并核对插件版本。插件详情页应注册 `plugins.bundle.config` |
 | 开关打开但一直不出灰字 | 输入框必须是空草稿；助手上一轮要正常完成；看输入框是否有 `⚠` 提示，或查 `/composer-autocomplete/status` 的 `error`。默认 `auto` 会用当前会话模型；若手动指定了 `provider` / `model`，按第 4 节核对 id 并重启 |
 | 空输入框出现 `⚠ 自动补全暂不可用：…` / 对话气泡按钮有红点 | 查看提示并按第 4 节检查模型、登录状态和额度。按 `Esc` 可收起 |
 | 出现灰字但不是想要的风格 | 让用户到插件详情页或设置里调整开关即可，无需改代码 |
@@ -151,6 +151,6 @@ dsh plugin --profile desktop add dsh-autocomplete-desktop
 
 升级时请同时更新宿主（含 `src/*.js`）、客户端、语言文件和配置，保留自己的模型与价格设置。完全退出并重启 DSH，避免旧窗口继续使用旧脚本。请在插件页核对实际轮数和短记忆开关。
 
-- 改了 `client.js` / 说明文档：刷新页面或重开 DSH Desktop；
+- 修改 `client/` 源码后，在仓库根目录运行 `npm run build:client`，将生成的 `client.js` 同步至安装目录再刷新页面。
 - 改了 `index.js` / `cordis.patch.yml` / `locale`：重启 DSH Desktop。
 - 偏好键 `dsh-composer-autocomplete:enabled` 和 `dsh-composer-autocomplete:prefs`、路由 `/composer-autocomplete/*` 保持稳定。

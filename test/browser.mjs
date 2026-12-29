@@ -5,8 +5,15 @@ import { once } from 'node:events'
 import assert from 'node:assert/strict'
 import { apply } from '../index.js'
 
+// Keep browser integration offline, including future server-side fetches.
+const localFetch = globalThis.fetch
+globalThis.fetch = (input, init) => {
+  const target = new URL(input.url || input)
+  if (target.protocol !== 'data:' && target.hostname !== '127.0.0.1') throw new Error('External test request blocked')
+  return localFetch(input, init)
+}
 const routes = new Map()
-let emit, calls = 0, failNext = false
+let holdStream, emit, calls = 0, failNext = false
 const dispose = apply({
   webServer: { register({ path, handler }) { routes.set(path, handler) } },
   on(_, fn) { emit = fn },
@@ -16,11 +23,14 @@ const dispose = apply({
       throw Object.assign(new Error('PRIVATE_PROVIDER_DETAILS'), { code: 'MISSING_CREDENTIAL' })
     }
     return { config, async *stream() {
+      if (holdStream) await holdStream
       yield { type: 'text-delta', text: '继续比较方案' + (++calls) }
       yield { type: 'finish', reason: { kind: 'stop' } }
     } }
   } },
-}, { provider: 'fixture', model: 'fake', configFile: false, statsFile: false, memory: false, contextTurns: 1 })
+}, { provider: 'fixture', model: 'fake', priceCacheFile: false, fxCacheFile: false,
+  priceSourceUrl: 'data:application/json,{"data":[]}',
+  fxSourceUrl: 'data:application/json,{"base":"USD","rates":{"CNY":7.2}}', configFile: false, statsFile: false, memory: false, contextTurns: 1 })
 const server = createServer((req, res) => {
   const handler = routes.get(req.url.split('?')[0])
   if (handler) return handler(req, res)
@@ -152,7 +162,7 @@ try {
   await a.locator('textarea').press('Tab')
   assert.equal(await a.locator('textarea').inputValue(), '继续比较方案2')
   await waitForStatus(s => s.sseSubscribers === 1)
-  await a.locator('textarea').press('Control+z')
+  await a.locator('textarea').press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z')
   assert.equal(await a.locator('textarea').inputValue(), '')
   await waitForStatus(s => s.sseSubscribers === 2)
   await a.locator('.dsh-ca-ghost').waitFor()
@@ -219,6 +229,8 @@ try {
   console.log('Independent and conflicting settings edits passed.')
 
   await a.locator('.dsh-ca-toggle-label').filter({ hasText: '已开启' }).waitFor()
+  await b.locator('textarea').fill('keep this draft')
+  await waitForStatus(s => s.sseSubscribers === 1)
   await a.locator('.dsh-ca-toggle').click()
   await b.locator('.dsh-ca-toggle-label').filter({ hasText: 'Paused' }).waitFor()
   reply()
@@ -227,6 +239,9 @@ try {
   await b.locator('.dsh-ca-toggle').click()
   await a.locator('.dsh-ca-toggle-label').filter({ hasText: '已开启' }).waitFor()
 
+  assert.equal(await b.locator('textarea').inputValue(), 'keep this draft')
+  await b.locator('textarea').fill('')
+  await waitForStatus(s => s.sseSubscribers === 2)
   // A failed SSE connection falls back to polling, then reconnects by backoff.
   const beforeStreams = (await status()).sseSubscribers
   await a.evaluate(() => {
@@ -248,6 +263,86 @@ try {
   await a.unroute('**/composer-autocomplete/events*')
   await a.evaluate(() => { delete document.hidden })
 
+  let release
+  holdStream = new Promise(resolve => { release = resolve })
+  reply()
+  await a.locator('.dsh-ca-toggle[data-busy="1"]').waitFor()
+  const receipt = a.waitForResponse('**/composer-autocomplete/input-start')
+  await a.locator('textarea').fill('private draft')
+  const sent = await receipt
+  assert.deepEqual(Object.keys(sent.request().postDataJSON()).sort(), ['epoch', 'sessionId', 'timingId'])
+  release()
+  await b.locator('.dsh-ca-ghost').waitFor()
+  assert.equal((await stats()).quality.late, 1)
+  await a.getByText('有效采纳率', { exact: true }).first().waitFor()
+
+  for (const group of ['general', 'model', 'billing', 'stats']) {
+    const index = ['general', 'model', 'billing', 'stats'].indexOf(group)
+    await a.locator('.dsh-ca-page nav button').nth(index).click()
+    assert.ok(await a.locator('.dsh-ca-' + group + '-group').evaluate(el => el === document.activeElement))
+  }
+  const usage = a.locator('.dsh-ca-usage')
+  assert.equal(await usage.evaluate(el => el.open), false)
+  await usage.locator('summary').click()
+  await usage.locator('.dsh-ca-stats-grid').waitFor()
+  await a.locator('.dsh-ca-scope-totals').click()
+  assert.ok(await usage.evaluate(el => el.open))
+  await a.locator('.dsh-ca-scope-today').click()
+  await usage.locator('summary').click()
+  const strategy = a.locator('.dsh-ca-strategy')
+  assert.equal(await strategy.inputValue(), 'balanced')
+  for (const mode of ['fast', 'deep', 'balanced']) {
+    const saved = a.waitForResponse(r => r.url().endsWith('/config') && r.request().method() === 'POST')
+    await strategy.selectOption(mode)
+    assert.equal((await (await saved).json()).config.strategy, mode)
+    await b.waitForFunction(value => document.querySelector('.dsh-ca-strategy')?.value === value, mode)
+  }
+
+  // One window keeps an unsent draft throughout. Only the other uses SSE.
+  const prefs = a.locator('[role="switch"][aria-label^="本地表达偏好"]')
+  assert.equal(await prefs.getAttribute('aria-checked'), 'false')
+  const enableProfile = a.waitForResponse(r => r.url().endsWith('/config') && r.request().method() === 'POST')
+  await prefs.click()
+  assert.equal((await (await enableProfile).json()).config.personalization, true)
+  const profile = async () => (await (await request('config')).json()).preferences
+  const aPrivacy = a.locator('.dsh-ca-privacy')
+  const bPrivacy = b.locator('.dsh-ca-privacy')
+  await b.route('**/composer-autocomplete/privacy', route => route.abort(), { times: 1 })
+  await bPrivacy.click()
+  await bPrivacy.filter({ hasText: 'Privacy unconfirmed' }).waitFor()
+  assert.equal(await bPrivacy.getAttribute('aria-pressed'), 'false')
+  await bPrivacy.click()
+  for (const page of [a, b]) {
+    await page.locator('.dsh-ca-privacy[aria-pressed="true"]').waitFor()
+    await page.locator('.dsh-ca-ghost').waitFor({ state: 'detached' })
+  }
+  const beforePrivate = calls
+  const sampleCount = (await profile()).samples
+  reply()
+  assert.equal((await (await request('session-state?sessionId=one')).json()).privateSession, true)
+  assert.equal((await profile()).samples, sampleCount)
+  assert.equal(calls, beforePrivate)
+  assert.equal(await a.locator('textarea').inputValue(), 'private draft')
+  await aPrivacy.click()
+  await b.locator('.dsh-ca-privacy[aria-pressed="false"]').waitFor()
+  assert.equal((await (await request('suggestion?sessionId=one')).json()).suggestion, null)
+  assert.equal(calls, beforePrivate)
+  reply()
+  await b.locator('.dsh-ca-ghost').waitFor()
+  assert.equal((await profile()).samples, sampleCount + 1)
+  assert.equal(await a.locator('textarea').inputValue(), 'private draft')
+  await a.locator('.dsh-ca-preferences summary').click()
+  const clearProfile = a.locator('.dsh-ca-reset-preferences')
+  await clearProfile.click()
+  await clearProfile.filter({ hasText: '再次点击确认清除' }).waitFor()
+  assert.equal((await profile()).samples, sampleCount + 1)
+  const cleared = a.waitForResponse('**/composer-autocomplete/preferences/reset')
+  await clearProfile.click()
+  assert.equal((await (await cleared).json()).preferences.samples, 0)
+  await a.locator('.dsh-ca-preferences summary').filter({ hasText: '0 条手打样本' }).waitFor()
+  assert.equal((await profile()).samples, 0)
+  console.log('Privacy, draft preservation and preference clearing passed.')
+
   // A lost disable request must be retried after an unrelated preference succeeds.
   let attempts = 0
   await a.route('**/composer-autocomplete/state', route => {
@@ -262,9 +357,28 @@ try {
   const disabled = await waitForStatus(s => s.enabled === false && s.memory === true)
   assert.equal(attempts, 2)
   assert.equal(disabled.sessions.some(s => s.exchanges), false)
+  // Simulate a failed disk write. A retry must request privacy again even
+  // when the failed response already forced temporary privacy on this host.
+  await waitForStatus(s => s.sseSubscribers === 0)
+  const temporary = await (await request('session-state?sessionId=one')).json()
+  await a.route('**/composer-autocomplete/privacy', route => route.fulfill({
+    status: 503, json: { ...temporary, ok: false, privateSession: true, privacyError: true, privacyPersistent: false },
+  }), { times: 1 })
+  await aPrivacy.click()
+  await aPrivacy.filter({ hasText: '隐私仅本次有效' }).waitFor()
+  // Privacy can be activated before enabling global predictions.
+  const offPrivacy = a.waitForResponse('**/composer-autocomplete/privacy')
+  await aPrivacy.click()
+  const retryPrivacy = await offPrivacy
+  assert.equal(retryPrivacy.request().postDataJSON().privateSession, true)
+  const offState = await retryPrivacy.json()
+  assert.equal(offState.enabled, false)
+  assert.equal(offState.privateSession, true)
+  assert.equal((await status()).sseSubscribers, 0)
 } finally {
   dispose()
   server.close()
   server.closeAllConnections()
+  globalThis.fetch = localFetch
   await browser?.close()
 }

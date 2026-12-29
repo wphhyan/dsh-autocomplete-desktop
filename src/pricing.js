@@ -175,13 +175,16 @@ export function createPriceReference(options = {}) {
   let inflight = null
   let activeAbort = null
   let saveSeq = 0
+  let pendingSave = Promise.resolve()
 
   function persist() {
     if (!defaultPath || !cache) return
     const target = defaultPath
     const tmp = target + '.tmp-' + process.pid + '-' + (++saveSeq)
     const payload = JSON.stringify({ version: 1, at: cache.at, models: cache.models })
-    fs.promises.mkdir(path.dirname(target), { recursive: true })
+    // Commit snapshots in request order so late writes cannot roll back a refresh.
+    pendingSave = pendingSave
+      .then(() => fs.promises.mkdir(path.dirname(target), { recursive: true }))
       .then(() => fs.promises.writeFile(tmp, payload, { mode: 0o600 }))
       .then(() => fs.promises.rename(tmp, target))
       .catch(() => {
@@ -275,5 +278,5 @@ export function createPriceReference(options = {}) {
     try { activeAbort?.abort() } catch { /* ignore */ }
   }
 
-  return { getPrices, dispose }
+  return { getPrices, dispose, flush: () => pendingSave }
 }
