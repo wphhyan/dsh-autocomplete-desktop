@@ -156,7 +156,7 @@ Adjust live in **Settings → Autocomplete** or on the plugin detail page. Upgra
 | 🗂️ **Short-term memory** | On | Turn off to send only the selected recent exchanges |
 | 🤖 **Prediction model (live)** | Auto | Follows the current session model by default, or pin any catalog model directly in Settings (persisted to `~/.dsh/composer-autocomplete-config.json`, survives upgrades, no restart) |
 | 🧠 **Reasoning effort (live)** | Auto (lowest cost) | Reasoning effort for predictions: `auto` / `none` / `low` / `medium` / `high`, saved to the same config file; falls back to the lowest supported effort when the chosen tier is unavailable |
-| 💰 **Pricing per 1M tokens (live)** | `0` (unset) | Set currency and input/output/cache-read prices directly in Settings; **Reference prices (online)** fuzzy-searches OpenRouter public prices by any model keyword (routing prefixes and date suffixes are tolerated), lets you pick a candidate and fill it in (USD reference only; edit before saving), and keeps manual entry available when nothing matches |
+| 💰 **Pricing per 1M tokens (live)** | `0` (unset) | Toggle the `$` / `¥` currency icons in Settings (the selected icon is highlighted and the billing unit follows that currency) and set input/output/cache-read prices directly; **Reference prices (online)** fuzzy-searches OpenRouter public prices by any model keyword (routing prefixes and date suffixes are tolerated), lets you pick a candidate and fill it in (USD reference only; edit before saving), and keeps manual entry available when nothing matches |
 
 ---
 
@@ -193,7 +193,7 @@ Edit the existing `config` block in [cordis.patch.yml](./cordis.patch.yml) and *
 | `timeoutMs` | `25000` | Total millisecond budget shared across catalog lookup and fallbacks |
 | `priceInputPerM` · `priceOutputPerM` | `0` | Price per million input/output tokens (input includes cache writes); `0` disables estimates |
 | `priceCacheReadPerM` | `0` | Cache read price per million tokens (defaults to input price) |
-| `currency` | `¥` | Currency symbol for estimates |
+| `currency` | `¥` | Currency symbol for estimates (Settings offers `$` / `¥` icons, default `¥`) |
 | `statsFile` | `~/.dsh/composer-autocomplete-stats.json` | Set to `false` or `""` for memory-only stats |
 
 ```yaml

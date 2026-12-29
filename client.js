@@ -121,9 +121,12 @@ window.__ModuleLoader__.load({
       reasoningEffortMedium: '中',
       reasoningEffortHigh: '高',
       modelRefresh: '刷新列表',
-      pricingLabel: '估算单价（每百万 token）',
+      pricingLabel: '估算单价',
+      pricingUnit: '每百万 token',
       pricingDesc: '通用单价用于费用估算和每日预算。指定模型的单价优先。',
       pricingCurrency: '货币',
+      pricingCurrencyUsd: '美元',
+      pricingCurrencyCny: '人民币',
       pricingInput: '输入',
       pricingOutput: '输出',
       pricingCacheRead: '缓存读',
@@ -263,9 +266,12 @@ window.__ModuleLoader__.load({
       reasoningEffortMedium: 'Medium',
       reasoningEffortHigh: 'High',
       modelRefresh: 'Refresh',
-      pricingLabel: 'Pricing (per 1M tokens)',
+      pricingLabel: 'Pricing',
+      pricingUnit: '1M tokens',
       pricingDesc: 'General rates apply to cost estimates and the daily budget. Model rates take priority.',
       pricingCurrency: 'Currency',
+      pricingCurrencyUsd: 'US dollar',
+      pricingCurrencyCny: 'Chinese yuan',
       pricingInput: 'Input',
       pricingOutput: 'Output',
       pricingCacheRead: 'Cache read',
@@ -545,7 +551,7 @@ window.__ModuleLoader__.load({
       configBase = Number.isSafeInteger(j.configRevision) && typeof j.settingsEpoch === 'string'
         ? { baseRevision: j.configRevision, baseEpoch: j.settingsEpoch } : {}
       const view = {
-        ...limitsView(c), ...ratesView(c), currency: String(c.currency || '¥'),
+        ...limitsView(c), ...ratesView(c), currency: c.currency === '¥' ? '¥' : '$',
         priceInputPerM: String(c.priceInputPerM ?? 0),
         priceOutputPerM: String(c.priceOutputPerM ?? 0),
         priceCacheReadPerM: String(c.priceCacheReadPerM ?? 0),
@@ -1762,25 +1768,42 @@ window.__ModuleLoader__.load({
             style: btnStyle,
           }, t('modelRefresh')),
         )
-        const priceField = (key, label, value, width, onChange, isText = false) => h('label', {
+        const priceField = (key, label, value, width, onChange) => h('label', {
           key, style: { display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary, inherit)' },
         },
           h('span', null, label),
           h('input', {
-            type: isText ? 'text' : 'number',
-            step: isText ? undefined : 'any',
-            min: isText ? undefined : '0',
-            maxLength: isText ? 8 : undefined,
+            type: 'number', step: 'any', min: '0',
             className: 'dsh-ca-input dsh-ca-price-' + key,
             disabled: !cfgUi.loaded,
             'aria-label': label,
             value,
             onChange: (ev) => onChange(String(ev?.target?.value ?? '')),
-            style: { ...inputStyle, width, textAlign: isText ? 'center' : 'right' },
+            style: { ...inputStyle, width, textAlign: 'right' },
           }),
         )
+        const currencyOptions = [
+          { symbol: '$', label: t('pricingCurrencyUsd') },
+          { symbol: '¥', label: t('pricingCurrencyCny') },
+        ]
+        const currencySymbol = cfgUi.currency === '¥' ? '¥' : '$'
+        const currencyToggle = h('div', {
+          role: 'radiogroup', 'aria-label': t('pricingCurrency'), className: 'dsh-ca-seg dsh-ca-currency-toggle',
+          style: SETTINGS_STYLE.segments,
+        }, currencyOptions.map(({ symbol, label }) => {
+          const active = currencySymbol === symbol
+          return h('button', {
+            key: symbol, type: 'button', role: 'radio', 'aria-checked': active,
+            'aria-label': label, title: label + ' ' + symbol,
+            className: 'dsh-ca-currency-btn' + (active ? ' dsh-ca-currency-active' : ''),
+            disabled: !cfgUi.loaded,
+            onClick: () => editField('currency', symbol),
+            style: { ...SETTINGS_STYLE.segment, ...(active ? SETTINGS_STYLE.segmentActive : null), fontSize: '14px', fontWeight: 600 },
+          }, symbol)
+        }))
+        const pricingTitle = t('pricingLabel') + ' · ' + currencySymbol + '/' + t('pricingUnit')
         const pricingControl = h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' } },
-          priceField('currency', t('pricingCurrency'), cfgUi.currency, '42px', (v) => editField('currency', v), true),
+          currencyToggle,
           priceField('input', t('pricingInput'), cfgUi.priceInputPerM, '64px', (v) => editField('priceInputPerM', v)),
           priceField('output', t('pricingOutput'), cfgUi.priceOutputPerM, '64px', (v) => editField('priceOutputPerM', v)),
           priceField('cache', t('pricingCacheRead'), cfgUi.priceCacheReadPerM, '64px', (v) => editField('priceCacheReadPerM', v)),
@@ -1789,7 +1812,7 @@ window.__ModuleLoader__.load({
             disabled: !cfgUi.loaded || cfgUi.saving,
             onClick: () => {
               void saveRuntimeConfig({
-                currency: cfgUi.currency.trim() || '¥',
+                currency: currencySymbol,
                 priceInputPerM: Number(cfgUi.priceInputPerM) || 0,
                 priceOutputPerM: Number(cfgUi.priceOutputPerM) || 0,
                 priceCacheReadPerM: Number(cfgUi.priceCacheReadPerM) || 0,
@@ -1938,7 +1961,7 @@ window.__ModuleLoader__.load({
               style: inputStyle, onChange: ev => saveRuntimeConfig({ fallback: ev.target.value }),
             }, ['strict', 'same', 'any'].map(key => h('option', { key, value: key }, t(key)))), false),
             refRow,
-            row(t('pricingLabel'), t('pricingDesc'), pricingControl, false),
+            row(pricingTitle, t('pricingDesc'), pricingControl, false),
             cfgUi.provider !== 'auto' && cfgUi.model !== 'auto'
               ? row(t('modelRate'), t('rateHint'), rateControls, false) : null,
             row(t('limits'), t('limitHint'), limitControls, false),

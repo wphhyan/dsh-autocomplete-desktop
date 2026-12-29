@@ -533,7 +533,8 @@ const enabledKey = 'dsh-composer-autocomplete:enabled'
   view.byClass('dsh-ca-ref-apply').onClick()
   assert.equal(view.field('input').value, '0.4')
   assert.equal(view.field('output').value, '0.8')
-  assert.equal(view.field('currency').value, '$')
+  assert.equal(view.action('$')['aria-checked'], true)
+  assert.equal(view.action('¥')['aria-checked'], false)
   // No match keeps the price inputs editable and explains manual entry.
   view.byClass('dsh-ca-ref-query').onChange({ target: { value: 'zzz-no-such-model' } })
   view.debounce()

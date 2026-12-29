@@ -193,7 +193,9 @@ function findSwitches(node) {
   return findNodes(node, (n) => n.type === 'button' && n.props?.role === 'switch')
 }
 function findRadios(node) {
-  return findNodes(node, (n) => n.type === 'button' && n.props?.role === 'radio')
+  // The context-round selector only; the currency toggle has its own radio group.
+  return findNodes(node, (n) => n.type === 'button' && n.props?.role === 'radio' &&
+    !String(n.props?.className || '').includes('dsh-ca-currency-btn'))
 }
 injectors.get('settings.section')()
 injectors.get('settings.section.icon')()
@@ -625,11 +627,26 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   assert.equal(modelsRefreshed, true)
   // Edit pricing fields and save
   view = render(settingsReg.component, {})
-  const curInput = findNodes(view.tree, (n) => n.type === 'input' && n.props?.className?.includes('dsh-ca-price-currency'))[0]
+  const currencyButtons = (tree = view.tree) => findNodes(tree, (n) => n.type === 'button' && String(n.props?.className || '').includes('dsh-ca-currency-btn'))
+  const currencyState = (tree = view.tree) => Object.fromEntries(currencyButtons(tree).map(b => [flatText(b), b.props['aria-checked']]))
+  // Two icon radios, dollar on the left and yuan on the right; the selected one is highlighted.
+  assert.deepEqual(currencyButtons().map(b => flatText(b)), ['$', '¥'])
+  assert.deepEqual(currencyState(), { '¥': true, '$': false })
+  assert.match(flatText(view.tree), /:pricingLabel · ¥\/[^ ]*:pricingUnit/, 'billing unit shows the selected currency')
+  currencyButtons().find(b => flatText(b) === '$').props.onClick()
+  view = render(settingsReg.component, {})
+  assert.deepEqual(currencyState(), { '$': true, '¥': false })
+  assert.ok(currencyButtons().find(b => flatText(b) === '$').props.className.includes('dsh-ca-currency-active'), 'selected icon highlighted')
+  assert.match(flatText(view.tree), /:pricingLabel · \$\/[^ ]*:pricingUnit/, 'billing unit follows the selected currency')
+  currencyButtons().find(b => flatText(b) === '¥').props.onClick()
+  view = render(settingsReg.component, {})
+  assert.deepEqual(currencyState(), { '¥': true, '$': false })
+  assert.match(flatText(view.tree), /:pricingLabel · ¥\/[^ ]*:pricingUnit/)
+  currencyButtons().find(b => flatText(b) === '$').props.onClick()
+  view = render(settingsReg.component, {})
   const inInput = findNodes(view.tree, (n) => n.type === 'input' && n.props?.className?.includes('dsh-ca-price-input'))[0]
   const outInput = findNodes(view.tree, (n) => n.type === 'input' && n.props?.className?.includes('dsh-ca-price-output'))[0]
   const cacheInput = findNodes(view.tree, (n) => n.type === 'input' && n.props?.className?.includes('dsh-ca-price-cache'))[0]
-  curInput.props.onChange({ target: { value: '$' } })
   inInput.props.onChange({ target: { value: '1.5' } })
   outInput.props.onChange({ target: { value: '6' } })
   cacheInput.props.onChange({ target: { value: '0.15' } })
@@ -1008,7 +1025,10 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
     const fieldVal = key => findNodes(render(settingsReg.component, {}).tree, n => n.props?.className === 'dsh-ca-input dsh-ca-price-' + key)[0].props.value
     assert.equal(fieldVal('input'), '0.5')
     assert.equal(fieldVal('output'), '2')
-    assert.equal(fieldVal('currency'), '$')
+    const activeCurrency = () => findNodes(render(settingsReg.component, {}).tree,
+      n => n.type === 'button' && String(n.props?.className || '').includes('dsh-ca-currency-btn') && n.props['aria-checked'])[0]
+    assert.equal(flatText(activeCurrency()), '$', 'reference fill selects the dollar icon')
+    assert.match(flatText(render(settingsReg.component, {}).tree), /:pricingLabel · \$\/[^ ]*:pricingUnit/, 'billing unit follows the reference currency')
     // User edits manually after filling — manual edit wins.
     findNodes(render(settingsReg.component, {}).tree, n => n.props?.className === 'dsh-ca-input dsh-ca-price-input')[0].props.onChange({ target: { value: '0.8' } })
     findNodes(render(settingsReg.component, {}).tree, n => n.props?.className?.includes('dsh-ca-pricing-save'))[0].props.onClick()
