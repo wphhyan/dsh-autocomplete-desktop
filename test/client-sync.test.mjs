@@ -58,6 +58,12 @@ async function route(url, init) {
 const storage = new Map([['dsh-composer-autocomplete:enabled', '1']])
 const windows = new Set()
 let now = 0
+// Keep the virtual clock for Date.now(), while still allowing `new Date(ts)`
+// used by the settings view to format reference-price fetch timestamps.
+class MockDate extends Date {
+  constructor(...args) { super(...(args.length ? args : [now])) }
+  static now() { return now }
+}
 function openWindow(sid, source = code) {
   let mod, effects, subscriptions, stopPoll, nextPoll, hold, refresh
   const cleanups = []
@@ -104,7 +110,7 @@ function openWindow(sid, source = code) {
     return { ok: status === 200, status, json: async () => data }
   }
   vm.runInNewContext(source, {
-    window, document, fetch, AbortController, Date: { now: () => now }, console,
+    window, document, fetch, AbortController, Date: MockDate, console,
     setTimeout(fn, ms) {
       if (ms === 500) retries.add(fn)
       if (ms === 350 || ms === 650 || ms === 2500) nextPoll = fn
