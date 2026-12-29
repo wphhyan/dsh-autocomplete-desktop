@@ -44,6 +44,7 @@
 | `POST /provenance` | `{sessionId, kind:"accept", suggestionId, text, epoch}` | 匹配当前建议并保存采纳快照。迟到或不匹配时返回 `ignored:true` |
 | `POST /dismiss` | `{sessionId, id, epoch}` 或 `{sessionId, errorId, epoch}` | 分别撤下匹配的建议或错误。缺少目标、过期或不匹配时返回 `ignored:true` |
 | `GET /prices` | 可选 `?refresh=1` | 返回在线查询的 OpenRouter 公开参考价格（美元/百万 tokens），24 小时缓存；源不可达时回退旧缓存并标 `stale:true`，无缓存返回 502 |
+| `GET /prices/match` | `?q=…`，可选 `&provider=…`、`&limit=…` | 对模型名做归一化与关键词模糊匹配（忽略路由前缀、供应商名与日期/构建后缀），返回 `keywords` 和按分值排序的 `candidates`（含完整 id、名称、三项单价、`score`、`matchedTokens`）；复用 24 小时价格缓存，离线时回退旧缓存并标 `stale:true`，无缓存返回 502；`q` 为空或超过 200 字返回 400 |
 | `GET /models` | 可选 `?refresh=1` | 返回过滤非文本模型并按轻量优先排序的候选模型目录与当前生效的 `provider`/`model` |
 | `GET / POST /config` | GET 返回配置、`settingsEpoch` 和 `configRevision`。POST 只提交修改项，携带对应的 `baseEpoch` 与 `baseRevision` | 不同字段可合并。同一字段或宿主代次冲突返回 409 和最新配置。旧客户端可省略两个版本字段。读失败时拒绝保存 |
 | `POST /storage/retry` | `{"action":"retry"}` 重读异常文件。`{"action":"backup-reset","target":"config"}` 仅适用于已确认损坏的配置 | 原配置可正常读取时拒绝复位。备份失败则保持锁定。配置或受限额约束的统计不可读时暂停预测，重读不直接触发请求 |
@@ -59,4 +60,4 @@
 
 ## 会话暂停
 
-`POST /composer-autocomplete/pause` 接收 `{sessionId,paused,epoch}`，epoch 必须匹配当前宿主。暂停仅存于宿主内存，取消本轮生成并撤下建议。SSE 与轮询共享 paused 字段，恢复后按原有触发规则预测。suggestion.resolved 记录选中的候选，不推断服务商内部路由。
+`POST /composer-autocomplete/pause` 接收 `{sessionId,paused,epoch}`，epoch 必须匹配当前宿主。暂停仅存于宿主内存，取消本轮生成并撤下建议。SSE 与轮询共享 paused 字段；恢复后会立即重新预测当前已完成的一轮（若存在），全局关闭总开关会清除所有单会话暂停。suggestion.resolved 记录选中的候选，不推断服务商内部路由。

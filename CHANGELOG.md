@@ -2,6 +2,20 @@
 
 本项目基于 [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)（`v0.8.3`，MITNC-1.0）维护演进。
 
+## [1.5.0](https://github.com/wphhyan/dsh-autocomplete-desktop/releases/tag/v1.5.0) - 2026-12-29
+
+### 新增
+- **参考价模糊匹配与自由搜索**：「参考价格（在线）」不再依赖 DSH 模型目录下拉，改为关键词搜索框 + 候选列表。自动从 `magpie/auto/deepseek-v4.1-flash-1214` 这类带路由前缀、供应商名或日期后缀的名称中提取核心词（如 `deepseek`、`4.1`、`flash`），对 OpenRouter 公开价格做打分排序并列出候选；点选候选后可一键填入通用单价或所选模型单价。
+- **手动兜底**：未找到匹配时明确提示可直接在下方「估算单价」手动填写并保存，单价输入始终可编辑；自动填入仍只写进草稿，保留原有手动修改与冲突确认机制。
+- **宿主匹配接口**：新增 `GET /composer-autocomplete/prices/match?q=…&provider=…`，复用 24 小时价格缓存，返回候选、匹配关键词与分值；离线时回退旧缓存。
+
+### 改进
+- 参考价查询不再要求模型出现在 DSH 模型目录中；修改预测模型后自动按新路由刷新参考候选，手动输入过关键词后不再覆盖用户输入。
+- 候选列表使用单选组语义（`radiogroup` / `radio`），支持键盘操作。
+
+### 文档
+- 中英文 README 与架构文档补充参考价模糊搜索、`/prices/match` 接口及会话恢复行为说明。
+
 ## [1.4.1](https://github.com/wphhyan/dsh-autocomplete-desktop/releases/tag/v1.4.1) - 2026-12-29
 
 ### 修复

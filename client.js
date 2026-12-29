@@ -155,15 +155,20 @@ window.__ModuleLoader__.load({
       redactSecretsLabel: '发送前脱敏密钥/令牌',
       redactSecretsDesc: '开启后，在把对话原文发给预测模型前，先在本地把常见 API key、Token 等替换为 [REDACTED]（默认开）。',
       refPriceTitle: '参考价格（在线）',
-      refPriceHint: '自动查询 OpenRouter 公开模型价格（美元/百万 tokens，仅供参考，以服务商账单为准）。点击「填入」只填进下方输入框，可再手动修改后保存。',
+      refPriceHint: '自动查询 OpenRouter 公开模型价格（美元/百万 tokens，仅供参考，以服务商账单为准）。支持模糊匹配带路由前缀或日期后缀的模型名；输入关键词后从候选里点选模型，点「填入」只填进下方输入框，可再手动修改后保存。',
       refPriceSource: '来源：OpenRouter',
       refPriceLoading: '查询中…',
-      refPriceEmpty: '选择要查看参考价的模型',
+      refPriceEmpty: '输入模型名或关键词搜索参考价',
+      refPriceSearchLabel: '搜索参考模型',
+      refPriceSearchPlaceholder: '输入模型名关键词，如 DeepSeek V4.1 flash',
+      refPriceSearch: '搜索',
+      refPriceCandidates: '匹配到的参考模型',
+      refPriceMatchedKeywords: '匹配关键词',
       refPriceRefresh: '刷新价格',
       refPriceApply: '填入通用单价',
       refPriceApplyModel: '填入所选模型',
       refPriceStale: '离线缓存',
-      refPriceNoMatch: '未找到该模型的公开参考价，可手动填写',
+      refPriceNoMatch: '未找到匹配的公开参考价，可直接在下方「估算单价」手动填写后保存',
       refPriceLoadError: '在线查询价格失败（可稍后重试或手动填写）',
       adoption: '综合采纳率', perAdoption: '每次采纳估算费用', samples: '已判定样本',
       variantTurns: '轮数',
@@ -295,15 +300,20 @@ window.__ModuleLoader__.load({
       redactSecretsLabel: 'Redact secrets before sending',
       redactSecretsDesc: 'When on, common API keys and tokens in the conversation are replaced with [REDACTED] locally before the transcript is sent to the helper model (default on).',
       refPriceTitle: 'Reference prices (online)',
-      refPriceHint: 'Fetched from OpenRouter public model pricing (USD per 1M tokens, reference only; provider bills apply). "Fill" only writes to the inputs below so you can edit before saving.',
+      refPriceHint: 'Fetched from OpenRouter public model pricing (USD per 1M tokens, reference only; provider bills apply). Fuzzy matching tolerates routing prefixes and date suffixes. Type a keyword, pick a candidate, then "Fill" only writes to the inputs below so you can edit before saving.',
       refPriceSource: 'Source: OpenRouter',
-      refPriceLoading: 'Loading…',
-      refPriceEmpty: 'Pick a model to view reference prices',
+      refPriceLoading: 'Searching…',
+      refPriceEmpty: 'Search a model name or keyword for reference prices',
+      refPriceSearchLabel: 'Search reference models',
+      refPriceSearchPlaceholder: 'Type a model keyword, e.g. DeepSeek V4.1 flash',
+      refPriceSearch: 'Search',
+      refPriceCandidates: 'Matching reference models',
+      refPriceMatchedKeywords: 'Matched keywords',
       refPriceRefresh: 'Refresh prices',
       refPriceApply: 'Fill general rates',
       refPriceApplyModel: 'Fill model rate',
       refPriceStale: 'cached/offline',
-      refPriceNoMatch: 'No public reference price found for this model; you can enter it manually',
+      refPriceNoMatch: 'No matching public price found — enter prices manually below and save',
       refPriceLoadError: 'Could not fetch online prices (retry or enter prices manually)',
       adoption: 'Adoption rate', perAdoption: 'Estimated cost per adoption', samples: 'Resolved samples',
       variantTurns: 'rounds',
@@ -460,7 +470,8 @@ window.__ModuleLoader__.load({
       reasoningEffort: 'auto',
       currency: '¥',
       redactSecrets: true,
-      refModels: [], refFetchedAt: 0, refStale: false, refStatus: 'idle', refError: '', refKey: null,
+      refQuery: '', refQueryCustom: false, refAutoRoute: '', refCandidates: [], refSelectedId: '',
+      refKeywords: [], refSearching: false, refLoading: false, refFetchedAt: 0, refStale: false, refError: '',
       priceInputPerM: '0',
       priceOutputPerM: '0',
       priceCacheReadPerM: '0',
@@ -596,6 +607,7 @@ window.__ModuleLoader__.load({
       } catch { /* catalog unavailable */ }
     }
     let refRequest = 0
+    let refSearchRequest = 0
     async function loadReferencePrices(refresh = false) {
       const request = ++refRequest
       patchConfigUi({ refLoading: true })
@@ -603,35 +615,70 @@ window.__ModuleLoader__.load({
         const res = await fetch(API + '/prices' + (refresh ? '?refresh=1' : ''), { cache: 'no-store' })
         const j = await res.json().catch(() => null)
         if (request !== refRequest) return
-        if (!res.ok || !j?.ok || !Array.isArray(j.models)) {
-          patchConfigUi({ refStatus: 'error', refError: 'refPriceLoadError', refLoading: false })
+        if (!res.ok || !j?.ok) {
+          patchConfigUi({ refError: 'refPriceLoadError', refLoading: false })
           return
         }
         patchConfigUi({
-          refStatus: 'ready', refModels: j.models, refFetchedAt: Number(j.fetchedAt) || 0,
+          refFetchedAt: Number(j.fetchedAt) || 0,
           refStale: Boolean(j.stale || j.error), refError: '', refLoading: false,
         })
       } catch {
-        if (request === refRequest) patchConfigUi({ refStatus: 'error', refError: 'refPriceLoadError', refLoading: false })
+        if (request === refRequest) patchConfigUi({ refError: 'refPriceLoadError', refLoading: false })
       }
     }
-    function findReferencePrice(models, provider, model) {
-      if (!Array.isArray(models) || typeof model !== 'string' || !model || model.toLowerCase() === 'auto') return null
-      const wantModel = model.toLowerCase()
-      const wantProvider = typeof provider === 'string' && provider.toLowerCase() !== 'auto' ? provider.toLowerCase() : ''
-      const segment = id => String(id).toLowerCase().split('/').pop()
-      const candidates = models.filter(m => {
-        const id = String(m?.id || '').toLowerCase()
-        return id === wantModel || (wantProvider && id === wantProvider + '/' + wantModel) || segment(id) === wantModel
-      })
-      if (!candidates.length) return null
-      if (wantProvider) {
-        const exactRoute = candidates.find(m => m.id.toLowerCase() === wantProvider + '/' + wantModel)
-        if (exactRoute) return exactRoute
-        const samePrefix = candidates.find(m => m.id.toLowerCase().startsWith(wantProvider + '/'))
-        if (samePrefix) return samePrefix
+    async function searchReferencePrices(query, provider) {
+      const q = String(query ?? '').trim()
+      const request = ++refSearchRequest
+      if (!q) {
+        patchConfigUi({ refCandidates: [], refSelectedId: '', refKeywords: [], refSearching: false, refError: '' })
+        return
       }
-      return candidates[0]
+      patchConfigUi({ refSearching: true })
+      try {
+        const url = API + '/prices/match?q=' + encodeURIComponent(q) + '&provider=' + encodeURIComponent(provider || 'auto')
+        const res = await fetch(url, { cache: 'no-store' })
+        const j = await res.json().catch(() => null)
+        if (request !== refSearchRequest) return
+        if (!res.ok || !j?.ok || !Array.isArray(j.candidates)) {
+          patchConfigUi({ refSearching: false, refCandidates: [], refSelectedId: '', refKeywords: [], refError: 'refPriceLoadError' })
+          return
+        }
+        const candidates = j.candidates
+        const selected = candidates.some(c => c && c.id === configUi.refSelectedId) ? configUi.refSelectedId : (candidates[0]?.id || '')
+        patchConfigUi({
+          refSearching: false, refCandidates: candidates, refSelectedId: selected,
+          refKeywords: Array.isArray(j.keywords) ? j.keywords : [],
+          refFetchedAt: Number(j.fetchedAt) || configUi.refFetchedAt,
+          refStale: Boolean(j.stale || j.error), refError: '',
+        })
+      } catch {
+        if (request === refSearchRequest) {
+          patchConfigUi({ refSearching: false, refCandidates: [], refSelectedId: '', refKeywords: [], refError: 'refPriceLoadError' })
+        }
+      }
+    }
+    async function refreshReferencePrices() {
+      await loadReferencePrices(true)
+      if (configUi.refQuery.trim()) await searchReferencePrices(configUi.refQuery, configUi.provider)
+    }
+    // Follow the configured prediction route with a fuzzy search until the
+    // user types their own keyword; then leave their query alone.
+    function syncReferenceSearch() {
+      const provider = configUi.provider, model = configUi.model
+      const explicit = provider && model && provider !== 'auto' && model !== 'auto'
+      if (!explicit) {
+        if (configUi.refQueryCustom) return
+        if (configUi.refQuery || configUi.refAutoRoute) {
+          refSearchRequest += 1
+          patchConfigUi({ refQuery: '', refAutoRoute: '', refCandidates: [], refSelectedId: '', refKeywords: [], refSearching: false })
+        }
+        return
+      }
+      const route = provider + '/' + model
+      if (configUi.refQueryCustom || route === configUi.refAutoRoute) return
+      patchConfigUi({ refQuery: route, refAutoRoute: route, refSelectedId: '' })
+      void searchReferencePrices(route, provider)
     }
     async function saveRuntimeConfig(fields) {
       if (!configUi.loaded || configUi.saving || configUi.recovering) return
@@ -678,6 +725,7 @@ window.__ModuleLoader__.load({
         }
         for (const [id, draft] of submitted) if (drafts.get(id) === draft) drafts.delete(id)
         syncConfig(j)
+        if (patch.provider !== undefined || patch.model !== undefined) syncReferenceSearch()
         for (const id of submitted.keys()) {
           const newer = drafts.get(id)
           if (newer) newer.base = configBase
@@ -1436,12 +1484,11 @@ window.__ModuleLoader__.load({
           const refresh = () => {
             if (stopped) return
             void loadStatsView()
-            void loadConfigView(true)
+            void loadConfigView(true).then(() => { if (!stopped) syncReferenceSearch() })
           }
           void loadStatsView()
-          void loadConfigView()
+          void loadConfigView().then(() => { if (!stopped) syncReferenceSearch() })
           void loadModelsView(false)
-          void loadReferencePrices(false)
           const timer = setInterval(refresh, 5000)
           return () => { stopped = true; clearInterval(timer) }
         }, [])
@@ -1737,32 +1784,28 @@ window.__ModuleLoader__.load({
         const rateControls = controls(rateFields, 'pricingSave', () => saveRuntimeConfig({ modelRate: {
           provider: cfgUi.provider, model: cfgUi.model, prices: rateFields.map(([key]) => Number(cfgUi[key])),
         } }))
-        const refModels = Array.isArray(cfgUi.refModels) ? cfgUi.refModels : []
-        const refOptions = [
-          { value: '', label: t('refPriceEmpty') },
-          ...cfgUi.models.map(m => ({ value: m.provider + '\u0000' + m.id, label: m.name && m.name !== m.id ? m.name + ' (' + m.provider + '/' + m.id + ')' : m.provider + '/' + m.id })),
-        ]
-        const fallbackRefKey = cfgUi.provider !== 'auto' && cfgUi.model !== 'auto' ? cfgUi.provider + '\u0000' + cfgUi.model : ''
-        if (fallbackRefKey && !refOptions.some(o => o.value === fallbackRefKey)) refOptions.push({ value: fallbackRefKey, label: cfgUi.provider + '/' + cfgUi.model })
-        const selectedRefValue = cfgUi.refKey !== null ? cfgUi.refKey : fallbackRefKey
-        const refSep = selectedRefValue.indexOf('\u0000')
-        const refRoute = refSep > 0 ? { provider: selectedRefValue.slice(0, refSep), model: selectedRefValue.slice(refSep + 1) } : { provider: '', model: '' }
-        const refMatch = selectedRefValue ? findReferencePrice(refModels, refRoute.provider, refRoute.model) : null
+        const refCandidates = Array.isArray(cfgUi.refCandidates) ? cfgUi.refCandidates : []
+        const refSelected = refCandidates.find(c => c && c.id === cfgUi.refSelectedId) || null
+        const refQuery = cfgUi.refQuery || ''
         const fmtPrice = n => '$' + (Number.isInteger(n) ? String(n) : String(Number(n.toFixed(4))))
         const refTime = cfgUi.refFetchedAt ? new Date(cfgUi.refFetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
-        const refValueText = cfgUi.refLoading && !refModels.length ? t('refPriceLoading')
-          : refMatch ? `${t('pricingInput')} ${fmtPrice(refMatch.prompt)} · ${t('pricingOutput')} ${fmtPrice(refMatch.completion)}${refMatch.cacheRead != null ? ' · ' + t('pricingCacheRead') + ' ' + fmtPrice(refMatch.cacheRead) : ''} / 1M`
-            : selectedRefValue && refModels.length ? t('refPriceNoMatch') : selectedRefValue ? t('refPriceLoading') : t('refPriceEmpty')
+        const refValueText = refSelected
+          ? `${refSelected.name && refSelected.name !== refSelected.id ? refSelected.name + ' · ' : ''}${refSelected.id} · ${t('pricingInput')} ${fmtPrice(refSelected.prompt)} · ${t('pricingOutput')} ${fmtPrice(refSelected.completion)}${refSelected.cacheRead != null ? ' · ' + t('pricingCacheRead') + ' ' + fmtPrice(refSelected.cacheRead) : ''} / 1M`
+          : cfgUi.refSearching ? t('refPriceLoading')
+            : refQuery.trim() ? t('refPriceNoMatch') : t('refPriceEmpty')
+        const refKeywordsText = Array.isArray(cfgUi.refKeywords) && cfgUi.refKeywords.length
+          ? t('refPriceMatchedKeywords') + ': ' + cfgUi.refKeywords.join(' · ') : ''
         const refNote = [
           t('refPriceSource') + (refTime ? ' · ' + refTime : '') + (cfgUi.refStale ? ' · ' + t('refPriceStale') : ''),
           t('refPriceHint'),
+          refKeywordsText,
           cfgUi.refError ? t(cfgUi.refError) : '',
         ].filter(Boolean).join(' ')
         const fillReference = (target) => {
-          if (!refMatch) return
-          const input = String(refMatch.prompt)
-          const output = String(refMatch.completion)
-          const cache = String(refMatch.cacheRead != null ? refMatch.cacheRead : refMatch.prompt)
+          if (!refSelected) return
+          const input = String(refSelected.prompt)
+          const output = String(refSelected.completion)
+          const cache = String(refSelected.cacheRead != null ? refSelected.cacheRead : refSelected.prompt)
           if (target === 'general') {
             editField('currency', '$')
             editField('priceInputPerM', input)
@@ -1774,38 +1817,80 @@ window.__ModuleLoader__.load({
             editField('rateCache', cache)
           }
         }
-        const refControls = h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', justifyContent: 'flex-end', maxWidth: '70%' } },
-          h('select', {
-            className: 'dsh-ca-select dsh-ca-ref-model', 'aria-label': t('refPriceTitle'),
-            value: selectedRefValue, disabled: !cfgUi.models.length || !cfgUi.loaded,
-            onChange: ev => patchConfigUi({ refKey: String(ev?.target?.value ?? '') }),
-            style: { ...inputStyle, maxWidth: '200px', cursor: 'pointer' },
-          }, refOptions.map(o => h('option', { key: o.value, value: o.value }, o.label))),
+        const refControls = h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', justifyContent: 'flex-end', maxWidth: '100%', flex: '1 1 260px' } },
+          h('input', {
+            type: 'search', className: 'dsh-ca-input dsh-ca-ref-query', 'aria-label': t('refPriceSearchLabel'),
+            placeholder: t('refPriceSearchPlaceholder'), value: refQuery, disabled: !cfgUi.loaded,
+            onChange: ev => {
+              const value = String(ev?.target?.value ?? '')
+              patchConfigUi({ refQuery: value, refQueryCustom: true, refSelectedId: '' })
+              void searchReferencePrices(value, cfgUi.provider)
+            },
+            onKeyDown: ev => {
+              if (ev?.key === 'Enter') {
+                ev.preventDefault?.()
+                void searchReferencePrices(cfgUi.refQuery, cfgUi.provider)
+              }
+            },
+            style: { ...inputStyle, flex: '1 1 160px', minWidth: '150px', maxWidth: '280px', cursor: 'text' },
+          }),
+          h('button', {
+            type: 'button', className: 'dsh-ca-btn dsh-ca-ref-search', style: btnStyle,
+            disabled: !cfgUi.loaded || cfgUi.refSearching || !refQuery.trim(),
+            onClick: () => { void searchReferencePrices(cfgUi.refQuery, cfgUi.provider) },
+          }, t('refPriceSearch')),
           h('button', {
             type: 'button', className: 'dsh-ca-btn dsh-ca-ref-refresh', style: btnStyle,
-            disabled: cfgUi.refLoading, onClick: () => { void loadReferencePrices(true) },
+            disabled: cfgUi.refLoading || cfgUi.refSearching, onClick: () => { void refreshReferencePrices() },
           }, t('refPriceRefresh')),
           h('button', {
             type: 'button', className: 'dsh-ca-btn dsh-ca-ref-apply', style: btnStyle,
-            disabled: !refMatch || !cfgUi.loaded, onClick: () => fillReference('general'),
+            disabled: !refSelected || !cfgUi.loaded, onClick: () => fillReference('general'),
           }, t('refPriceApply')),
           cfgUi.provider !== 'auto' && cfgUi.model !== 'auto'
             ? h('button', {
               type: 'button', className: 'dsh-ca-btn dsh-ca-ref-apply-model', style: btnStyle,
-              disabled: !refMatch || !cfgUi.loaded, onClick: () => fillReference('model'),
+              disabled: !refSelected || !cfgUi.loaded, onClick: () => fillReference('model'),
             }, t('refPriceApplyModel'))
             : null,
         )
+        const refCandidateList = !cfgUi.refSearching && refCandidates.length
+          ? h('div', {
+            className: 'dsh-ca-ref-candidates', role: 'radiogroup', 'aria-label': t('refPriceCandidates'),
+            style: { display: 'flex', flexDirection: 'column', gap: '4px', width: '100%' },
+          }, refCandidates.map(c => {
+            const active = c.id === cfgUi.refSelectedId
+            return h('button', {
+              key: c.id, type: 'button', role: 'radio', 'aria-checked': active,
+              className: 'dsh-ca-ref-candidate' + (active ? ' dsh-ca-ref-candidate-active' : ''),
+              onClick: () => patchConfigUi({ refSelectedId: c.id }),
+              style: {
+                display: 'block', width: '100%', textAlign: 'left', padding: '6px 8px', borderRadius: '8px',
+                border: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.35))',
+                background: active ? 'var(--dsw-alias-bg-layer-2, rgba(128,128,128,.14))' : 'transparent',
+                color: 'var(--dsw-alias-label-primary, inherit)', font: 'inherit', fontSize: '12px', lineHeight: '18px', cursor: 'pointer',
+              },
+            },
+              h('span', { style: { display: 'block', fontWeight: 500 } }, c.name && c.name !== c.id ? c.name : c.id),
+              h('span', { style: { display: 'block', color: 'var(--dsw-alias-label-secondary, inherit)' } },
+                c.id + ' · ' + t('pricingInput') + ' ' + fmtPrice(c.prompt) + ' · ' + t('pricingOutput') + ' ' + fmtPrice(c.completion) +
+                (c.cacheRead != null ? ' · ' + t('pricingCacheRead') + ' ' + fmtPrice(c.cacheRead) : '') + ' / 1M'),
+            )
+          }))
+          : null
         const refRow = h('div', {
           className: 'dsh-ca-row dsh-ca-ref-row',
-          style: { display: 'flex', alignItems: 'flex-start', flexWrap: 'wrap', justifyContent: 'space-between', gap: '12px', padding: '14px 0', borderTop: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.25))' },
+          style: { display: 'flex', flexDirection: 'column', gap: '10px', padding: '14px 0', borderTop: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.25))' },
         },
-          h('div', { style: { ...SETTINGS_STYLE.rowText, flex: '1 1 220px' } },
-            h('span', { className: 'dsh-ca-row-title', style: SETTINGS_STYLE.rowTitle }, t('refPriceTitle')),
-            h('span', { className: 'dsh-ca-ref-value dsh-ca-row-desc', style: { ...SETTINGS_STYLE.rowDesc, color: 'var(--dsw-alias-label-primary, inherit)' } }, refValueText),
-            h('span', { className: 'dsh-ca-row-desc', style: SETTINGS_STYLE.rowDesc }, refNote),
+          h('div', { style: { display: 'flex', alignItems: 'flex-start', flexWrap: 'wrap', justifyContent: 'space-between', gap: '12px' } },
+            h('div', { style: { ...SETTINGS_STYLE.rowText, flex: '1 1 220px' } },
+              h('span', { className: 'dsh-ca-row-title', style: SETTINGS_STYLE.rowTitle }, t('refPriceTitle')),
+              h('span', { className: 'dsh-ca-ref-value dsh-ca-row-desc', style: { ...SETTINGS_STYLE.rowDesc, color: 'var(--dsw-alias-label-primary, inherit)' } }, refValueText),
+              h('span', { className: 'dsh-ca-row-desc', style: SETTINGS_STYLE.rowDesc }, refNote),
+            ),
+            refControls,
           ),
-          refControls,
+          refCandidateList,
         )
         const modelSection = h('section', { className: 'dsh-ca-group dsh-ca-model-group', style: SETTINGS_STYLE.group },
           h('h3', { className: 'dsh-ca-group-title', style: SETTINGS_STYLE.groupTitle }, t('modelGroup')),

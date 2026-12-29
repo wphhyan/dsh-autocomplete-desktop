@@ -14,7 +14,7 @@ import {
   STORED_EXCHANGE_CHARS,
   STORED_SESSION_CHARS,
 } from '../src/provenance.js'
-import { createPriceReference, matchReferencePrice } from '../src/pricing.js'
+import { createPriceReference, matchReferencePrice, matchReferencePriceCandidates, modelNameTokens } from '../src/pricing.js'
 import { apply } from '../index.js'
 
 const S = {
@@ -236,6 +236,39 @@ test('online reference pricing: fetch, cache, TTL refresh, offline fallback and 
   assert.equal(matchReferencePrice(r1.models, 'x', 'missing-model'), null)
 })
 
+test('reference price fuzzy matching tolerates routing prefixes, vendor names and date suffixes', () => {
+  const models = [
+    { id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek: DeepSeek V4.1 Flash', prompt: 0.3, completion: 0.6, cacheRead: 0.03 },
+    { id: 'deepseek/deepseek-v4.1', name: 'DeepSeek: DeepSeek V4.1', prompt: 0.4, completion: 0.8, cacheRead: 0.04 },
+    { id: 'openai/gpt-4o-mini', name: 'OpenAI: GPT-4o mini', prompt: 0.15, completion: 0.6, cacheRead: 0.075 },
+    { id: 'anthropic/claude-3.5-sonnet', name: 'Anthropic: Claude 3.5 Sonnet', prompt: 3, completion: 15, cacheRead: 0.3 },
+    { id: 'google/gemini-2.5-flash', name: 'Google: Gemini 2.5 Flash', prompt: 0.3, completion: 2.5, cacheRead: 0.075 },
+  ]
+  assert.deepEqual(modelNameTokens('magpie/auto/DeepSeek-V4.1-flash-1214'), ['magpie', 'deepseek', '4.1', 'flash'])
+  assert.deepEqual(modelNameTokens('auto DeepSeek-V4.1 flash'), ['deepseek', '4.1', 'flash'])
+  for (const query of [
+    'magpie/auto/deepseek-v4.1-flash',
+    'auto DeepSeek-V4.1 flash',
+    'DeepSeek-V4.1-flash-1214',
+    'openai/deepseek-v4.1-flash:free',
+  ]) {
+    const hits = matchReferencePriceCandidates(models, 'magpie', query)
+    assert.equal(hits[0]?.id, 'deepseek/deepseek-v4.1-flash', query + ' -> ' + hits.map(h => h.id).join(','))
+  }
+  const flash = matchReferencePriceCandidates(models, 'magpie', 'DeepSeek V4.1 flash 1214')
+  assert.deepEqual(flash.map(h => h.id).slice(0, 2), ['deepseek/deepseek-v4.1-flash', 'deepseek/deepseek-v4.1'])
+  assert.ok(flash[0].score > flash[1].score)
+  assert.equal(matchReferencePriceCandidates(models, 'magpie', 'deepseek v4.1 20250614')[0]?.id, 'deepseek/deepseek-v4.1')
+  assert.equal(matchReferencePriceCandidates(models, 'other', 'Claude 3-5 Sonnet')[0]?.id, 'anthropic/claude-3.5-sonnet')
+  const ambiguous = matchReferencePriceCandidates(models, 'auto', 'flash')
+  assert.ok(ambiguous.length >= 2)
+  assert.ok(ambiguous.every(h => h.id !== 'openai/gpt-4o-mini'))
+  assert.deepEqual(matchReferencePriceCandidates(models, 'auto', ''), [])
+  assert.deepEqual(matchReferencePriceCandidates(models, 'auto', '///'), [])
+  assert.deepEqual(modelNameTokens('深度求索 DeepSeek V4.1'), ['深度求索', 'deepseek', '4.1'])
+  assert.equal(matchReferencePriceCandidates(models, 'magpie', '深度求索 DeepSeek V4.1 flash')[0]?.id, 'deepseek/deepseek-v4.1-flash')
+})
+
 test('/composer-autocomplete/prices route serves online reference prices with HTTP status', async t => {
   const server = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' })
@@ -252,4 +285,11 @@ test('/composer-autocomplete/prices route serves online reference prices with HT
   assert.equal(json.sourceUrl, sourceUrl)
   assert.equal(json.models[0].id, 'x/y')
   assert.equal(json.models[0].prompt, 1)
+  const matched = await host.call('/composer-autocomplete/prices/match?q=' + encodeURIComponent('auto X-Y-1214') + '&provider=magpie')
+  assert.equal(matched.code, 200)
+  assert.equal(matched.json.ok, true)
+  assert.equal(matched.json.candidates[0].id, 'x/y')
+  assert.deepEqual(matched.json.keywords, ['x', 'y'])
+  assert.equal((await host.call('/composer-autocomplete/prices/match?q=')).code, 400)
+  assert.equal((await host.call('/composer-autocomplete/prices/match?q=' + 'a'.repeat(201))).code, 400)
 })

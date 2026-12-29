@@ -34,24 +34,101 @@ function normalizeEntry(item) {
   }
 }
 
-/** Match a provider/model route against reference entries. Exact matches only (plus catalog prefix alias). */
-export function matchReferencePrice(models, provider, model) {
-  if (!Array.isArray(models) || typeof model !== 'string' || !model || model.toLowerCase() === 'auto') return null
-  const wantModel = model.toLowerCase()
-  const wantProvider = typeof provider === 'string' && provider.toLowerCase() !== 'auto' ? provider.toLowerCase() : ''
-  const segment = id => String(id).toLowerCase().split('/').pop()
-  const candidates = models.filter((m) => {
-    const id = m.id.toLowerCase()
-    return id === wantModel || (wantProvider && id === wantProvider + '/' + wantModel) || segment(id) === wantModel
-  })
-  if (!candidates.length) return null
-  if (wantProvider) {
-    const exactRoute = candidates.find(m => m.id.toLowerCase() === wantProvider + '/' + wantModel)
-    if (exactRoute) return exactRoute
-    const samePrefix = candidates.find(m => m.id.toLowerCase().startsWith(wantProvider + '/'))
-    if (samePrefix) return samePrefix
+// Routing wrappers and generic catalog words that are not part of a model's
+// identity. Date/build suffixes (1214, 20241022) are dropped during scoring so
+// "deepseek-v4.1-flash-1214" and "DeepSeek V4.1 flash" find the same entry.
+const ROUTING_TOKENS = new Set([
+  'auto', 'openrouter', 'routing', 'router', 'group', 'proxy', 'default', 'latest', 'model', 'models', 'unknown', 'free',
+])
+
+/** Split a free-form model name into lowercase searchable keywords. */
+export function modelNameTokens(value) {
+  const text = String(value ?? '').normalize('NFKC').toLowerCase()
+  const raw = text.match(/[\p{L}]+|\d+(?:\.\d+)*[a-z]?/gu) || []
+  const out = []
+  for (const token of raw) {
+    if (token === 'v' || ROUTING_TOKENS.has(token)) continue
+    if (/^\d{4}$/.test(token) || /^\d{8}$/.test(token)) continue
+    out.push(token)
   }
-  return candidates[0]
+  return out
+}
+
+function uniqueTokens(value) {
+  return [...new Set(modelNameTokens(value))]
+}
+
+/** Effective keywords used for matching, excluding the caller's provider tokens. */
+export function modelQueryTokens(query, provider) {
+  const all = uniqueTokens(query)
+  const providerTokens = new Set(modelNameTokens(provider))
+  const effective = all.filter(t => !providerTokens.has(t))
+  return effective.length ? effective : all
+}
+
+function compactName(value) {
+  return String(value ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
+}
+
+function scoreModel(queryTokens, queryCompact, model, provider) {
+  let best = null
+  for (const field of [model.id, model.name]) {
+    const tokens = uniqueTokens(field)
+    if (!tokens.length) continue
+    const set = new Set(tokens)
+    const matched = queryTokens.filter(t => set.has(t))
+    if (!matched.length) continue
+    const coverage = matched.length / queryTokens.length
+    if (coverage < 0.5) continue
+    const precision = matched.length / set.size
+    let score = 0.75 * coverage + 0.25 * precision
+    const fieldCompact = compactName(field)
+    if (fieldCompact && fieldCompact === queryCompact) score = 1
+    else if (fieldCompact.length >= 6 && queryCompact.length >= 6) {
+      if (fieldCompact.includes(queryCompact)) score = Math.min(1, score + 0.08)
+      else if (queryCompact.includes(fieldCompact)) score = Math.min(1, score + 0.05)
+    }
+    if (!best || score > best.score) best = { score, matchedTokens: matched }
+  }
+  if (best && provider && String(provider).toLowerCase() !== 'auto' &&
+      String(model.id).toLowerCase().startsWith(String(provider).toLowerCase() + '/')) {
+    best.score = Math.min(1, best.score + 0.05)
+  }
+  return best
+}
+
+/**
+ * Rank catalog entries against a free-form model name. Tolerates routing
+ * prefixes ("magpie/auto/..."), vendor prefixes and date/build suffixes.
+ * Returns the top candidates so the user can pick one; never throws.
+ */
+export function matchReferencePriceCandidates(models, provider, query, options = {}) {
+  if (!Array.isArray(models)) return []
+  const text = String(query ?? '').trim()
+  if (!text) return []
+  const queryTokens = modelQueryTokens(text, provider)
+  if (!queryTokens.length) return []
+  const queryCompact = compactName(text)
+  const rawLimit = Number(options.limit)
+  const limit = Math.max(1, Math.min(20, Number.isFinite(rawLimit) ? Math.floor(rawLimit) : 5))
+  const scored = []
+  for (const model of models) {
+    if (!model || typeof model.id !== 'string' || !model.id) continue
+    const best = scoreModel(queryTokens, queryCompact, model, provider)
+    if (!best) continue
+    scored.push({
+      ...model,
+      score: Math.round(best.score * 1000) / 1000,
+      matchedTokens: best.matchedTokens,
+    })
+  }
+  scored.sort((a, b) => b.score - a.score || String(a.id).localeCompare(String(b.id)))
+  return scored.slice(0, limit)
+}
+
+/** Best fuzzy match for a route. Kept for callers that only need the top hit. */
+export function matchReferencePrice(models, provider, model) {
+  return matchReferencePriceCandidates(models, provider, model, { limit: 1 })[0] || null
 }
 
 export function createPriceReference(options = {}) {

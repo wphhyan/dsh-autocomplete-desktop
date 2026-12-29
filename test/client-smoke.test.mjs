@@ -981,6 +981,13 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   const savedPosts = []
   fetchImpl = async (url, init = {}) => {
     const u = String(url)
+    if (u.includes('/prices/match')) {
+      return { ok: true, json: async () => ({
+        ok: true, source: 'openrouter', currency: 'USD', fetchedAt: 1700000000000, stale: false,
+        keywords: ['local', 'qwen', 'mini'],
+        candidates: [{ id: 'local/qwen-mini', name: 'Qwen Mini', prompt: 0.5, completion: 2, cacheRead: 0.1, score: 1 }],
+      }) }
+    }
     if (u.endsWith('/prices') || u.includes('/prices?')) {
       return { ok: true, json: async () => ({
         ok: true, source: 'openrouter', currency: 'USD', fetchedAt: 1700000000000, stale: false,

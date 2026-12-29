@@ -156,7 +156,7 @@ Adjust live in **Settings → Autocomplete** or on the plugin detail page. Upgra
 | 🗂️ **Short-term memory** | On | Turn off to send only the selected recent exchanges |
 | 🤖 **Prediction model (live)** | Auto | Follows the current session model by default, or pin any catalog model directly in Settings (persisted to `~/.dsh/composer-autocomplete-config.json`, survives upgrades, no restart) |
 | 🧠 **Reasoning effort (live)** | Auto (lowest cost) | Reasoning effort for predictions: `auto` / `none` / `low` / `medium` / `high`, saved to the same config file; falls back to the lowest supported effort when the chosen tier is unavailable |
-| 💰 **Pricing per 1M tokens (live)** | `0` (unset) | Set currency and input/output/cache-read prices directly in Settings for instant cost estimates |
+| 💰 **Pricing per 1M tokens (live)** | `0` (unset) | Set currency and input/output/cache-read prices directly in Settings; **Reference prices (online)** fuzzy-searches OpenRouter public prices by any model keyword (routing prefixes and date suffixes are tolerated), lets you pick a candidate and fill it in (USD reference only; edit before saving), and keeps manual entry available when nothing matches |
 
 ---
 

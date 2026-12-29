@@ -1,6 +1,7 @@
 // Real host routes with two independent client modules, synthetic editor and transport.
 // No browser, filesystem data, network or model required.
 import assert from 'node:assert/strict'
+import http from 'node:http'
 import { readFileSync } from 'node:fs'
 import { Readable } from 'node:stream'
 import vm from 'node:vm'
@@ -12,6 +13,18 @@ const api = '/composer-autocomplete'
 const routes = new Map()
 const writes = []
 let calls = 0
+const priceCatalog = [
+  { id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek: DeepSeek V4.1 Flash', pricing: { prompt: '0.0000003', completion: '0.0000006', input_cache_read: '0.00000003' } },
+  { id: 'deepseek/deepseek-v4.1', name: 'DeepSeek: DeepSeek V4.1', pricing: { prompt: '0.0000004', completion: '0.0000008' } },
+  { id: 'openai/gpt-4o-mini', name: 'OpenAI: GPT-4o mini', pricing: { prompt: '0.00000015', completion: '0.0000006' } },
+]
+const priceServer = http.createServer((req, res) => {
+  res.writeHead(200, { 'content-type': 'application/json' })
+  res.end(JSON.stringify({ data: priceCatalog }))
+})
+await new Promise(resolve => priceServer.listen(0, '127.0.0.1', resolve))
+priceServer.unref()
+const priceSourceUrl = `http://127.0.0.1:${priceServer.address().port}/models`
 function startHost() {
   return apply({
     logger: { info() {}, warn() {} },
@@ -34,7 +47,7 @@ function startHost() {
         } }
       },
     },
-  }, { provider: 'fake', model: 'test', configFile: false, statsFile: false })
+  }, { provider: 'fake', model: 'test', configFile: false, statsFile: false, priceCacheFile: false, priceSourceUrl })
 }
 async function dispatch(url, init = {}) {
   const path = url.split('?')[0]
@@ -153,8 +166,22 @@ function openWindow(sid, source = code) {
   }
   const control = (role, index) => settingsNodes(n => n.props.role === role)[index]
   const select = name => settingsNodes(n => n.type === 'select' && String(n.props.className || '').split(/\s+/).includes(name))[0]
+  const byClass = part => settingsNodes(n => String(n.props.className || '').split(/\s+/).includes(part))[0]
+  const candidates = () => settingsNodes(n => n.type === 'button' && String(n.props.className || '').includes('dsh-ca-ref-candidate'))
+  const text = (className) => {
+    const flat = node => Array.isArray(node) ? node.map(flat).join('') : (typeof node === 'string' || typeof node === 'number') ? String(node) : node?.children ? node.children.map(flat).join('') : ''
+    let found = null
+    const visit = node => {
+      if (found !== null) return
+      if (Array.isArray(node)) return node.forEach(visit)
+      if (node?.props && String(node.props.className || '').split(/\s+/).includes(className)) { found = flat(node.children); return }
+      node?.children?.forEach(visit)
+    }
+    visit(render(slot('settings.section')))
+    return found ?? ''
+  }
   return {
-    button, control, select, drafts, errors, ghost,
+    button, control, select, byClass, candidates, text, drafts, errors, ghost,
     hide(value){document.hidden=value;docEvents.get("visibilitychange")?.()},
     posts,
     field(key) { return settingsNodes(n => n.props.className === 'dsh-ca-input dsh-ca-price-' + key)[0] },
@@ -475,6 +502,49 @@ const enabledKey = 'dsh-composer-autocomplete:enabled'
   view.select('dsh-ca-effort-select').onChange({ target: { value: 'low' } })
   await settle()
   assert.equal((await route(api + '/config')).config.reasoningEffort, 'low')
+  view.close()
+  stopHost()
+}
+
+// Online reference prices: free-text fuzzy search, candidate picking and manual fallback.
+{
+  storage.clear()
+  storage.set(enabledKey, '1')
+  stopHost = startHost()
+  const view = openWindow('a')
+  view.stats()
+  const waitFor = async (predicate) => {
+    for (let i = 0; i < 150; i++) {
+      if (predicate()) return true
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    return false
+  }
+  // The configured route (fake/test) has no public price: manual fallback text.
+  assert.ok(await waitFor(() => view.text('dsh-ca-ref-value').includes('refPriceNoMatch')), 'no-match hint shown: ' + view.text('dsh-ca-ref-value'))
+  assert.equal(view.byClass('dsh-ca-ref-query').value, 'fake/test')
+  // Free-text query with routing/date noise finds fuzzy candidates.
+  view.byClass('dsh-ca-ref-query').onChange({ target: { value: 'auto DeepSeek-V4.1 flash 1214' } })
+  assert.ok(await waitFor(() => view.candidates().length >= 2), 'fuzzy candidates rendered')
+  const cands = view.candidates()
+  assert.equal(cands[0]['aria-checked'], true)
+  const firstText = view.text('dsh-ca-ref-value')
+  assert.ok(firstText.includes('deepseek/deepseek-v4.1-flash'), firstText)
+  assert.ok(firstText.includes('$0.3') && firstText.includes('$0.6'), firstText)
+  // Pick the second candidate explicitly.
+  cands[1].onClick()
+  assert.ok(view.text('dsh-ca-ref-value').includes('deepseek/deepseek-v4.1'))
+  assert.ok(view.text('dsh-ca-ref-value').includes('$0.4'))
+  // Apply the selected candidate into the editable general price drafts.
+  view.byClass('dsh-ca-ref-apply').onClick()
+  assert.equal(view.field('input').value, '0.4')
+  assert.equal(view.field('output').value, '0.8')
+  assert.equal(view.field('currency').value, '$')
+  // No match keeps the price inputs editable and explains manual entry.
+  view.byClass('dsh-ca-ref-query').onChange({ target: { value: 'zzz-no-such-model' } })
+  assert.ok(await waitFor(() => view.text('dsh-ca-ref-value').includes('refPriceNoMatch')), 'manual hint after no match')
+  assert.equal(view.candidates().length, 0)
+  assert.equal(view.field('input').value, '0.4')
   view.close()
   stopHost()
 }
