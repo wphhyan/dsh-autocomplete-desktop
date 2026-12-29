@@ -2,6 +2,17 @@
 
 本项目基于 [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)（`v0.8.3`，MITNC-1.0）维护演进。
 
+## [1.4.1](https://github.com/wphhyan/dsh-autocomplete-desktop/releases/tag/v1.4.1) - 2026-12-29
+
+### 修复
+- **恢复预测立即生效**：暂停本会话后在同轮内恢复，会立即重新预测当前已完成的一轮（生成中暂停再恢复同样适用），不再需要等到下一轮消息；全局关闭再启用时会清除所有单会话暂停。
+- **历史模型路由回退**：仅提供 `sessionQuery.readSession` 的宿主上，历史预测现在会从返回的会话快照恢复折叠路由，避免自动模式下误报 `NO_SESSION_MODEL`。
+- **参考价来源元数据**：`/composer-autocomplete/prices` 的 `sourceUrl` 现在反映实际配置的 `priceSourceUrl`，不再固定为 OpenRouter 地址。
+- **思考强度下拉可访问性**：移除原生 `<select>` 上无效的 `role="select"`，并补齐与其他下拉一致的键盘焦点样式。
+
+### 文档
+- 中英文 README 的设置表与高级配置表补充「思考强度 / reasoningEffort」说明。
+
 ## [1.4.0](https://github.com/wphhyan/dsh-autocomplete-desktop/releases/tag/v1.4.0) - 2026-12-29
 
 ### 新增

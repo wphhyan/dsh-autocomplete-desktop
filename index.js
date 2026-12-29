@@ -402,7 +402,10 @@ export const apply = (ctx, rawConfig = {}) => {
     const query = lookup('sessionQuery')
     if (query && typeof query.readSession === 'function') {
       const snapshot = await query.readSession(sid)
-      return { events: Array.isArray(snapshot?.events) ? snapshot.events : [], route: foldedRoute(live) }
+      return {
+        events: Array.isArray(snapshot?.events) ? snapshot.events : [],
+        route: foldedRoute(snapshot?.session) ?? foldedRoute(live),
+      }
     }
     return null
   }
@@ -849,6 +852,7 @@ export const apply = (ctx, rawConfig = {}) => {
         if (!next || changedContext) clearAll()
         if (!next) {
           presence.clear()
+          pausedSessions.clear()
           for (const [id, old] of states) {
             if (old.sessionModel) states.set(id, { ...newState(), sessionModel: old.sessionModel })
             else states.delete(id)
@@ -923,6 +927,7 @@ export const apply = (ctx, rawConfig = {}) => {
             cancelPending(st)
             st.suggestion = null
             st.resolved = null
+            st.triedKey = ''
             const pending = st.pendingChoice
             if (pending && !pending.resolved && !pending.accepted) {
               pending.resolved = true
@@ -932,8 +937,14 @@ export const apply = (ctx, rawConfig = {}) => {
             st.status = 'idle'
             st.firstUntil = 0
           }
-        } else pausedSessions.delete(sid)
+        } else {
+          pausedSessions.delete(sid)
+        }
         settingsRevision++
+        if (!body.paused) {
+          const st = states.get(sid)
+          if (st) maybeGenerate(sid, st)
+        }
         notifySession(sid)
       }
       sendJson(res, 200, suggestionPayloadFor(sid))

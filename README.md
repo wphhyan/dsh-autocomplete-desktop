@@ -135,6 +135,7 @@ https://github.com/wphhyan/dsh-autocomplete-desktop
 | 🔢 **上下文轮数** | `3 轮` | 可选 `1–5` 轮，共用 `maxInputChars` 字符上限 |
 | 🗂️ **短记忆（本会话早期摘要）** | 开 | 关闭后只发送选定的近期问答，减少输入 token |
 | 🤖 **预测模型（免重启）** | 自动 | 默认跟随当前会话模型，也可在设置页下拉固定更轻更便宜的模型，保存至 `~/.dsh/composer-autocomplete-config.json`，升级不覆盖 |
+| 🧠 **思考强度（免重启）** | 自动（最低开销） | 预测时的思考强度：`auto` / `none` / `low` / `medium` / `high`，保存至同一配置文件；所选档位不被当前模型支持时回退到自动（模型支持的最低开销档），避免调用失败 |
 | 💰 **估算单价（免重启）** | `0`（未配置） | 在设置页直接填写货币符号及每百万输入 / 输出 / 缓存读单价，或使用「参考价格（在线）」自动查询 OpenRouter 公开价格并一键填入（美元参考价，仅供参考，可再手动修改） |
 | 🛡️ **发送前脱敏** | 开 | 把对话发给预测模型前在本地将常见密钥/令牌替换为 `[REDACTED]` |
 
@@ -165,6 +166,7 @@ https://github.com/wphhyan/dsh-autocomplete-desktop
 | 配置键 | 默认值 | 说明 |
 | :--- | :--- | :--- |
 | `provider` · `model` | `auto` | 跟随会话模型。默认不向未知服务商发送对话 |
+| `reasoningEffort` | `auto` | 预测时的思考强度：`auto` / `none` / `low` / `medium` / `high`；界面保存的偏好优先 |
 | `maxOutputTokens` | `512` | 单次候选输出上限；触发上限截断的内容会被丢弃 |
 | `maxSuggestionChars` | `120` | 单条灰字建议的最大字符数 |
 | `maxInputChars` | `3600` | 近期完整问答的总字符上限 |

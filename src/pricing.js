@@ -108,7 +108,7 @@ export function createPriceReference(options = {}) {
     return {
       ok: true,
       source: 'openrouter',
-      sourceUrl: DEFAULT_PRICE_SOURCE_URL,
+      sourceUrl,
       currency: 'USD',
       unit: 'per-1M-tokens',
       fetchedAt: c.at,

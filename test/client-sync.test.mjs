@@ -152,8 +152,9 @@ function openWindow(sid, source = code) {
     return matches
   }
   const control = (role, index) => settingsNodes(n => n.props.role === role)[index]
+  const select = name => settingsNodes(n => n.type === 'select' && String(n.props.className || '').split(/\s+/).includes(name))[0]
   return {
-    button, control, drafts, errors, ghost,
+    button, control, select, drafts, errors, ghost,
     hide(value){document.hidden=value;docEvents.get("visibilitychange")?.()},
     posts,
     field(key) { return settingsNodes(n => n.props.className === 'dsh-ca-input dsh-ca-price-' + key)[0] },
@@ -459,8 +460,8 @@ const enabledKey = 'dsh-composer-autocomplete:enabled'
   stopHost = startHost()
   const view = openWindow('a')
   view.stats()
-  for (let i = 0; i < 20 && view.control('select', 0).disabled; i++) await settle()
-  const select = view.control('select', 0)
+  for (let i = 0; i < 20 && view.select('dsh-ca-effort-select').disabled; i++) await settle()
+  const select = view.select('dsh-ca-effort-select')
   assert.equal(select.disabled, false)
   assert.equal(select['aria-label'], 'reasoningEffortLabel')
   assert.equal(select.value, 'auto')
@@ -471,7 +472,7 @@ const enabledKey = 'dsh-composer-autocomplete:enabled'
   assert.equal(post.reasoningEffort, 'high')
   assert.equal((await route(api + '/config')).config.reasoningEffort, 'high')
   assert.equal((await route(api + '/status')).config.reasoningEffort, 'high')
-  view.control('select', 0).onChange({ target: { value: 'low' } })
+  view.select('dsh-ca-effort-select').onChange({ target: { value: 'low' } })
   await settle()
   assert.equal((await route(api + '/config')).config.reasoningEffort, 'low')
   view.close()

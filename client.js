@@ -813,6 +813,8 @@ window.__ModuleLoader__.load({
         clearLocalSuggestions()
       }
       if (data.settingsRevision < settingsRevision) return false
+      // A global disable clears per-session pauses on the Host.
+      if (!data.enabled) pausedSessions.clear()
       const matches = () => enabled === data.enabled && prefs.openSession === data.predictOnOpen &&
         prefs.contextTurns === normalizeTurns(data.contextTurns) && prefs.memory === data.memory
       if (data.settingsRevision === settingsRevision) {
@@ -1810,7 +1812,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dsh-ca-card', style: SETTINGS_STYLE.card },
             row(t('modelSelectLabel'), t('modelSelectDesc'), modelControl, true),
             row(t('reasoningEffortLabel'), t('reasoningEffortDesc'), h('select', {
-              role: 'select', 'aria-label': t('reasoningEffortLabel'),
+              className: 'dsh-ca-select dsh-ca-effort-select', 'aria-label': t('reasoningEffortLabel'),
               value: REASONING_EFFORTS.includes(cfgUi.reasoningEffort) ? cfgUi.reasoningEffort : 'auto',
               disabled: !cfgUi.loaded || cfgUi.saving,
               style: inputStyle,

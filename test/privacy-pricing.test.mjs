@@ -249,6 +249,7 @@ test('/composer-autocomplete/prices route serves online reference prices with HT
   const { code, json } = await host.call('/composer-autocomplete/prices')
   assert.equal(code, 200)
   assert.equal(json.ok, true)
+  assert.equal(json.sourceUrl, sourceUrl)
   assert.equal(json.models[0].id, 'x/y')
   assert.equal(json.models[0].prompt, 1)
 })

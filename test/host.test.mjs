@@ -2375,8 +2375,114 @@ import { EventEmitter } from 'node:events'
     const other = await turn(call,c.handlers,'b','请比较','各有优点')
     assert.equal(other.suggestion.resolved.model,'fast')
     assert.equal((await pause(false)).json.paused,false)
-    await turn(call,c.handlers,'a','继续比较','速度不同')
+    // Resuming re-predicts the completed turn that finished while paused.
+    assert.equal((await waitSettled(call, 'a')).status, 'ready')
     assert.equal(c.calls.length,2)
+    await turn(call,c.handlers,'a','继续比较','速度不同')
+    assert.equal(c.calls.length,3)
+  } finally { dispose() }
+}
+
+// Resuming a paused session re-predicts the current completed turn.
+{
+  const c = makeCtx({ replies: ['再对比一下', '继续说明'] })
+  const dispose = apply(c.ctx, { provider: 'local', model: 'fast' })
+  try {
+    const call = makeCaller(c.routes)
+    const api = '/composer-autocomplete/'
+    const { json: { settingsEpoch: epoch } } = await call(api + 'state', { method: 'POST', body: { enabled: true, predictOnOpen: false } })
+    const pause = paused => call(api + 'pause', { method: 'POST', body: { sessionId: 'a', paused, epoch } })
+    await call(api + 'suggestion', { query: { sessionId: 'a' } })
+    const first = await turn(call, c.handlers, 'a', '请比较', '各有优点')
+    assert.equal(first.status, 'ready')
+    assert.equal(c.calls.length, 1)
+    const paused = await pause(true)
+    assert.equal(paused.json.paused, true)
+    assert.equal(paused.json.suggestion, null)
+    assert.equal(c.calls.length, 1)
+    const resumed = await pause(false)
+    assert.equal(resumed.json.paused, false)
+    const again = await waitSettled(call, 'a')
+    assert.equal(again.status, 'ready')
+    assert.equal(again.suggestion.text, '继续说明')
+    assert.equal(c.calls.length, 2)
+  } finally { dispose() }
+}
+
+// Pausing mid-generation and resuming re-runs the same turn's prediction.
+{
+  const c = makeCtx({ replies: ['重新预测'], delayMs: 60 })
+  const dispose = apply(c.ctx, { provider: 'local', model: 'fast' })
+  try {
+    const call = makeCaller(c.routes)
+    const api = '/composer-autocomplete/'
+    const { json: { settingsEpoch: epoch } } = await call(api + 'state', { method: 'POST', body: { enabled: true, predictOnOpen: false } })
+    const pause = paused => call(api + 'pause', { method: 'POST', body: { sessionId: 'a', paused, epoch } })
+    await call(api + 'suggestion', { query: { sessionId: 'a' } })
+    const session = { id: 'a' }
+    const emit = event => c.handlers.get('session/event')(session, event)
+    emit({ type: 'turn/start', data: { turn: 1 } })
+    emit({ type: 'user/message', data: { content: [{ type: 'text', text: '请比较' }], source: { kind: 'user' } } })
+    emit({ type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '各有优点' }] } } })
+    emit({ type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+    assert.equal((await call(api + 'suggestion', { query: { sessionId: 'a' } })).json.status, 'generating')
+    await pause(true)
+    assert.equal((await call(api + 'suggestion', { query: { sessionId: 'a' } })).json.status, 'idle')
+    await pause(false)
+    const again = await waitSettled(call, 'a')
+    assert.equal(again.status, 'ready')
+    assert.equal(again.suggestion.text, '重新预测')
+    assert.equal(c.calls.length, 2)
+  } finally { dispose() }
+}
+
+// A global disable clears per-session pauses, so re-enabling predicts again.
+{
+  const c = makeCtx({ replies: ['再对比一下', '重新开启后的预测'] })
+  const dispose = apply(c.ctx, { provider: 'local', model: 'fast' })
+  try {
+    const call = makeCaller(c.routes)
+    const api = '/composer-autocomplete/'
+    const { json: { settingsEpoch: epoch } } = await call(api + 'state', { method: 'POST', body: { enabled: true, predictOnOpen: false } })
+    await call(api + 'suggestion', { query: { sessionId: 'a' } })
+    await turn(call, c.handlers, 'a', '请比较', '各有优点')
+    const paused = await call(api + 'pause', { method: 'POST', body: { sessionId: 'a', paused: true, epoch } })
+    assert.equal(paused.json.paused, true)
+    await call(api + 'state', { method: 'POST', body: { enabled: false } })
+    await call(api + 'state', { method: 'POST', body: { enabled: true } })
+    const read = await call(api + 'suggestion', { query: { sessionId: 'a' } })
+    assert.equal(read.json.paused, false)
+    const again = await turn(call, c.handlers, 'a', '继续比较', '速度不同')
+    assert.equal(again.status, 'ready')
+    assert.equal(again.suggestion.text, '重新开启后的预测')
+    assert.equal(c.calls.length, 2)
+  } finally { dispose() }
+}
+
+// sessionQuery-only hosts still recover the folded session route from history.
+{
+  const c = makeCtx({ replies: ['历史会话的模型预测。'] })
+  const originalGet = c.ctx.get
+  c.ctx.get = (name) => {
+    if (name !== 'sessionQuery') return originalGet(name)
+    return {
+      async readSession() {
+        return {
+          session: { id: 'legacy', requestHeader: () => ({ config: { provider: 'vendor', model: 'vendor-chat' } }) },
+          events: makeEvents([{ user: '旧问题', assistant: '旧回答' }]),
+        }
+      },
+    }
+  }
+  const dispose = apply(c.ctx, { timeoutMs: 2000 })
+  try {
+    const call = makeCaller(c.routes)
+    await call('/composer-autocomplete/state', { method: 'POST', body: { enabled: true, predictOnOpen: true } })
+    const settled = await waitSettled(call, 'legacy')
+    assert.equal(settled.status, 'ready')
+    assert.equal(settled.suggestion.text, '历史会话的模型预测。')
+    assert.equal(c.calls[0].provider, 'vendor')
+    assert.equal(c.calls[0].model, 'vendor-chat')
   } finally { dispose() }
 }
 

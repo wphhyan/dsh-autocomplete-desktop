@@ -155,6 +155,7 @@ Adjust live in **Settings → Autocomplete** or on the plugin detail page. Upgra
 | 🔢 **Context rounds** | `3` | Choose `1–5` recent exchanges sharing `maxInputChars` |
 | 🗂️ **Short-term memory** | On | Turn off to send only the selected recent exchanges |
 | 🤖 **Prediction model (live)** | Auto | Follows the current session model by default, or pin any catalog model directly in Settings (persisted to `~/.dsh/composer-autocomplete-config.json`, survives upgrades, no restart) |
+| 🧠 **Reasoning effort (live)** | Auto (lowest cost) | Reasoning effort for predictions: `auto` / `none` / `low` / `medium` / `high`, saved to the same config file; falls back to the lowest supported effort when the chosen tier is unavailable |
 | 💰 **Pricing per 1M tokens (live)** | `0` (unset) | Set currency and input/output/cache-read prices directly in Settings for instant cost estimates |
 
 ---
@@ -182,6 +183,7 @@ Edit the existing `config` block in [cordis.patch.yml](./cordis.patch.yml) and *
 | Key | Default | Description |
 | :--- | :--- | :--- |
 | `provider` · `model` | `auto` | Follow the session model. Allowing other providers enables catalog selection if the provider is unknown |
+| `reasoningEffort` | `auto` | Reasoning effort for predictions: `auto` / `none` / `low` / `medium` / `high` (UI preference takes priority) |
 | `maxOutputTokens` | `512` | Output token cap per candidate; truncated replies stay hidden |
 | `maxSuggestionChars` | `120` | Maximum characters for a single suggestion |
 | `maxInputChars` | `3600` | Character budget for recent full exchanges |
