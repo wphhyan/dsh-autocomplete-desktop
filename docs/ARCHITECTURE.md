@@ -1,4 +1,4 @@
-# 架构与接口说明 · 1.3.0
+# 架构与接口说明
 
 `index.js`（及 `src/{provenance,prompt,config,stats,models,events,contract}.js`）在 DSH 宿主内跟踪会话、调用 `ctx.llm` 和提供同源 HTTP / SSE 接口。`client.js` 通过 DSH 模块表使用 React，负责设置、占位文字和键盘交互。使用方法见 [README](../README.md)。
 
@@ -49,14 +49,16 @@
 | `GET / POST /config` | GET 返回配置、`settingsEpoch` 和 `configRevision`。POST 只提交修改项，携带对应的 `baseEpoch` 与 `baseRevision` | 响应同时附带宿主支持的 `reasoningEfforts` 列表，设置页据此渲染思考强度选项。不同字段可合并。同一字段或宿主代次冲突返回 409 和最新配置。旧客户端可省略两个版本字段。读失败时拒绝保存 |
 | `POST /storage/retry` | `{"action":"retry"}` 重读异常文件。`{"action":"backup-reset","target":"config"}` 仅适用于已确认损坏的配置 | 原配置可正常读取时拒绝复位。备份失败则保持锁定。配置或受限额约束的统计不可读时暂停预测，重读不直接触发请求 |
 | `GET /status` | 无 | 返回设置、`promptVersion`、`config`、`present` 及 `sessions`。包含会话标识、模型和错误诊断，避免对外公开 |
-| `GET /stats` | 无 | 按 `today`、`totals`、`variants` 展示计数和比率，含 `pricing`、`storage` 和持久化状态 |
+| `GET /stats` | 无 | 按 `today`、`totals`、`variants` 展示计数和比率，含 `pricing`、`storage` 和持久化状态。`modelCalls`、`timeoutRate`、`errorRate`、`acceptedUnchanged`、`acceptedEdited`、`estimatedCost`、`updatedAt` 与顶层 `persistent` 设置页未直接展示，作为诊断接口字段保留并由测试覆盖 |
 | `POST /stats/reset` | `{"action":"reset"}` | 清空全部统计，取消生成中的预测，保留已显示的建议和草稿。未开启持久化时 `persisted:false`，写盘失败返回 HTTP 500 |
 
 统计文件只存汇总（按日明细自动保留最近 90 天，`totals` 保留累计总数，定时写盘走异步队列）。清空时切换统计代次，不删除草稿，也不让旧预测的迟到结果、采纳、忽略或撤销重新计入。插件的宿主日志只记录事件名与脱敏结构化元数据（含 `provider`、`model`、`code` 等），避免写出建议、聊天原文或提供商错误正文。详见 [统计口径与实验](./EXPERIMENT.md)。
 
 ## 开发验证
 
-在源码目录执行 `npm run check` 和 `npm test`。按 [README](../README.md) 安装测试依赖即可运行 `npm run test:package` 检查真实压缩包和宿主版本范围。合成用例覆盖宿主事件、历史竞态、输入预算、短记忆范围、超时与迟到结果、来源比对、统计重置、拒绝标记、插件槽位、快捷键和窗口同步。真实模型的预测表现与桌面加载需要单独验证。
+在源码目录执行 `npm run check` 和 `npm test`。按 [README](../README.md) 安装测试依赖即可运行 `npm run test:package` 检查真实压缩包和宿主版本范围。合成用例覆盖宿主事件、历史竞态、输入预算、短记忆范围、超时与迟到结果、来源比对、统计重置、拒绝标记、插件槽位、快捷键和窗口同步；`test/contracts.test.mjs` 额外校验宿主与客户端的枚举、轮数边界、variant key 格式和错误码集合一致，客户端测试共用 `test/helpers/tree.mjs` 的渲染树遍历工具。真实模型的预测表现与桌面加载需要单独验证。
+
+发布包只包含运行时文件、图标、语言元数据与文档（见 `package.json` 的 `files`）。`screenshots.json` 与 `assets/screenshot-*.png` 仅用于仓库和市场展示，不随 npm 包发布。
 
 ## 会话暂停
 

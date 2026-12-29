@@ -420,6 +420,10 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
     }
   }
 
+  // The summary is both the UI payload and a diagnostic API. Fields the
+  // settings page does not render (modelCalls, timeoutRate, errorRate,
+  // acceptedUnchanged, acceptedEdited, estimatedCost, updatedAt, top-level
+  // persistent) are covered by tests and kept for API compatibility.
   function summary() {
     const today = localDayKey()
     const { priceInputPerM, priceOutputPerM, priceCacheReadPerM, currency } = getPricing()

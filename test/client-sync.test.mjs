@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import { readFileSync } from 'node:fs'
+import { findNodes, flatText } from './helpers/tree.mjs'
 import { Readable } from 'node:stream'
 import vm from 'node:vm'
 import { apply } from '../index.js'
@@ -156,30 +157,16 @@ function openWindow(sid, source = code) {
   }
   const button = () => render(slot('conversation.input.left')).children.find(node => node?.type === 'button')
   function settingsNodes(predicate) {
-    const matches = []
-    function visit(node) {
-      if (Array.isArray(node)) return node.forEach(visit)
-      if (node?.props && predicate(node)) matches.push(node.props)
-      node?.children?.forEach(visit)
-    }
-    visit(render(slot('settings.section')))
-    return matches
+    return findNodes(render(slot('settings.section')), node => Boolean(node?.props && predicate(node))).map(node => node.props)
   }
   const control = (role, index) => settingsNodes(n => n.props.role === role)[index]
   const select = name => settingsNodes(n => n.type === 'select' && String(n.props.className || '').split(/\s+/).includes(name))[0]
   const byClass = part => settingsNodes(n => String(n.props.className || '').split(/\s+/).includes(part))[0]
   const candidates = () => settingsNodes(n => n.type === 'button' && String(n.props.className || '').includes('dsh-ca-ref-candidate'))
   const text = (className) => {
-    const flat = node => Array.isArray(node) ? node.map(flat).join('') : (typeof node === 'string' || typeof node === 'number') ? String(node) : node?.children ? node.children.map(flat).join('') : ''
-    let found = null
-    const visit = node => {
-      if (found !== null) return
-      if (Array.isArray(node)) return node.forEach(visit)
-      if (node?.props && String(node.props.className || '').split(/\s+/).includes(className)) { found = flat(node.children); return }
-      node?.children?.forEach(visit)
-    }
-    visit(render(slot('settings.section')))
-    return found ?? ''
+    const matches = findNodes(render(slot('settings.section')),
+      node => String(node?.props?.className || '').split(/\s+/).includes(className))
+    return matches.length ? flatText(matches[0].children) : ''
   }
   return {
     button, control, select, byClass, candidates, text, drafts, errors, ghost,

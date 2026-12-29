@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { findNodes, flatText } from './helpers/tree.mjs'
 
 // ---- tiny hook harness (no real DOM / React needed) -------------------------
 const refs = []
@@ -187,22 +188,6 @@ function findButtons(node, out = []) {
   if (node.type === 'button') out.push(node)
   if (Array.isArray(node.children)) for (const c of node.children) findButtons(c, out)
   return out
-}
-function findNodes(node, pred, out = []) {
-  if (Array.isArray(node)) {
-    for (const c of node) findNodes(c, pred, out)
-    return out
-  }
-  if (!node || typeof node !== 'object') return out
-  if (pred(node)) out.push(node)
-  if (Array.isArray(node.children)) for (const c of node.children) findNodes(c, pred, out)
-  return out
-}
-function flatText(node) {
-  if (node === null || node === undefined || typeof node === 'boolean') return ''
-  if (typeof node === 'string' || typeof node === 'number') return String(node)
-  if (Array.isArray(node)) return node.map(flatText).join('')
-  return flatText(node.children)
 }
 function findSwitches(node) {
   return findNodes(node, (n) => n.type === 'button' && n.props?.role === 'switch')

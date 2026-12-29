@@ -108,3 +108,14 @@ test('prediction error codes match between host producers, contract and client',
   assert.ok(providerCodes.length >= 5)
   for (const code of providerCodes) assert.ok(PREDICTION_ERROR_CODES.includes(code), 'provider code not in contract: ' + code)
 })
+
+test('market screenshot manifest lists existing assets and stays out of the npm package', () => {
+  const manifest = JSON.parse(read('screenshots.json'))
+  assert.ok(Array.isArray(manifest) && manifest.length > 0)
+  for (const rel of manifest) {
+    assert.equal(typeof rel, 'string')
+    assert.ok(fs.existsSync(new URL('../' + rel, import.meta.url)), 'missing screenshot asset: ' + rel)
+  }
+  const pkg = JSON.parse(read('package.json'))
+  assert.ok(!pkg.files.some(pattern => /screenshot/i.test(pattern)), 'screenshots are repo/market assets, not npm payload')
+})
