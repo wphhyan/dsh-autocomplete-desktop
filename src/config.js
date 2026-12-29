@@ -5,8 +5,9 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { CONTEXT_TURNS_DEFAULT, REASONING_EFFORTS } from './contract.js'
 
-export const REASONING_EFFORTS = ['auto', 'none', 'low', 'medium', 'high']
+export { REASONING_EFFORTS } from './contract.js'
 
 export const DEFAULTS = {
   provider: 'auto',
@@ -15,7 +16,7 @@ export const DEFAULTS = {
   maxOutputTokens: 512,
   maxSuggestionChars: 120,
   maxInputChars: 3600,
-  contextTurns: 3,
+  contextTurns: CONTEXT_TURNS_DEFAULT,
   memory: true,
   memoryChars: 600,
   memoryRounds: 6,
@@ -26,17 +27,17 @@ export const DEFAULTS = {
   currency: '¥',
 }
 
-export function normalizeConfigId(value) {
+function normalizeConfigId(value) {
   const s = String(value ?? '').trim()
   return !s || s.toLowerCase() === 'auto' ? 'auto' : s
 }
 
-export function normalizePrice(value, fallback = 0) {
+function normalizePrice(value, fallback = 0) {
   const n = Number(value)
   return Number.isFinite(n) && n >= 0 && n <= 1e6 ? n : fallback
 }
 
-export function normalizeCurrency(value, fallback = DEFAULTS.currency) {
+function normalizeCurrency(value, fallback = DEFAULTS.currency) {
   const s = typeof value === 'string' ? value.trim() : ''
   return s && Array.from(s).length <= 8 ? s : fallback
 }

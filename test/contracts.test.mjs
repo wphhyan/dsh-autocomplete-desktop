@@ -1,0 +1,110 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import {
+  CONTEXT_TURNS_DEFAULT,
+  CONTEXT_TURNS_MAX,
+  CONTEXT_TURNS_MIN,
+  PREDICTION_ERROR_CODES,
+  REASONING_EFFORTS,
+  VARIANT_KEY_RE,
+  VARIANT_KEY_SOURCE,
+  formatVariantKey,
+} from '../src/contract.js'
+import { PROMPT_VERSION } from '../src/prompt.js'
+import { clampContextTurns, isValidContextTurns } from '../src/provenance.js'
+
+const read = name => fs.readFileSync(new URL('../' + name, import.meta.url), 'utf8')
+const client = read('client.js')
+const host = read('index.js')
+const stats = read('src/stats.js')
+const config = read('src/config.js')
+
+function stringArray(source, name) {
+  const m = new RegExp('const ' + name + ' = \\[([^\\]]*)\\]').exec(source)
+  assert.ok(m, 'missing ' + name)
+  return [...m[1].matchAll(/'([^']+)'/g)].map(x => x[1])
+}
+
+function intConst(source, name) {
+  const m = new RegExp('const ' + name + ' = (\\d+)').exec(source)
+  assert.ok(m, 'missing ' + name)
+  return Number(m[1])
+}
+
+test('reasoning effort enum has one host source and the client renders the server list', () => {
+  assert.deepEqual(stringArray(client, 'REASONING_EFFORTS'), REASONING_EFFORTS)
+  // The embedded list is only a pre-load fallback; once /config responds the
+  // client renders and validates against the list the host sent.
+  assert.match(client, /reasoningEfforts: REASONING_EFFORTS/)
+  assert.match(client, /const reasoningEfforts = Array\.isArray\(j\.reasoningEfforts\)/)
+  assert.match(client, /cfgUi\.reasoningEfforts\.includes\(cfgUi\.reasoningEffort\)/)
+  assert.match(client, /cfgUi\.reasoningEfforts\.map\(key =>/)
+  assert.match(host, /reasoningEfforts: \[\.\.\.REASONING_EFFORTS\]/)
+})
+
+test('context turn bounds match between host, config defaults and the client', () => {
+  assert.equal(intConst(client, 'CONTEXT_TURNS_MIN'), CONTEXT_TURNS_MIN)
+  assert.equal(intConst(client, 'CONTEXT_TURNS_MAX'), CONTEXT_TURNS_MAX)
+  assert.equal(intConst(client, 'DEFAULT_TURNS'), CONTEXT_TURNS_DEFAULT)
+  // The client builds its 1..5 selector from the bounds instead of a literal list.
+  assert.match(client, /Array\.from\(\{ length: CONTEXT_TURNS_MAX - CONTEXT_TURNS_MIN \+ 1 \}/)
+  assert.match(host, /isValidContextTurns\(body\.contextTurns\)/)
+  for (const n of [CONTEXT_TURNS_MIN, CONTEXT_TURNS_DEFAULT, CONTEXT_TURNS_MAX]) {
+    assert.equal(isValidContextTurns(n), true)
+    assert.equal(clampContextTurns(n), n)
+  }
+  assert.equal(isValidContextTurns(CONTEXT_TURNS_MIN - 1), false)
+  assert.equal(isValidContextTurns(CONTEXT_TURNS_MAX + 1), false)
+  assert.equal(isValidContextTurns(2.5), false)
+  assert.equal(isValidContextTurns(String(CONTEXT_TURNS_DEFAULT)), false)
+  assert.equal(clampContextTurns(CONTEXT_TURNS_MAX + 1), CONTEXT_TURNS_DEFAULT)
+  assert.equal(clampContextTurns(CONTEXT_TURNS_MIN - 1), CONTEXT_TURNS_DEFAULT)
+})
+
+test('variant key format is shared and the client parses the same shape', () => {
+  const m = /const VARIANT_KEY_RE = \/([^\n]+)\//.exec(client)
+  assert.ok(m, 'client VARIANT_KEY_RE not found')
+  assert.equal(new RegExp(m[1]).source, VARIANT_KEY_RE.source)
+  assert.equal(VARIANT_KEY_SOURCE, VARIANT_KEY_RE.source)
+  const key = formatVariantKey(3, true, PROMPT_VERSION)
+  assert.equal(key, 'turns=3;memory=on;prompt=' + PROMPT_VERSION)
+  const parsed = VARIANT_KEY_RE.exec(key)
+  assert.deepEqual(parsed.slice(1), ['3', 'on', PROMPT_VERSION])
+  assert.equal(VARIANT_KEY_RE.test('turns=5;memory=off;prompt=' + PROMPT_VERSION), true)
+  assert.equal(VARIANT_KEY_RE.test('turns=5;memory=maybe;prompt=' + PROMPT_VERSION), false)
+  assert.equal(VARIANT_KEY_RE.test('turns=5;memory=on;prompt=V2.7 extra'), false)
+  assert.match(host, /formatVariantKey\(clampContextTurns\(turns\), memory, PROMPT_VERSION\)/)
+  assert.match(stats, /VARIANT_KEY_RE\.test\(key\)/)
+  assert.match(client, /VARIANT_KEY_RE\.exec\(String\(key \|\| ''\)\)/)
+})
+
+test('prediction error codes match between host producers, contract and client', () => {
+  const start = client.indexOf('const predictionErrors = new Set([')
+  assert.ok(start >= 0, 'client predictionErrors set not found')
+  const block = client.slice(start, client.indexOf('])', start))
+  const clientCodes = [...block.matchAll(/'([A-Z0-9_]+)'/g)].map(x => x[1])
+  assert.deepEqual([...clientCodes].sort(), [...PREDICTION_ERROR_CODES].sort())
+  // Every surfaced code has both localized messages.
+  for (const code of PREDICTION_ERROR_CODES) {
+    const hits = client.match(new RegExp('\\n      ' + code + ": '", 'g')) || []
+    assert.ok(hits.length >= 2, 'missing locale strings for ' + code + ': ' + hits.length)
+  }
+  // Literal codes passed to fail(...) in the host must be declared in the contract.
+  const failCodes = [...host.matchAll(/\bfail\(([^)]*)\)/g)]
+    .flatMap(m => [...m[1].matchAll(/'([A-Z_]+)'/g)].map(x => x[1]))
+  assert.ok(failCodes.includes('TIMEOUT') && failCodes.includes('LLM_UNAVAILABLE') && failCodes.includes('NO_SESSION_MODEL'))
+  assert.ok(failCodes.includes('NO_MODEL') && failCodes.includes('NO_RESULT'))
+  for (const code of failCodes) assert.ok(PREDICTION_ERROR_CODES.includes(code), 'fail code not in contract: ' + code)
+  // Stats reserve codes and read-error codes come from the same set.
+  const statsCodes = [...stats.matchAll(/error: '([A-Z_]+)'/g)].map(m => m[1])
+  const readCodes = [...(config + stats).matchAll(/readError = '([A-Z_]+)'/g)].map(m => m[1])
+  for (const code of [...statsCodes, ...readCodes]) {
+    assert.ok(PREDICTION_ERROR_CODES.includes(code), 'producer code not in contract: ' + code)
+  }
+  // Provider error categories mapped by the host.
+  const providerFn = host.slice(host.indexOf('function providerErrorCode'), host.indexOf('function errorFields'))
+  const providerCodes = [...providerFn.matchAll(/return '([A-Z_]+)'/g)].map(m => m[1])
+  assert.ok(providerCodes.length >= 5)
+  for (const code of providerCodes) assert.ok(PREDICTION_ERROR_CODES.includes(code), 'provider code not in contract: ' + code)
+})

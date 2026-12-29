@@ -13,6 +13,12 @@
 
 import { createHash, randomUUID } from 'node:crypto'
 import { createConfigStore, DEFAULTS } from './src/config.js'
+import {
+  CONTEXT_TURNS_MAX,
+  CONTEXT_TURNS_MIN,
+  formatVariantKey,
+  REASONING_EFFORTS,
+} from './src/contract.js'
 import { createEventHub } from './src/events.js'
 import { createModelResolver, foldedRoute, sessionRoute } from './src/models.js'
 import { createPriceReference, matchReferencePriceCandidates, modelQueryTokens } from './src/pricing.js'
@@ -33,6 +39,7 @@ import {
   clampContextTurns,
   compactExchange,
   extractText,
+  isValidContextTurns,
   pickLastExchange,
   pickRecentExchanges,
   pickSessionModel,
@@ -214,7 +221,7 @@ export const apply = (ctx, rawConfig = {}) => {
   const warn = (message, detail) => report('warn', message, detail)
 
   function variantKeyFor(turns = contextTurns, memory = memoryEnabled) {
-    return 'turns=' + clampContextTurns(turns) + ';memory=' + (memory ? 'on' : 'off') + ';prompt=' + PROMPT_VERSION
+    return formatVariantKey(clampContextTurns(turns), memory, PROMPT_VERSION)
   }
 
   const configStore = createConfigStore(cfg, { warn })
@@ -256,6 +263,7 @@ export const apply = (ctx, rawConfig = {}) => {
   const configView = () => ({
     settingsEpoch, configRevision, readError: configStore.readError,
     persistent: configStore.persistent, lastSaveError: configStore.lastSaveError,
+    reasoningEfforts: [...REASONING_EFFORTS],
     config: configStore.snapshot(),
   })
 
@@ -832,8 +840,8 @@ export const apply = (ctx, rawConfig = {}) => {
       for (const field of ['enabled', 'predictOnOpen', 'memory', 'init']) {
         if (body[field] !== undefined && typeof body[field] !== 'boolean') return invalid(field + ' must be a boolean')
       }
-      if (body.contextTurns !== undefined && (!Number.isInteger(body.contextTurns) || body.contextTurns < 1 || body.contextTurns > 5)) {
-        return invalid('contextTurns must be an integer from 1 to 5')
+      if (body.contextTurns !== undefined && !isValidContextTurns(body.contextTurns)) {
+        return invalid('contextTurns must be an integer from ' + CONTEXT_TURNS_MIN + ' to ' + CONTEXT_TURNS_MAX)
       }
       if (!['enabled', 'predictOnOpen', 'contextTurns', 'memory'].some(key => body[key] !== undefined)) {
         return invalid('no settings provided')
@@ -1121,6 +1129,7 @@ export const apply = (ctx, rawConfig = {}) => {
         configRevision,
         persisted: result.persisted,
         config: result.config,
+        reasoningEfforts: [...REASONING_EFFORTS],
         ...settings(),
       })
     })

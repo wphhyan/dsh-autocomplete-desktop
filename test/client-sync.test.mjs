@@ -496,6 +496,7 @@ const enabledKey = 'dsh-composer-autocomplete:enabled'
   assert.equal(select['aria-label'], 'reasoningEffortLabel')
   assert.equal(select.value, 'auto')
   assert.match(code, /REASONING_EFFORTS = \['auto', 'none', 'low', 'medium', 'high'\]/)
+  assert.deepEqual((await route(api + '/config')).reasoningEfforts, ['auto', 'none', 'low', 'medium', 'high'])
   select.onChange({ target: { value: 'high' } })
   await settle()
   const post = view.posts.filter(p => p.endpoint === '/config').at(-1).body

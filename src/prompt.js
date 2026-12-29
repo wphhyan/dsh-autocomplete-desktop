@@ -261,7 +261,7 @@ function questionShares(rounds, available) {
   return shares
 }
 
-export function buildMemoryBlock(older, { memoryEnabled, memoryChars, memoryRounds, lang = 'zh' }) {
+function buildMemoryBlock(older, { memoryEnabled, memoryChars, memoryRounds, lang = 'zh' }) {
   if (!memoryEnabled || !older.length) return ''
   const isEn = lang === 'en'
   const header = isEn

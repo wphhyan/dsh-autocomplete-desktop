@@ -1,6 +1,6 @@
 # 架构与接口说明 · 1.3.0
 
-`index.js`（及 `src/{provenance,prompt,config,stats,models,events}.js`）在 DSH 宿主内跟踪会话、调用 `ctx.llm` 和提供同源 HTTP / SSE 接口。`client.js` 通过 DSH 模块表使用 React，负责设置、占位文字和键盘交互。使用方法见 [README](../README.md)。
+`index.js`（及 `src/{provenance,prompt,config,stats,models,events,contract}.js`）在 DSH 宿主内跟踪会话、调用 `ctx.llm` 和提供同源 HTTP / SSE 接口。`client.js` 通过 DSH 模块表使用 React，负责设置、占位文字和键盘交互。使用方法见 [README](../README.md)。
 
 ## 触发和去重
 
@@ -46,7 +46,7 @@
 | `GET /prices` | 可选 `?refresh=1` | 返回在线查询的 OpenRouter 公开参考价格（美元/百万 tokens），24 小时缓存；源不可达时回退旧缓存并标 `stale:true`，无缓存返回 502 |
 | `GET /prices/match` | `?q=…`，可选 `&provider=…`、`&limit=…` | 对模型名做归一化与关键词模糊匹配（忽略路由前缀、供应商名与日期/构建后缀），返回 `keywords` 和按分值排序的 `candidates`（含完整 id、名称、三项单价、`score`、`matchedTokens`）；复用 24 小时价格缓存，离线时回退旧缓存并标 `stale:true`，无缓存返回 502；`q` 为空或超过 200 字返回 400 |
 | `GET /models` | 可选 `?refresh=1` | 返回过滤非文本模型并按轻量优先排序的候选模型目录与当前生效的 `provider`/`model` |
-| `GET / POST /config` | GET 返回配置、`settingsEpoch` 和 `configRevision`。POST 只提交修改项，携带对应的 `baseEpoch` 与 `baseRevision` | 不同字段可合并。同一字段或宿主代次冲突返回 409 和最新配置。旧客户端可省略两个版本字段。读失败时拒绝保存 |
+| `GET / POST /config` | GET 返回配置、`settingsEpoch` 和 `configRevision`。POST 只提交修改项，携带对应的 `baseEpoch` 与 `baseRevision` | 响应同时附带宿主支持的 `reasoningEfforts` 列表，设置页据此渲染思考强度选项。不同字段可合并。同一字段或宿主代次冲突返回 409 和最新配置。旧客户端可省略两个版本字段。读失败时拒绝保存 |
 | `POST /storage/retry` | `{"action":"retry"}` 重读异常文件。`{"action":"backup-reset","target":"config"}` 仅适用于已确认损坏的配置 | 原配置可正常读取时拒绝复位。备份失败则保持锁定。配置或受限额约束的统计不可读时暂停预测，重读不直接触发请求 |
 | `GET /status` | 无 | 返回设置、`promptVersion`、`config`、`present` 及 `sessions`。包含会话标识、模型和错误诊断，避免对外公开 |
 | `GET /stats` | 无 | 按 `today`、`totals`、`variants` 展示计数和比率，含 `pricing`、`storage` 和持久化状态 |

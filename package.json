@@ -48,9 +48,9 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node test/host.test.mjs && node test/client-smoke.test.mjs && node test/stability.test.mjs && node test/client-sync.test.mjs && node test/boundaries.test.mjs && node test/context.test.mjs && node test/accounting.test.mjs && node test/storage.test.mjs && node test/privacy-pricing.test.mjs",
+    "test": "node test/host.test.mjs && node test/client-smoke.test.mjs && node test/stability.test.mjs && node test/client-sync.test.mjs && node test/boundaries.test.mjs && node test/context.test.mjs && node test/accounting.test.mjs && node test/storage.test.mjs && node test/privacy-pricing.test.mjs && node test/contracts.test.mjs",
     "test:package": "node test/package.test.mjs",
-    "check": "node --check index.js && node --check client.js && node --check src/config.js && node --check src/events.js && node --check src/models.js && node --check src/pricing.js && node --check src/privacy.js && node --check src/prompt.js && node --check src/provenance.js && node --check src/stats.js"
+    "check": "node --check index.js && node --check client.js && node --check src/config.js && node --check src/contract.js && node --check src/events.js && node --check src/models.js && node --check src/pricing.js && node --check src/privacy.js && node --check src/prompt.js && node --check src/provenance.js && node --check src/stats.js"
   },
   "dsh": {
     "bundle": {

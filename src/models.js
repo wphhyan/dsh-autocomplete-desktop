@@ -2,7 +2,7 @@
  * Helper-model catalog caching, ranking, and candidate resolution.
  */
 
-export function isAutoValue(value) {
+function isAutoValue(value) {
   const s = String(value ?? '').trim().toLowerCase()
   return s === '' || s === 'auto'
 }
@@ -23,7 +23,7 @@ export function foldedRoute(session) {
 
 // Heuristic for the automatic fallback: prefer light chat models, avoid
 // non-text models (embeddings, speech, image generators, rerankers, ...).
-export function catalogScore(item) {
+function catalogScore(item) {
   const text = (item.id + ' ' + item.name).toLowerCase()
   let score = 0
   if (/(embed|rerank|moderation|whisper|tts|speech|audio|realtime|image|video|dall|flux|sora|imagen)/.test(text)) return -1000

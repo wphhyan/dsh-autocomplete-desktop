@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-export const DEFAULT_PRICE_SOURCE_URL = 'https://openrouter.ai/api/v1/models'
+const DEFAULT_PRICE_SOURCE_URL = 'https://openrouter.ai/api/v1/models'
 const DEFAULT_TTL_MS = 24 * 3600 * 1000
 
 function perMillion(value) {

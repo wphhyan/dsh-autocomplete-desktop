@@ -26,7 +26,9 @@ window.__ModuleLoader__.load({
     const { useEffect, useRef } = React
 
     const API = '/composer-autocomplete'
+    // Fallback only: the host sends the authoritative list with /config.
     const REASONING_EFFORTS = ['auto', 'none', 'low', 'medium', 'high']
+    const VARIANT_KEY_RE = /^turns=(\d+);memory=(on|off);prompt=([A-Za-z0-9._-]+)$/
     const ENABLED_KEY = 'dsh-composer-autocomplete:enabled'
     const PREFS_KEY = 'dsh-composer-autocomplete:prefs'
     const NS = 'composer-autocomplete'
@@ -375,10 +377,12 @@ window.__ModuleLoader__.load({
     let sugRevision = 0
     const MIGRATE_LEGACY_CONTEXT = false
     const CONTEXT_VERSION = 1
+    const CONTEXT_TURNS_MIN = 1
+    const CONTEXT_TURNS_MAX = 5
     const DEFAULT_TURNS = 3
     function normalizeTurns(value) {
       const n = Number(value)
-      return Number.isInteger(n) && n >= 1 && n <= 5 ? n : DEFAULT_TURNS
+      return Number.isInteger(n) && n >= CONTEXT_TURNS_MIN && n <= CONTEXT_TURNS_MAX ? n : DEFAULT_TURNS
     }
     function loadPrefs(migrate = false) {
       const defaults = { escDismiss: true, openSession: true, contextTurns: DEFAULT_TURNS, memory: true, contextVersion: CONTEXT_VERSION }
@@ -462,6 +466,7 @@ window.__ModuleLoader__.load({
       provider: 'auto',
       model: 'auto',
       reasoningEffort: 'auto',
+      reasoningEfforts: REASONING_EFFORTS,
       currency: '¥',
       redactSecrets: true,
       refQuery: '', refQueryCustom: false, refAutoRoute: '', refCandidates: [], refSelectedId: '',
@@ -549,11 +554,14 @@ window.__ModuleLoader__.load({
         const draft = drafts.get(draftKey(key, c))
         if (draft) view[key] = draft.value
       }
+      const reasoningEfforts = Array.isArray(j.reasoningEfforts) && j.reasoningEfforts.length
+        ? j.reasoningEfforts : configUi.reasoningEfforts
       patchConfigUi({
         ...(!j.readError ? { confirmReset: null } : {}),
         ...view, readError: Boolean(j.readError), loaded: !j.readError,
         provider: c.provider || 'auto', model: c.model || 'auto', fallback: c.fallback || 'strict',
-        reasoningEffort: REASONING_EFFORTS.includes(c.reasoningEffort) ? c.reasoningEffort : 'auto',
+        reasoningEfforts,
+        reasoningEffort: reasoningEfforts.includes(c.reasoningEffort) ? c.reasoningEffort : 'auto',
         redactSecrets: c.redactSecrets !== false,
       })
     }
@@ -1550,7 +1558,7 @@ window.__ModuleLoader__.load({
         const turnLabel = t('turnUnit')
         const turnsControl = h('div', {
           role: 'radiogroup', 'aria-label': t('settingsTurnsLabel'), className: 'dsh-ca-seg', style: SETTINGS_STYLE.segments,
-        }, [1, 2, 3, 4, 5].map((n) => {
+        }, Array.from({ length: CONTEXT_TURNS_MAX - CONTEXT_TURNS_MIN + 1 }, (_, i) => CONTEXT_TURNS_MIN + i).map((n) => {
           const active = turns === n
           return h('button', {
             key: String(n), type: 'button', role: 'radio', 'aria-checked': active,
@@ -1564,7 +1572,7 @@ window.__ModuleLoader__.load({
         const pct = (rate) => (typeof rate === 'number' && Number.isFinite(rate) ? (rate * 100).toFixed(1) + '%' : '—')
         const fmtMs = (value) => (typeof value === 'number' && Number.isFinite(value) ? Math.round(value) + ' ms' : '—')
         const formatVariant = (key) => {
-          const m = /^turns=(\d+);memory=(on|off);prompt=(.+)$/.exec(String(key || ''))
+          const m = VARIANT_KEY_RE.exec(String(key || ''))
           if (!m) return String(key || '')
           return t('variantTurns') + ' ' + m[1] + ' · ' + (m[2] === 'on' ? t('memoryOn') : t('memoryOff')) + ' · ' + m[3]
         }
@@ -1919,11 +1927,11 @@ window.__ModuleLoader__.load({
             row(t('modelSelectLabel'), t('modelSelectDesc'), modelControl, true),
             row(t('reasoningEffortLabel'), t('reasoningEffortDesc'), h('select', {
               className: 'dsh-ca-select dsh-ca-effort-select', 'aria-label': t('reasoningEffortLabel'),
-              value: REASONING_EFFORTS.includes(cfgUi.reasoningEffort) ? cfgUi.reasoningEffort : 'auto',
+              value: cfgUi.reasoningEfforts.includes(cfgUi.reasoningEffort) ? cfgUi.reasoningEffort : 'auto',
               disabled: !cfgUi.loaded || cfgUi.saving,
               style: inputStyle,
               onChange: ev => saveRuntimeConfig({ reasoningEffort: String(ev?.target?.value ?? 'auto') }),
-            }, REASONING_EFFORTS.map(key => h('option', { key, value: key },
+            }, cfgUi.reasoningEfforts.map(key => h('option', { key, value: key },
               t('reasoningEffort' + key.charAt(0).toUpperCase() + key.slice(1))))), false),
             row(t('policy'), '', h('select', {
               'aria-label': t('policy'), value: cfgUi.fallback, disabled: !cfgUi.loaded || cfgUi.saving,

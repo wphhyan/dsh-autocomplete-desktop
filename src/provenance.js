@@ -4,6 +4,7 @@
  */
 
 import { sessionRoute } from './models.js'
+import { CONTEXT_TURNS_DEFAULT, CONTEXT_TURNS_MAX, CONTEXT_TURNS_MIN } from './contract.js'
 
 export function countChars(text) {
   return Array.from(String(text ?? '')).length
@@ -52,7 +53,7 @@ export function provenanceLabel(provenance, lang = 'zh') {
   }
 }
 
-export function normalizedForDiff(text) {
+function normalizedForDiff(text) {
   return String(text ?? '').replace(/\r\n/g, '\n').trim()
 }
 
@@ -341,8 +342,13 @@ export function trimExchangesToBudget(list, maxChars = STORED_SESSION_CHARS) {
   return start > 0 ? list.slice(start) : list
 }
 
-/** Clamp a user-supplied context-round count to the supported 1–5 range. */
-export function clampContextTurns(value, fallback = 3) {
+/** Clamp a user-supplied context-round count to the supported range. */
+export function clampContextTurns(value, fallback = CONTEXT_TURNS_DEFAULT) {
   const n = Number(value)
-  return Number.isInteger(n) && n >= 1 && n <= 5 ? n : fallback
+  return Number.isInteger(n) && n >= CONTEXT_TURNS_MIN && n <= CONTEXT_TURNS_MAX ? n : fallback
+}
+
+/** Strict validation for API bodies: only a real integer in range is accepted. */
+export function isValidContextTurns(value) {
+  return Number.isInteger(value) && value >= CONTEXT_TURNS_MIN && value <= CONTEXT_TURNS_MAX
 }

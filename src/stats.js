@@ -6,6 +6,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { VARIANT_KEY_RE } from './contract.js'
 
 const MAX_STATS_DAYS = 90
 
@@ -14,7 +15,7 @@ export function localDayKey(at = Date.now()) {
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
 }
 
-export function emptyCounters() {
+function emptyCounters() {
   return {
     displayGenerated: 0, displaySaved: 0, shown: 0, tabs: 0, unseen: 0, dispatched: 0,
     pricedCalls: 0, partialPricedCalls: 0, spend: 0,
@@ -36,7 +37,7 @@ export function emptyCounters() {
   }
 }
 
-export function emptyStats() {
+function emptyStats() {
   return { version: 1, updatedAt: 0, totals: emptyCounters(), days: {}, variants: {} }
 }
 
@@ -67,7 +68,7 @@ export function normalizeCounters(raw) {
   return c
 }
 
-export function addUsage(target, usage) {
+function addUsage(target, usage) {
   if (!usage || typeof usage !== 'object') return false
   const n = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0)
   const inputTokens = n(usage.inputTokens)
@@ -174,7 +175,7 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
     }
     if (parsed.variants && typeof parsed.variants === 'object') {
       for (const [key, c] of Object.entries(parsed.variants)) {
-        if (!/^turns=\d+;memory=(?:on|off);prompt=[A-Za-z0-9._-]+$/.test(key)) continue
+        if (!VARIANT_KEY_RE.test(key)) continue
         fresh.variants[key] = normalizeCounters(c)
       }
     }
