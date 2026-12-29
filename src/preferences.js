@@ -37,7 +37,7 @@ function valid(data) {
 
 function styleHint(data, lang) {
   if (data.samples < MIN_SAMPLES) return ''
-  const en = lang === 'en'
+  const en = lang !== 'zh'
   const traits = []
   const dominant = data.samples * 0.75
   if (data.short >= dominant) traits.push(en ? 'brief phrasing' : '措辞简短')

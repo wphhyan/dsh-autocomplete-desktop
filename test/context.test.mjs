@@ -344,3 +344,14 @@ test('quoted terms, contractions and mixed-language operation holds', async t =>
     assert.equal((await h.send('只读，先不要发布', '好的', q)).outcome, 'PREDICTED')
   }
 })
+
+test('Japanese and Korean predictions preserve attribution and abstention', async () => {
+  const { detectPrimaryLanguage, predictionPrompt } = await import('../src/prompt.js')
+  for (const [user, lang, marker] of [['設定を説明してください', 'ja', '日本語'], ['API 설정을 설명해 주세요', 'ko', '한국어']]) {
+    assert.equal(detectPrimaryLanguage([{ user }]), lang)
+    assert.ok(predictionPrompt('', lang, true).includes(marker))
+    assert.match(predictionPrompt('User[edited]', lang), /do not imitate/)
+    assert.match(predictionPrompt('', lang), /NO_PREDICTION/)
+  }
+  assert.equal(detectPrimaryLanguage([{ user: 'Explain 「ありがとう」 in English' }]), 'en')
+})

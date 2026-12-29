@@ -15,8 +15,8 @@ const source = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 // Match DSH's version gate, including prereleases of later 0.3.x patches.
 // These are range probes, not claims of runtime support for future versions.
 function checkEngines(range) {
-  const supported = ['0.3.0-rc.5', '0.3.0', '0.3.1-beta.1', '0.3.1', '0.4.0-rc.1']
-  const excluded = ['0.2.9', '0.3.0-rc.4', '0.4.0-rc.0', '0.4.0-rc.2', '0.4.0', '0.4.1', '1.0.0']
+  const supported = ['0.3.0-rc.5', '0.3.0', '0.3.1-beta.1', '0.3.1', '0.4.0-rc.1', '0.4.0-rc.2']
+  const excluded = ['0.2.9', '0.3.0-rc.4', '0.4.0-rc.0', '0.4.0-rc.3', '0.4.0', '0.4.1', '1.0.0']
   for (const version of [...supported, ...excluded]) {
     assert.equal(semver.satisfies(version, range, { includePrerelease: true }),
       supported.includes(version), `DSH ${version} against engines.dsh ${range}`)

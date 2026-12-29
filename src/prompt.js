@@ -1,5 +1,5 @@
 /**
- * Prompt construction (V2.7 bilingual adaptive), output cleaning, abstention
+ * Prompt construction (V2.8 multilingual adaptive), output cleaning, abstention
  * parsing, and post-generation safety/intent filters. Zero external deps.
  */
 
@@ -14,7 +14,7 @@ import {
 } from './provenance.js'
 
 /** Bump together with SYSTEM_PROMPT; stats group by this so prompt variants can be compared. */
-export const PROMPT_VERSION = 'V2.7'
+export const PROMPT_VERSION = 'V2.8'
 
 const SYSTEM_PROMPT_ZH = [
   '你是输入预测器。只猜用户接下来最可能亲自输入的一句话。用用户的语气和语言，简短，不加说明。',
@@ -34,7 +34,7 @@ const CJK_RE = /[\u3400-\u9fff]/
 const LATIN_WORD_RE = /[A-Za-z]{2,}/
 
 /**
- * Detect whether the latest exchange is primarily English or Chinese so the
+ * Detect whether the latest exchange is in a supported language so the
  * prompt instructions and transcript labels match the conversation language.
  */
 export function detectPrimaryLanguage(exchanges) {
@@ -47,7 +47,12 @@ export function detectPrimaryLanguage(exchanges) {
   // Quoted examples should not override the language of the question.
   // Require word boundaries outside straight quotes to preserve contractions.
   const plain = typed.replace(/(?<![a-zA-Z])'[^'\n]+'(?![a-zA-Z])|‘[^’\n]+’|`[^`]*`|“[^”]*”|"[^"]*"|^>.*$/gm, ' ')
-  if (CJK_RE.test(plain)) return 'zh'
+  const prose = plain.replace(/「[^」]*」|『[^』]*』/gu, ' ')
+  const kana = prose.match(/[\p{Script=Hiragana}\p{Script=Katakana}]/gu)?.length || 0
+  const hangul = prose.match(/\p{Script=Hangul}/gu)?.length || 0
+  if (kana > hangul) return 'ja'
+  if (hangul > kana) return 'ko'
+  if (CJK_RE.test(prose)) return 'zh'
   if (LATIN_WORD_RE.test(plain)) return 'en'
   if (CJK_RE.test(u) || CJK_RE.test(a)) return 'zh'
   if (LATIN_WORD_RE.test(u) || LATIN_WORD_RE.test(a)) return 'en'
@@ -57,6 +62,12 @@ export function detectPrimaryLanguage(exchanges) {
 // Avoid teaching the helper to imitate its own predictions. Ordinary typed
 // turns need no attribution rubric. Keep analytics out of the model input.
 export function predictionPrompt(input, lang = 'zh', firstTurn = false) {
+  if (lang === 'ja' || lang === 'ko') {
+    const output = lang === 'ja'
+      ? 'ユーザーが次に入力しそうな短い一文だけを日本語で予測してください。判断に迷ったら NO_PREDICTION のみを返してください。'
+      : '사용자가 다음에 입력할 짧은 한 문장만 한국어로 예측하세요. 확신이 없으면 NO_PREDICTION만 출력하세요.'
+    return predictionPrompt(input, 'en', firstTurn) + '\n' + output
+  }
   if (firstTurn) {
     return lang === 'en'
       ? SYSTEM_PROMPT_EN + '\nOn the first turn, one exchange is enough. Prefer a short, concrete follow-up question about a useful detail of the answer that serves the original goal. Missing earlier history alone is no reason to abstain.'
@@ -320,7 +331,7 @@ function questionShares(rounds, available) {
 
 function buildMemoryBlock(older, { memoryEnabled, memoryChars, memoryRounds, lang = 'zh' }) {
   if (!memoryEnabled || !older.length) return ''
-  const isEn = lang === 'en'
+  const isEn = lang !== 'zh'
   const header = isEn
     ? '[Earlier short-term memory (this session only, user words first)]'
     : '【更早的短记忆（仅限本会话，用户原话优先）】'
@@ -389,7 +400,7 @@ export function buildPredictionInput(exchanges, { contextTurns, maxInputChars, m
   const picked = all.slice(-contextTurns)
   if (!picked.length) return { input: '', lang: 'zh' }
   const lang = detectPrimaryLanguage(picked)
-  const isEn = lang === 'en'
+  const isEn = lang !== 'zh'
   const header = isEn
     ? (picked.length > 1 ? `[Recent ${picked.length} exchanges (oldest to newest)]` : '[Latest exchange]')
     : (picked.length > 1 ? `【最近 ${picked.length} 轮对话（从早到晚）】` : '【最近一轮对话】')

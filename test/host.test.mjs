@@ -1200,7 +1200,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
 
 // ---------- v0.8 four outcome states + quality statistics (rates, latency, saved chars, tokens, cost, variants) ----------
 {
-  assert.equal(PROMPT_VERSION, 'V2.7')
+  assert.equal(PROMPT_VERSION, 'V2.8')
   const c = makeCtx({ replies: ['先做备份，再改配置。', 'NO_PREDICTION', '第三个建议', '把风格改短一点。', '最后一轮预测'] })
   const disposeC = apply(c.ctx, { provider: 'p', model: 'm', timeoutMs: 2000, priceInputPerM: 2, priceOutputPerM: 8, priceCacheReadPerM: 1, currency: '¥' })
   const callC = makeCaller(c.routes)
@@ -2032,7 +2032,7 @@ for (const stage of ['prepare', 'fallback', 'stream']) {
   }
 }
 
-// ---------- v1.0.0: SSE (/events) real-time push + Prompt V2.7 English adaptation ----------
+// ---------- v1.0.0: SSE (/events) real-time push + Prompt V2.8 English adaptation ----------
 {
   const c = makeCtx({ replies: ['Show me a minimal DuckDB query example.'] })
   const dispose = apply(c.ctx, { provider: 'p', model: 'm', timeoutMs: 2000 })
@@ -2063,7 +2063,7 @@ for (const stage of ['prepare', 'fallback', 'stream']) {
   const stBefore = (await call('/composer-autocomplete/status')).json
   assert.equal(stBefore.sseSubscribers, 1)
 
-  // English turn uses English V2.7 system prompt + English transcript labels, and pushes over SSE
+  // English turn uses English V2.8 system prompt + English transcript labels, and pushes over SSE
   const session = { id: 'sse1' }
   const emit = (event) => c.handlers.get('session/event')(session, event)
   emit({ type: 'turn/start', data: { turn: 1 } })
@@ -2073,7 +2073,7 @@ for (const stage of ['prepare', 'fallback', 'stream']) {
   await sleep(30)
 
   assert.equal(c.calls.length, 1)
-  assert.ok(c.calls[0].system.includes('You are an input predictor.'), 'English conversation selects English V2.7 system prompt')
+  assert.ok(c.calls[0].system.includes('You are an input predictor.'), 'English conversation selects English V2.8 system prompt')
   assert.match(c.calls[0].system, /On the first turn/)
   const promptText = c.calls[0].messages[0].content[0].text
   assert.ok(promptText.includes('[Latest exchange]') && promptText.includes('User[typed]:') && promptText.includes('Assistant:'), 'English conversation uses English transcript labels')
