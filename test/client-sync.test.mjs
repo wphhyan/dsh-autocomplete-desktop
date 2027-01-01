@@ -219,8 +219,9 @@ function openWindow(sid, source = code) {
       }))
       effect(effects[0])
       let configChanges = 0
-      cleanups.push(subscriptions.at(-2).subscribe(() => { configChanges++ }))
-      return { changes, reads, validated, configChanges: () => configChanges, active: () => Boolean(refresh), refresh: () => refresh() }
+      const configSub = subscriptions.at(-2)
+      cleanups.push(configSub.subscribe(() => { configChanges++ }))
+      return { changes, reads, validated, configChanges: () => configChanges, config: () => configSub.get(), active: () => Boolean(refresh), refresh: () => refresh() }
     },
     close() {
       stopPoll?.()
@@ -331,6 +332,13 @@ await settle()
 const healthy = stats.changes.at(-1)
 assert.ok(healthy.data.today)
 assert.equal(healthy.error, '')
+// Wait for initial mount-time loopback fetches (/fx, /prices/match, /models)
+// to finish before verifying that an unchanged refresh emits no config updates.
+for (let i = 0; i < 200; i++) {
+  const cfg = stats.config()
+  if (cfg.loaded && !cfg.modelsLoading && !cfg.fxLoading && !cfg.refSearching && cfg.fxFetchedAt > 0 && cfg.refFetchedAt > 0) break
+  await new Promise(resolve => setTimeout(resolve, 10))
+}
 const before = stats.configChanges()
 stats.validated.length = 0
 stats.refresh()
