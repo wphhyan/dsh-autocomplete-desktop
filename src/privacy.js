@@ -14,10 +14,13 @@ const PREFIXED_TOKENS = [
   /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
   /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g,
   /\bglpat-[A-Za-z0-9_-]{15,}\b/g,
+  /\bnpm_[A-Za-z0-9]{20,}\b/g,
+  /\bhf_[A-Za-z0-9]{20,}\b/g,
   /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
   /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g,
   /\bAIza[0-9A-Za-z_-]{35}\b/g,
 ]
+const URI_CREDENTIALS = /(\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|https?):\/\/[^:\s/@]*:)[^\s/@]{6,}(@)/gi
 const BEARER = /(\bBearer\s+)[A-Za-z0-9._~+/=-]{16,}/gi
 const KEY_VALUE = /(\b(?:api[_-]?key|apikey|access[_-]?token|auth[_-]?token|secret[_-]?key|client[_-]?secret|password|passwd)\b"?\s*[:=]\s*["']?)[^\s"',;]{12,}/gi
 
@@ -27,6 +30,7 @@ export function redactSecrets(text) {
   s = s.replace(PEM_BLOCK, REPLACEMENT).replace(PEM_ONE_LINE, REPLACEMENT)
   s = s.replace(JWT, REPLACEMENT)
   for (const re of PREFIXED_TOKENS) s = s.replace(re, REPLACEMENT)
+  s = s.replace(URI_CREDENTIALS, `$1${REPLACEMENT}$2`)
   s = s.replace(BEARER, `$1${REPLACEMENT}`)
   s = s.replace(KEY_VALUE, `$1${REPLACEMENT}`)
   return s

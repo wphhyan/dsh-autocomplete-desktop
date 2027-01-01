@@ -85,6 +85,7 @@ export function createConfigStore(cfg, { warn }) {
       [key, validLimit(key, cfg[key]) ? cfg[key] : fallback])),
     rates: {},
     // Money in stats stays in the original unit across display changes.
+    baseCurrency: normalizeCurrency(cfg.currency, DEFAULTS.currency),
     unitsPerBase: 1,
     timeoutMs: Math.max(100, Math.min(120000, Math.round(Number(cfg.timeoutMs)) || DEFAULTS.timeoutMs)),
     fallback: policies.includes(cfg.fallback) ? cfg.fallback : 'strict',
@@ -133,6 +134,7 @@ export function createConfigStore(cfg, { warn }) {
         if (key in parsed && !validLimit(key, parsed[key])) return null
       }
       if ('unitsPerBase' in parsed && (!Number.isFinite(parsed.unitsPerBase) || parsed.unitsPerBase <= 0)) return null
+      if ('baseCurrency' in parsed && !normalizeCurrency(parsed.baseCurrency, '')) return null
       const validPrice = n => typeof n === 'number' && normalizePrice(n, null) !== null
       for (const field of ['priceInputPerM', 'priceOutputPerM', 'priceCacheReadPerM']) {
         if (field in parsed && !validPrice(parsed[field])) return null
@@ -168,6 +170,8 @@ export function createConfigStore(cfg, { warn }) {
     }
     for (const key of Object.keys(limits)) if (validLimit(key, parsed[key])) current[key] = parsed[key]
     current.unitsPerBase = parsed.unitsPerBase ?? 1
+    if (typeof parsed.baseCurrency === 'string') current.baseCurrency = normalizeCurrency(parsed.baseCurrency, current.baseCurrency)
+    else if (current.unitsPerBase === 1 && typeof parsed.currency === 'string') current.baseCurrency = normalizeCurrency(parsed.currency, current.baseCurrency)
     if (parsed.rates && typeof parsed.rates === 'object') {
       for (const [id, rates] of Object.entries(parsed.rates)) {
         if (id.startsWith('[') && Array.isArray(rates) && rates.length === 3 &&
@@ -234,8 +238,9 @@ export function createConfigStore(cfg, { warn }) {
     const next = { ...current }
     const fields = new Set(Object.keys(body))
     fields.delete('unitsPerBase')
+    fields.delete('baseCurrency')
     if (body.reset === true) {
-      Object.assign(next, base, { currency: current.currency, unitsPerBase: current.unitsPerBase })
+      Object.assign(next, base, { currency: current.currency, baseCurrency: current.baseCurrency, unitsPerBase: current.unitsPerBase })
     } else {
       const keys = [...Object.keys(limits), 'modelRate', 'strategy', 'fallback', 'provider', 'model', 'reasoningEffort', 'priceInputPerM', 'priceOutputPerM', 'priceCacheReadPerM', 'currency', 'redactSecrets', 'personalization']
       if (!keys.some((k) => body[k] !== undefined)) return { status: 400, error: 'no config fields provided' }
@@ -304,7 +309,10 @@ export function createConfigStore(cfg, { warn }) {
           }
           const factor = next.currency === '$' ? 1 / fx : fx
           const convert = n => Number((n * factor).toPrecision(14))
-          next.unitsPerBase = convert(current.unitsPerBase)
+          // Returning to the original stats currency restores exact 1:1 scaling
+          // so repeated USD<->CNY toggles never accumulate FX drift on historical spend.
+          next.unitsPerBase = next.currency === current.baseCurrency ? 1 : convert(current.unitsPerBase)
+          next.baseCurrency = current.baseCurrency
           next.dailyBudget = convert(current.dailyBudget)
           next.rates = Object.fromEntries(Object.entries(current.rates).map(([id, rates]) => [id, rates.map(convert)]))
           for (const key of ['priceInputPerM', 'priceOutputPerM', 'priceCacheReadPerM']) {
@@ -314,7 +322,7 @@ export function createConfigStore(cfg, { warn }) {
           if (!validLimit('dailyBudget', next.dailyBudget) || !Number.isFinite(next.unitsPerBase) || next.unitsPerBase <= 0 ||
               [next.priceInputPerM, next.priceOutputPerM, next.priceCacheReadPerM, ...Object.values(next.rates).flat()]
                 .some(n => normalizePrice(n, null) === null)) return { status: 400, error: 'conversion out of range' }
-          for (const key of ['rates', 'unitsPerBase', 'dailyBudget']) fields.add(key)
+          for (const key of ['rates', 'unitsPerBase', 'baseCurrency', 'dailyBudget']) fields.add(key)
         }
       }
       if (body.personalization !== undefined) {
@@ -330,7 +338,9 @@ export function createConfigStore(cfg, { warn }) {
       || next.model !== current.model || next.reasoningEffort !== current.reasoningEffort
     const prev = { ...current }
     const priorOverrides = overrides
-    overrides = body.reset === true ? { currency: next.currency, unitsPerBase: next.unitsPerBase } : { ...overrides }
+    overrides = body.reset === true
+      ? { currency: next.currency, baseCurrency: next.baseCurrency, unitsPerBase: next.unitsPerBase }
+      : { ...overrides }
     if (body.reset !== true) for (const key of Object.keys(base)) if (fields.has(key)) overrides[key] = next[key]
     Object.assign(current, next)
     const saved = saveNow()

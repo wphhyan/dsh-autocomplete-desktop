@@ -25,6 +25,10 @@ const S = {
   pemBody: 'PRIVATE_KEY_BODY_' + 'm'.repeat(40),
   bearerVal: 'tk' + '_' + 't'.repeat(24),
   password: 'pw_' + 'p'.repeat(20),
+  npm: 'npm_' + 'A1b2C3d4E5'.repeat(3),
+  hf: 'hf_' + 'xYz9876543'.repeat(3),
+  pgPass: 's3cr3tPgPass99',
+  redisPass: 'myRedisSecret88',
 }
 S.pem = ['-----' + 'BEGIN ' + 'RSA PRIVATE KEY-----', S.pemBody, '-----' + 'END RSA PRIVATE KEY-----'].join('\n')
 
@@ -60,13 +64,20 @@ test('redactSecrets masks API keys, tokens, JWTs, bearer and PEM blocks but keep
     S.pem,
     'Authorization: Bearer ' + S.bearerVal,
     'password: "' + S.password + '"',
+    'npm_token=' + S.npm + ' hf=' + S.hf,
+    'postgres://admin:' + S.pgPass + '@db.internal:5432/prod',
+    'redis://:' + S.redisPass + '@127.0.0.1:6379/0',
+    '普通链接 https://example.com/docs/api 不要动',
     '普通的 npm install 命令和短串 s' + 'k-abc 不要动',
   ].join('\n')
   const out = redactSecrets(text)
-  for (const secret of [S.sk, S.gh, S.aws, S.jwt, S.pemBody, S.bearerVal, S.password]) {
+  for (const secret of [S.sk, S.gh, S.aws, S.jwt, S.pemBody, S.bearerVal, S.password, S.npm, S.hf, S.pgPass, S.redisPass]) {
     assert.ok(!out.includes(secret), 'secret leaked: ' + secret.slice(0, 8))
   }
   assert.ok(out.includes('Authorization: Bearer [REDACTED]'))
+  assert.ok(out.includes('postgres://admin:[REDACTED]@db.internal:5432/prod'))
+  assert.ok(out.includes('redis://:[REDACTED]@127.0.0.1:6379/0'))
+  assert.ok(out.includes('普通链接 https://example.com/docs/api 不要动'))
   assert.ok(out.includes('普通的 npm install 命令和短串 s' + 'k-abc 不要动'))
 })
 

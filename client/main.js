@@ -1150,7 +1150,9 @@ window.__ModuleLoader__.load({
     function isComposerEmpty(el) {
       if (!el) return true
       if (typeof el.value === 'string') return el.value === ''
-      if (typeof el.textContent === 'string') return el.textContent === ''
+      // contenteditable editors often keep a trailing <br> newline or zero-width
+      // placeholder after Ctrl/Cmd+Z or delete; keep real spaces non-empty.
+      if (typeof el.textContent === 'string') return el.textContent.replace(/[\r\n\u200B]/g, '') === ''
       return true
     }
 
@@ -1336,13 +1338,13 @@ window.__ModuleLoader__.load({
           }
           refresh()
           privacyReaders.add(refresh)
-          window.addEventListener('focus', refresh)
-          document.addEventListener('visibilitychange', refresh)
+          window.addEventListener?.('focus', refresh)
+          document.addEventListener?.('visibilitychange', refresh)
           return () => {
             ctrl?.abort()
             privacyReaders.delete(refresh)
-            window.removeEventListener('focus', refresh)
-            document.removeEventListener('visibilitychange', refresh)
+            window.removeEventListener?.('focus', refresh)
+            document.removeEventListener?.('visibilitychange', refresh)
             forgetPrivacy(sid)
           }
         }, [on, sid])
@@ -1426,11 +1428,11 @@ window.__ModuleLoader__.load({
             refresh()
             timer = setInterval(refresh, 5000)
           }
-          document.addEventListener('visibilitychange', visibility)
+          document.addEventListener?.('visibilitychange', visibility)
           visibility()
           return () => {
             stopped = true
-            document.removeEventListener('visibilitychange', visibility)
+            document.removeEventListener?.('visibilitychange', visibility)
             clearInterval(timer)
             cancelReferenceSearchTimer()
             clearTimeout(preferenceResetTimer)
@@ -1674,25 +1676,22 @@ window.__ModuleLoader__.load({
           cfgUi.refError ? t(cfgUi.refError) : '',
         ].filter(Boolean).join(' ')
         const fillReference = (target) => {
-          if (!refSelected) return
-          const input = String(refSelected.prompt)
-          const output = String(refSelected.completion)
-          const cache = String(refSelected.cacheRead != null ? refSelected.cacheRead : refSelected.prompt)
+          if (!refSelected || cfgUi.saving) return
+          const factor = currencySymbol === '$' ? 1 : cfgUi.fxRate
+          if (!(factor > 0)) return
+          const conv = value => currencySymbol === '$' ? String(value) : formatConvertedPrice(Number(value) * factor)
+          const input = conv(refSelected.prompt)
+          const output = conv(refSelected.completion)
+          const cache = conv(refSelected.cacheRead != null ? refSelected.cacheRead : refSelected.prompt)
           if (target === 'general') {
-            if (currencySymbol !== '$') {
-              void selectCurrency('$')
-              if (configUi.currency !== '$') return
-            }
             editField('priceInputPerM', input)
             editField('priceOutputPerM', output)
             editField('priceCacheReadPerM', cache)
           } else {
-            if (currencyPending || cfgUi.saving) return
-            const factor = currencySymbol === '$' ? 1 : cfgUi.fxRate
-            if (!(factor > 0)) return
-            editField('rateInput', formatConvertedPrice(Number(input) * factor))
-            editField('rateOutput', formatConvertedPrice(Number(output) * factor))
-            editField('rateCache', formatConvertedPrice(Number(cache) * factor))
+            if (currencyPending) return
+            editField('rateInput', input)
+            editField('rateOutput', output)
+            editField('rateCache', cache)
           }
         }
         const refControls = h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', justifyContent: 'flex-end', maxWidth: '100%', flex: '1 1 260px' } },
@@ -1909,18 +1908,28 @@ window.__ModuleLoader__.load({
           return () => {
             unmountStyle()
             disarmStatsReset()
+            cancelReferenceSearchTimer()
             clearTimeout(preferenceResetTimer)
             clearConfigSavedTimer()
             window.removeEventListener('storage', onStorage)
             settingsGeneration += 1
             settingsRevision = -1
             pendingSettings.clear()
+            pausedSessions.clear()
+            changingPause.clear()
+            pauseErrors.clear()
             privacy.clear()
             changingPrivacy.clear()
             unconfirmedPrivacy.clear()
             privacyReaders.clear()
             privacyErrors.clear()
             drafts.clear()
+            statsTag = ''
+            configTag = ''
+            savedCurrency = null
+            savedFields = {}
+            configBase = {}
+            draftRate = 0
             configRequest++
             pollOwners.clear()
             dismissed.clear()
@@ -1957,7 +1966,7 @@ window.__ModuleLoader__.load({
         // currently showing one of our ghost suggestions.
         ctx.effect(() => {
           const onEdit = event => {
-            const editor = event.target
+            const editor = event.target?.closest?.('[contenteditable="true"], textarea') || event.target
             if (!insertions.has(editor) || event.isComposing) return
             if (event.inputType === 'historyUndo' || event.inputType?.startsWith('delete')) {
               retractIfEmpty(editor, insertions.get(editor))

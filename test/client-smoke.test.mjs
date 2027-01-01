@@ -165,13 +165,16 @@ root.querySelector = () => ({})
 pendingEffects[0].fn()
 document.activeElement = fakeActive
 
-// Non-empty composer must NOT be overwritten by Tab even if GhostText is still mounted.
-fakeActive.textContent = '用户正在打字'
-let nonEmptyPrevented = false
-listeners.window.keydown({ defaultPrevented: false, isComposing: false, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, key: 'Tab', preventDefault() { nonEmptyPrevented = true }, stopPropagation() {} })
-assert.equal(drafted, null, 'Tab does not overwrite a non-empty composer')
-assert.equal(nonEmptyPrevented, false)
-fakeActive.textContent = ''
+// Non-empty composer (including real whitespace) must NOT be overwritten by Tab even if GhostText is still mounted.
+for (const nonEmpty of ['用户正在打字', ' ']) {
+  fakeActive.textContent = nonEmpty
+  let nonEmptyPrevented = false
+  listeners.window.keydown({ defaultPrevented: false, isComposing: false, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, key: 'Tab', preventDefault() { nonEmptyPrevented = true }, stopPropagation() {} })
+  assert.equal(drafted, null, 'Tab does not overwrite a non-empty composer: ' + JSON.stringify(nonEmpty))
+  assert.equal(nonEmptyPrevented, false)
+}
+// Trailing newline / zero-width character left by contenteditable <br> still counts as empty.
+fakeActive.textContent = '\n\u200B'
 
 let prevented = false
 listeners.window.keydown({ defaultPrevented: false, isComposing: false, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, key: 'Tab', preventDefault() { prevented = true }, stopPropagation() {} })
@@ -186,6 +189,15 @@ assert.match(receipt, /^[a-zA-Z0-9_-]{1,64}$/)
 assert.deepEqual(tabReport,
   { sessionId: 's1', kind: 'accept', suggestionId: 7, epoch: state.settingsEpoch, text: '继续测试 B。' })
 assert.equal(button.props['aria-pressed'], true)
+
+// Clearing a contenteditable back to a trailing newline from a child node retracts via undo.
+const provenanceBeforeUndo = fetchLog.filter(f => f.url === '/composer-autocomplete/provenance').length
+fakeActive.textContent = '\n'
+listeners.window.input({ inputType: 'deleteContentBackward', target: { closest: () => fakeActive } })
+const undoCalls = fetchLog.filter(f => f.url === '/composer-autocomplete/provenance').slice(provenanceBeforeUndo)
+assert.equal(undoCalls.length, 1, 'undo receipt sent when child input empties contenteditable to trailing newline')
+assert.equal(JSON.parse(undoCalls[0].body).kind, 'undo')
+fakeActive.textContent = ''
 
 // ---- settings section: render, inspect switches, and toggle escDismiss ----
 function findButtons(node, out = []) {
@@ -1203,25 +1215,26 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
     await saveModel.props.onClick()
     assert.deepEqual(savedPosts.at(-1).modelRate.prices, [3.6, 14.4, 0.72])
 
-    // Fill into general rate drafts (user can still edit), then save.
+    // Fill into general rate drafts in the active currency (¥ at fx=7.2: $0.5→3.6, $2→14.4),
+    // without hijacking the global currency toggle, then save.
     const applyBtn = findNodes(render(settingsReg.component, {}).tree, n => n.props?.className?.includes('dsh-ca-ref-apply') && !n.props?.className?.includes('model'))[0]
     applyBtn.props.onClick()
     const fieldVal = key => findNodes(render(settingsReg.component, {}).tree, n => n.props?.className === 'dsh-ca-input dsh-ca-price-' + key)[0].props.value
-    assert.equal(fieldVal('input'), '0.5')
-    assert.equal(fieldVal('output'), '2')
+    assert.equal(fieldVal('input'), '3.6')
+    assert.equal(fieldVal('output'), '14.4')
     const activeCurrency = () => findNodes(render(settingsReg.component, {}).tree,
       n => n.type === 'button' && String(n.props?.className || '').includes('dsh-ca-currency-btn') && n.props['aria-checked'])[0]
-    assert.equal(flatText(activeCurrency()), '$', 'reference fill selects the dollar icon')
-    assert.match(flatText(render(settingsReg.component, {}).tree), /:pricingLabel · \$\/[^ ]*:pricingUnit/, 'billing unit follows the reference currency')
+    assert.equal(flatText(activeCurrency()), '¥', 'reference fill keeps the active currency selected')
+    assert.match(flatText(render(settingsReg.component, {}).tree), /:pricingLabel · ¥\/[^ ]*:pricingUnit/, 'billing unit stays in the active currency')
     // User edits manually after filling — manual edit wins.
-    findNodes(render(settingsReg.component, {}).tree, n => n.props?.className === 'dsh-ca-input dsh-ca-price-input')[0].props.onChange({ target: { value: '0.8' } })
+    findNodes(render(settingsReg.component, {}).tree, n => n.props?.className === 'dsh-ca-input dsh-ca-price-input')[0].props.onChange({ target: { value: '4.8' } })
     findNodes(render(settingsReg.component, {}).tree, n => n.props?.className?.includes('dsh-ca-pricing-save'))[0].props.onClick()
     await new Promise(r => setTimeout(r, 20))
-    assert.equal(savedPosts.at(-1).priceInputPerM, 0.8, 'user manual edit overrides reference value')
-    assert.equal(savedPosts.at(-1).priceOutputPerM, 2)
+    assert.equal(savedPosts.at(-1).priceInputPerM, 4.8, 'user manual edit overrides reference value')
+    assert.equal(savedPosts.at(-1).priceOutputPerM, 14.4)
 
-    // Manual edit right after reference fill is preserved by backend POST body.
-    assert.equal(savedPosts.at(-1).currency, '$')
+    // Currency stayed at ¥ so the minimal POST patch omits currency (no global currency switch).
+    assert.equal(savedPosts.at(-1).currency, undefined)
   } finally {
     fetchImpl = baseFetch
   }

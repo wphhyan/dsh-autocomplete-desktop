@@ -386,3 +386,34 @@ test('Japanese and Korean refusal wrappers stay silent, mentions remain visible'
     assert.equal((await h.send('请解释一下', '已经解释完毕。', question)).suggestion?.text, question)
   }
 })
+
+test('non-negation Chinese 别 words do not trigger action holds while real holds still abstain', async t => {
+  const h = await host(t)
+  for (const [user, suggestion] of [
+    ['修复一下语言识别问题', '把测试用例也改一下'],
+    ['帮我看看这两个方案的区别', '直接删除旧的吧'],
+    ['把这份总结发给别人看之前先润色下', '直接发给团队吧'],
+    ['改一下别的页面样式', '顺便把首页也改一下'],
+    ['特别想尽快发布这个版本', '那就现在发布吧'],
+    ['按类别把配置更新一下', '更新全部配置吧'],
+  ]) {
+    assert.equal((await h.send(user, '好的，已整理完成。', suggestion)).suggestion?.text, suggestion, user)
+  }
+  for (const [user, bad] of [
+    ['先别发给全组', '直接发给全组吧'],
+    ['先别帮我改代码', '直接改代码吧'],
+    ['先别删旧文件', '把旧文件删掉吧'],
+  ]) {
+    assert.equal((await h.send(user, '已检查完毕。', bad)).outcome, 'ABSTAIN', user)
+  }
+})
+
+test('detectPrimaryLanguage handles Kanji-only and numeric turns in Japanese and Korean threads', async () => {
+  const { detectPrimaryLanguage } = await import('../src/prompt.js')
+  assert.equal(detectPrimaryLanguage([{ user: '了解', assistant: '承知しました。手順を説明します。' }]), 'ja')
+  assert.equal(detectPrimaryLanguage([{ user: '確認', assistant: '次のステップを確認します。' }]), 'ja')
+  assert.equal(detectPrimaryLanguage([{ user: '1', assistant: '次のステップを確認します。' }]), 'ja')
+  assert.equal(detectPrimaryLanguage([{ user: '1', assistant: '다음 단계를 확인해 주세요.' }]), 'ko')
+  assert.equal(detectPrimaryLanguage([{ user: '了解', assistant: '好的，我们继续检查中文内容。' }]), 'zh')
+  assert.equal(detectPrimaryLanguage([{ user: '了解', assistant: '「ありがとう」在中文里是谢谢的意思。' }]), 'zh')
+})

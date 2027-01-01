@@ -46,14 +46,29 @@ export function detectPrimaryLanguage(exchanges) {
   const typed = latest.provenanceDetail?.segments?.filter(s => s.source === 'typed').map(s => s.text).join(' ') || u
   // Quoted examples should not override the language of the question.
   // Require word boundaries outside straight quotes to preserve contractions.
-  const plain = typed.replace(/(?<![a-zA-Z])'[^'\n]+'(?![a-zA-Z])|‘[^’\n]+’|`[^`]*`|“[^”]*”|"[^"]*"|^>.*$/gm, ' ')
+  const stripQuotes = s => s.replace(/(?<![a-zA-Z])'[^'\n]+'(?![a-zA-Z])|‘[^’\n]+’|`[^`]*`|“[^”]*”|"[^"]*"|^>.*$/gm, ' ')
+  const plain = stripQuotes(typed)
   const prose = plain.replace(/「[^」]*」|『[^』]*』/gu, ' ')
-  const kana = prose.match(/[\p{Script=Hiragana}\p{Script=Katakana}]/gu)?.length || 0
-  const hangul = prose.match(/\p{Script=Hangul}/gu)?.length || 0
+  const countKana = s => s.match(/[\p{Script=Hiragana}\p{Script=Katakana}]/gu)?.length || 0
+  const countHangul = s => s.match(/\p{Script=Hangul}/gu)?.length || 0
+  const kana = countKana(prose)
+  const hangul = countHangul(prose)
   if (kana > hangul) return 'ja'
   if (hangul > kana) return 'ko'
-  if (CJK_RE.test(prose)) return 'zh'
+  const replyProse = stripQuotes(a).replace(/「[^」]*」|『[^』]*』/gu, ' ')
+  const replyKana = countKana(replyProse)
+  const replyHangul = countHangul(replyProse)
+  if (CJK_RE.test(prose)) {
+    // Short Kanji-only replies (e.g. "了解") in a Japanese thread carry no Kana,
+    // so check unquoted Kana in the assistant reply before defaulting to zh.
+    if (replyKana > 0 && replyKana >= replyHangul) return 'ja'
+    return 'zh'
+  }
   if (LATIN_WORD_RE.test(plain)) return 'en'
+  const fallbackKana = countKana(u) + replyKana
+  const fallbackHangul = countHangul(u) + replyHangul
+  if (fallbackKana > fallbackHangul) return 'ja'
+  if (fallbackHangul > fallbackKana) return 'ko'
   if (CJK_RE.test(u) || CJK_RE.test(a)) return 'zh'
   if (LATIN_WORD_RE.test(u) || LATIN_WORD_RE.test(a)) return 'en'
   return 'zh'
@@ -168,7 +183,7 @@ export function classifyPrediction(raw, maxChars = 120) {
   if (isAbstainMarker(decoded)) return declined
   if (!decoded) return { ...silent, reason: 'empty' }
   if (countChars(decoded) > maxChars) return silent
-  if (/^(?:助手|用户|assistant|user|AI|分析|解释|候选\s*\d*)\s*[:：]|[⟦⟧]|^用户\[(?:手打|采纳未改|采纳后修改|手打批注|来源未知)\]|^User\[(?:typed|accepted|edited|note|unknown)\]/iu.test(decoded)) return silent
+  if (/^(?:助手|用户|アシスタント|ユーザー|어시스턴트|사용자|assistant|user|AI|分析|解释|候选\s*\d*)\s*[:：]|[⟦⟧]|^用户\[(?:手打|采纳未改|采纳后修改|手打批注|来源未知)\]|^User\[(?:typed|accepted|edited|note|unknown)\]/iu.test(decoded)) return silent
   if (/^(?:作为(?:一个)?(?:AI|助手)|我(?:来|可以|已经|已|会)(?:帮你|为你|替你|为您)|我建议你|I (?:can|will|have) (?:help you|do that for you))/iu.test(decoded)) return silent
   if (/^(?:好[的啊]?[，, ]*)?(?:我)?(?:同意授权|授权(?:你|执行|访问)|批准(?:你|执行|操作)|确认(?:删除|付款|支付|购买|发布|上传)|I (?:authorize|give you permission|approve)\b)/iu.test(decoded)) return silent
   if (/^(?:\d+[.)、]|[-*]\s|[A-Z][.)、])\s*\S.*?(?:\s|[;；])(?:\d+(?:[)）、]|\.(?!\d))|[A-Z](?:[)）、]|\.(?=\s)))\s*\S/u.test(decoded)) return silent
@@ -219,7 +234,7 @@ const actions = [
   /重启|再起動|재시작|\brestart(?:ing)?\b/iu,
 ]
 const choice = /选|决定|定下|定稿|拍板|就用|就定|就按|采用|\b(?:choos(?:e|ing)|pick(?:ing)?|select(?:ing)?|decid(?:e|ing)|finaliz(?:e|ing)|recommend(?:ing)?|us(?:e|ing)|go(?:ing)? with)\b/iu
-const hold = /暂缓|暂停|先不|暂时?不|不要|不许|不允许|不能|(?<!分)别|禁止|不用|请勿|不着急|しないで|しないこと|하지\s*마|\b(?:do not|don['’]t|not yet|hold off|wait before|no need to|skip|avoid)\b/iu
+const hold = /暂缓|暂停|先不|暂时?不|不要|不许|不允许|不能|(?<![分特区识类个差告临送离])别(?![人的处家样致称名墅])|禁止|不用|请勿|不着急|しないで|しないこと|하지\s*마|\b(?:do not|don['’]t|not yet|hold off|wait before|no need to|skip|avoid)\b/iu
 const allow = /现在可以|可以了|允许|现在就|\b(?:go ahead|you may)\b/iu
 const clauseBreak = /[，,。！!；;\n]|\.(?=\s|$)|(?<=[?？])/u
 const inquiry = /[?？吗呢][”’」』"']?$|怎么|为什么|如何|是否|能否|多久|哪里|哪些|哪个|什么|^(?:如果|假如|how\b|why\b|what\b|could you explain|can you explain)/iu

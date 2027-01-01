@@ -221,3 +221,32 @@ test('daily panel follows saved limits, reported amounts, reset and host-local d
   store.reset()
   assert.deepEqual(limits(), { calls: 3, budget: 0.0000007, spend: null })
 })
+
+test('currency round-trip back to baseCurrency resets unitsPerBase to 1 without FX drift', async t => {
+  const { createConfigStore } = await import('../src/config.js')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fx-rt-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const configFile = path.join(dir, 'config.json')
+  const statsFile = path.join(dir, 'stats.json')
+  const open = () => {
+    const config = createConfigStore({ configFile }, { warn() {} })
+    const stats = createStatsStore({ statsFile }, { getPricing: () => config.current, isDisposed: () => false, warn() {} })
+    return { config, stats }
+  }
+  const { config, stats } = open()
+  assert.equal(config.current.baseCurrency, '¥')
+  assert.equal(config.applyPatch({ priceInputPerM: 10, priceOutputPerM: 20 }).status, 200)
+  stats.reserve(variant, model).usage({ inputTokens: 1e6 })
+  assert.equal(stats.summary().today.spend, 10)
+  // Switch ¥ -> $ at 7.2, then back $ -> ¥ at a different rate 7.3
+  assert.equal(config.applyPatch({ currency: '$', usdCny: 7.2 }).status, 200)
+  assert.equal(config.current.baseCurrency, '¥')
+  assert.equal(config.applyPatch({ currency: '¥', usdCny: 7.3 }).status, 200)
+  assert.equal(config.current.unitsPerBase, 1)
+  assert.equal(stats.summary().today.spend, 10)
+  stats.flush()
+  const restored = open()
+  assert.equal(restored.config.current.baseCurrency, '¥')
+  assert.equal(restored.config.current.unitsPerBase, 1)
+  assert.equal(restored.stats.summary().today.spend, 10)
+})

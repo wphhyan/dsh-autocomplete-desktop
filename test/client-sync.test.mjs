@@ -566,26 +566,26 @@ const enabledKey = 'dsh-composer-autocomplete:enabled'
   cands[1].onClick()
   assert.ok(view.text('dsh-ca-ref-value').includes('deepseek/deepseek-v4.1'))
   assert.ok(view.text('dsh-ca-ref-value').includes('$0.4'))
-  // Apply the selected candidate into the editable general price drafts.
+  // Apply the selected candidate into the editable general price drafts in the active currency (¥ at fx=7.5: 0.4*7.5=3, 0.8*7.5=6).
   view.byClass('dsh-ca-ref-apply').onClick()
-  assert.equal(view.field('input').value, '0.4')
-  assert.equal(view.field('output').value, '0.8')
-  assert.equal(view.action('$')['aria-checked'], true)
-  assert.equal(view.action('¥')['aria-checked'], false)
-  // Switching to yuan converts the drafts at the live rate from /fx (0.4*7.5=3, 0.8*7.5=6).
-  view.action('¥').onClick()
-  assert.ok(await waitFor(() => view.field('input').value === '3' && view.field('output').value === '6'), 'yuan conversion applied')
+  assert.equal(view.field('input').value, '3')
+  assert.equal(view.field('output').value, '6')
   assert.equal(view.action('¥')['aria-checked'], true)
-  assert.match(view.text('dsh-ca-fx-info'), /fxRateLabel: 1 USD = 7\.5 CNY/)
+  assert.equal(view.action('$')['aria-checked'], false)
+  // Switching to dollar converts the drafts at the live rate from /fx (3/7.5=0.4, 6/7.5=0.8).
   view.action('$').onClick()
-  assert.ok(await waitFor(() => view.field('input').value === '0.4' && view.field('output').value === '0.8'), 'dollar conversion restored')
+  assert.ok(await waitFor(() => view.field('input').value === '0.4' && view.field('output').value === '0.8'), 'dollar conversion applied')
   assert.equal(view.action('$')['aria-checked'], true)
+  assert.match(view.text('dsh-ca-fx-info'), /fxRateLabel: 1 USD = 7\.5 CNY/)
+  view.action('¥').onClick()
+  assert.ok(await waitFor(() => view.field('input').value === '3' && view.field('output').value === '6'), 'yuan conversion restored')
+  assert.equal(view.action('¥')['aria-checked'], true)
   // No match keeps the price inputs editable and explains manual entry.
   view.byClass('dsh-ca-ref-query').onChange({ target: { value: 'zzz-no-such-model' } })
   view.debounce()
   assert.ok(await waitFor(() => view.text('dsh-ca-ref-value').includes('refPriceNoMatch')), 'manual hint after no match')
   assert.equal(view.candidates().length, 0)
-  assert.equal(view.field('input').value, '0.4')
+  assert.equal(view.field('input').value, '3')
   // Enter searches immediately and cancels the pending debounce timer.
   view.byClass('dsh-ca-ref-query').onChange({ target: { value: 'auto DeepSeek-V4.1 flash 1214' } })
   assert.equal(view.hasDebounce(), true)
