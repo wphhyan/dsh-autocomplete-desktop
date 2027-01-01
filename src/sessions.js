@@ -70,8 +70,25 @@ export function createSessionManager({
     let st = states.get(sid)
     if (!st) {
       if (states.size >= 256) {
+        let victimKey = null
+        let victimAt = Infinity
+        let fallbackKey = null
+        let fallbackAt = Infinity
         for (const [key, old] of states) {
-          if (key !== sid && old.status !== 'generating') { states.delete(key); break }
+          if (key === sid || old.status === 'generating') continue
+          const at = Number(old.lastEventAt) || 0
+          if (!eventHub.has(key)) {
+            if (at < victimAt) { victimAt = at; victimKey = key }
+          } else if (at < fallbackAt) {
+            fallbackAt = at; fallbackKey = key
+          }
+        }
+        const evictKey = victimKey ?? fallbackKey
+        if (evictKey !== null) {
+          states.delete(evictKey)
+          pausedSessions.delete(evictKey)
+          presence.delete(evictKey)
+          if (!isPrivate(evictKey)) privacyRevisions.delete(evictKey)
         }
       }
       st = newState()
@@ -150,10 +167,22 @@ export function createSessionManager({
 
   function keyFor(st) {
     const keep = clampContextTurns(getContextTurns())
-    const picked = (Array.isArray(st.exchanges) ? st.exchanges : []).slice(-keep)
-    const meta = [String(keep), getMemoryEnabled() ? 'memory' : 'plain', String(memoryChars), String(memoryRounds)].join('\u0000')
+    const mem = getMemoryEnabled() ? 'memory' : 'plain'
+    const list = Array.isArray(st.exchanges) ? st.exchanges : []
+    const len = list.length
+    const last = list[len - 1]
+    const cached = st._keyCache
+    if (cached && cached.exchanges === list && cached.len === len && cached.last === last &&
+        cached.epoch === st.epoch && cached.keep === keep && cached.mem === mem &&
+        cached.memoryChars === memoryChars && cached.memoryRounds === memoryRounds) {
+      return cached.hash
+    }
+    const picked = list.slice(-keep)
+    const meta = [String(keep), mem, String(memoryChars), String(memoryRounds)].join('\u0000')
     const raw = meta + '\u0000' + picked.map((ex) => (ex.provenance || '') + '\u0001' + ex.user + '\u0001' + ex.assistant).join('\u0002')
-    return createHash('sha256').update(raw).digest('hex')
+    const hash = createHash('sha256').update(raw).digest('hex')
+    st._keyCache = { exchanges: list, len, last, epoch: st.epoch, keep, mem, memoryChars, memoryRounds, hash }
+    return hash
   }
 
   async function readSessionEvents(sid) {

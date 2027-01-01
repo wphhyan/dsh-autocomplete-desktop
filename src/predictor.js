@@ -67,6 +67,78 @@ export function createPredictor({
   getLearningEpoch, learningEnabled, variantKeyFor, nextId, notifySession, log, warn,
 }) {
   const activeTests = new Set()
+  let inFlightTest = null
+
+  async function runCandidateChain({
+    sessionModel, plan, timeoutMs, maxCandidates, deadline, signal,
+    input, system, isActive, onCandidate, onFallbackSkip, beforeStream, onUsage, onAttempt, onFailure,
+  }) {
+    const candidates = modelResolver.buildKnownCandidates(sessionModel)
+    let catalogLoaded = false
+    const minFallbackMs = timeoutMs >= 3000 ? 2500 : Math.floor(timeoutMs * 0.25)
+
+    for (let ci = 0; ci < maxCandidates; ci += 1) {
+      if (!isActive()) return { aborted: true }
+      if (ci > 0 && deadline - Date.now() < minFallbackMs) {
+        onFallbackSkip?.()
+        break
+      }
+      if (ci >= candidates.length) {
+        if (catalogLoaded) break
+        catalogLoaded = true
+        onCandidate?.(null)
+        const more = await modelResolver.loadFallbackCandidates(candidates, deadline, signal, sessionModel)
+        if (!isActive()) return { aborted: true }
+        for (const cand of more) if (candidates.length < 4) candidates.push(cand)
+        if (ci >= candidates.length) break
+      }
+      const cand = candidates[ci]
+      onCandidate?.(cand)
+      try {
+        let requestedEffort
+        const call = await ctx.llm.prepareCall(
+          { provider: cand.provider, model: cand.model, maxTokens: maxOutputTokens },
+          signal,
+          (controls, model) => {
+            const effort = pickPredictionEffort(model?.reasoning?.efforts, plan.reasoningEffort)
+            requestedEffort = effort
+            return effort === undefined ? controls : { ...controls, reasoningEffort: effort }
+          },
+        )
+        if (!isActive()) return { aborted: true }
+        if (ci > 0 && deadline - Date.now() < minFallbackMs) break
+        const options = {
+          ...call.config,
+          messages: [{ role: 'user', content: [{ type: 'text', text: input }] }],
+          system,
+          signal,
+        }
+        if (beforeStream) {
+          const gate = beforeStream(cand, requestedEffort)
+          if (gate) return gate
+        }
+        onAttempt?.()
+        let raw = ''
+        let finish = null
+        for await (const chunk of call.stream(options)) {
+          if (chunk?.type === 'usage') onUsage?.(chunk.usage)
+          if (!isActive()) return { aborted: true }
+          if (chunk?.type === 'text-delta') raw += chunk.text || ''
+          else if (chunk?.type === 'finish') finish = chunk.reason
+        }
+        if (!isActive()) return { aborted: true }
+        if (finish && typeof finish === 'object' && finish.kind !== 'stop' && finish.kind !== 'max-tokens') {
+          onFailure(finish, cand)
+          continue
+        }
+        return { aborted: false, cand, raw, finish, candidateCount: candidates.length }
+      } catch (err) {
+        if (!isActive()) return { aborted: true }
+        onFailure(err, cand)
+      }
+    }
+    return { aborted: false, cand: null, candidateCount: candidates.length }
+  }
 
   async function generate(st, sid) {
     const token = Symbol('prediction')
@@ -187,114 +259,71 @@ export function createPredictor({
       const sessionModel = st.sessionModel ?? st.foldedModel
       const { provider, fallback } = configStore.current
       if (!sessionModel && provider === 'auto' && fallback !== 'any') return fail('NO_SESSION_MODEL')
-      const candidates = modelResolver.buildKnownCandidates(sessionModel)
-      let catalogLoaded = false
-      const minFallbackMs = timeoutMs >= 3000 ? 2500 : Math.floor(timeoutMs * 0.25)
-
-      for (let ci = 0; ci < maxCandidates; ci += 1) {
-        if (!isCurrent()) return
-        if (ci > 0 && deadline - Date.now() < minFallbackMs) {
-          warn('skipping fallback candidate due to low remaining timeout budget', { outcome: 'TIMEOUT', modelCalls })
-          break
-        }
-        if (ci >= candidates.length) {
-          if (catalogLoaded) break
-          catalogLoaded = true
-          currentCandidate = null
-          const more = await modelResolver.loadFallbackCandidates(candidates, deadline, signal, sessionModel)
-          if (!isCurrent()) return
-          for (const cand of more) if (candidates.length < 4) candidates.push(cand)
-          if (ci >= candidates.length) break
-        }
-        const cand = candidates[ci]
-        currentCandidate = cand
-        try {
-          let requestedEffort
-          const call = await ctx.llm.prepareCall(
-            { provider: cand.provider, model: cand.model, maxTokens: maxOutputTokens },
-            signal,
-            (controls, model) => {
-              const effort = pickPredictionEffort(model?.reasoning?.efforts, plan.reasoningEffort)
-              requestedEffort = effort
-              return effort === undefined ? controls : { ...controls, reasoningEffort: effort }
-            },
-          )
-          if (!isCurrent()) return
-          if (ci > 0 && deadline - Date.now() < minFallbackMs) break
-          const options = {
-            ...call.config,
-            messages: [{ role: 'user', content: [{ type: 'text', text: input }] }],
-            system,
-            signal,
-          }
-          let raw = ''
-          let finish = null
+      let ticket = null
+      const result = await runCandidateChain({
+        sessionModel, plan, timeoutMs, maxCandidates, deadline, signal,
+        input, system, isActive: isCurrent,
+        onCandidate: (cand) => { currentCandidate = cand },
+        onFallbackSkip: () => warn('skipping fallback candidate due to low remaining timeout budget', { outcome: 'TIMEOUT', modelCalls }),
+        beforeStream: (cand, requestedEffort) => {
           if (!sessions.isPresent(sid)) {
             sessions.cancelPending(st)
             if (!modelCalls) st.triedKey = ''
-            return
+            return { aborted: true }
           }
-          const ticket = statsStore.reserve(variant, cand, requestedEffort)
-          if (ticket.error) return fail(ticket.error, cand)
+          ticket = statsStore.reserve(variant, cand, requestedEffort)
+          if (ticket.error) { fail(ticket.error, cand); return { aborted: true } }
           group = ticket.group
-          modelCalls += 1
-          for await (const chunk of call.stream(options)) {
-            // A provider may still return usage for an already dispatched,
-            // cancelled call. The ticket rejects reports after a stats reset.
-            if (chunk?.type === 'usage') ticket.usage(chunk.usage)
-            if (!isCurrent()) return
-            if (chunk?.type === 'text-delta') raw += chunk.text || ''
-            else if (chunk?.type === 'finish') finish = chunk.reason
+          return null
+        },
+        onAttempt: () => { modelCalls += 1 },
+        // A provider may still return usage for an already dispatched,
+        // cancelled call. The ticket rejects reports after a stats reset.
+        onUsage: (u) => ticket?.usage(u),
+        onFailure: noteFailure,
+      })
+      if (result.aborted || !isCurrent()) return
+      if (result.cand) {
+        const { cand, raw, finish } = result
+        const parsed = classifyPrediction(raw, maxSuggestionChars)
+        st.resolved = { provider: cand.provider, model: cand.model, source: cand.source }
+        if (finish?.kind === 'max-tokens') return abstain('truncated')
+        if (parsed.abstained) return abstain(parsed.reason, parsed.filterRule)
+        const contextRule = matchContextFilter(parsed.text, st.exchanges, contextTurns)
+        if (contextRule) return abstain('filtered', contextRule)
+        st.token = null
+        const text = parsed.text
+        const createdAt = Date.now()
+        const day = localDayKey(createdAt)
+        const suggestion = { id: nextId(), text, createdAt, variant, day, resolved: st.resolved }
+        const previous = st.pendingChoice
+        if (previous && !previous.resolved) {
+          previous.resolved = true
+          if (!previous.accepted && previous.statsEpoch === statsStore.epoch) {
+            statsStore.recordDropped(previous.variantKey, previous.day, previous.group)
           }
-          if (!isCurrent()) return
-          if (finish && typeof finish === 'object' && finish.kind !== 'stop' && finish.kind !== 'max-tokens') {
-            noteFailure(finish, cand)
-            continue
-          }
-          const parsed = classifyPrediction(raw, maxSuggestionChars)
-          st.resolved = { provider: cand.provider, model: cand.model, source: cand.source }
-          if (finish?.kind === 'max-tokens') return abstain('truncated')
-          if (parsed.abstained) return abstain(parsed.reason, parsed.filterRule)
-          const contextRule = matchContextFilter(parsed.text, st.exchanges, contextTurns)
-          if (contextRule) return abstain('filtered', contextRule)
-          st.token = null
-          const text = parsed.text
-          const createdAt = Date.now()
-          const day = localDayKey(createdAt)
-          const suggestion = { id: nextId(), text, createdAt, variant, day, resolved: st.resolved }
-          const previous = st.pendingChoice
-          if (previous && !previous.resolved) {
-            previous.resolved = true
-            if (!previous.accepted && previous.statsEpoch === statsStore.epoch) {
-              statsStore.recordDropped(previous.variantKey, previous.day, previous.group)
-            }
-          }
-          st.suggestion = suggestion
-          // An asynchronous Tab receipt may be lost or arrive after turn/start.
-          // Keep one in-memory reference until the next message to avoid
-          // training the user's style on a copy of our own suggestion.
-          st.offeredText = text
-          st.pendingChoice = {
-            startedAt, timing, group, shown: false, suggestionId: suggestion.id,
-            variantKey: variant, day, resolved: false, accepted: false, statsEpoch: generationStatsEpoch,
-            sampleEpoch, length: Array.from(text).length,
-          }
-          st.status = 'ready'
-          st.error = null
-          st.abstained = false
-          settle('PREDICTED')
-          if (timing.first === 'late') statsStore.mark(variant, day, 'late', null, group)
-          log('suggestion ready', { chars: Array.from(text).length, provider: cand.provider, model: cand.model, source: cand.source })
-          notifySession(sid)
-          break
-        } catch (err) {
-          if (!isCurrent()) return
-          noteFailure(err, cand)
         }
+        st.suggestion = suggestion
+        // An asynchronous Tab receipt may be lost or arrive after turn/start.
+        // Keep one in-memory reference until the next message to avoid
+        // training the user's style on a copy of our own suggestion.
+        st.offeredText = text
+        st.pendingChoice = {
+          startedAt, timing, group, shown: false, suggestionId: suggestion.id,
+          variantKey: variant, day, resolved: false, accepted: false, statsEpoch: generationStatsEpoch,
+          sampleEpoch, length: Array.from(text).length,
+        }
+        st.status = 'ready'
+        st.error = null
+        st.abstained = false
+        settle('PREDICTED')
+        if (timing.first === 'late') statsStore.mark(variant, day, 'late', null, group)
+        log('suggestion ready', { chars: Array.from(text).length, provider: cand.provider, model: cand.model, source: cand.source })
+        notifySession(sid)
+        return
       }
-      if (!isCurrent()) return
       if (failure) return fail(failure.code, failure.cand)
-      fail(candidates.length ? 'NO_RESULT' : 'NO_MODEL')
+      fail(result.candidateCount ? 'NO_RESULT' : 'NO_MODEL')
     } catch (err) {
       if (!isCurrent()) return
       fail(providerErrorCode(err), currentCandidate)
@@ -317,24 +346,35 @@ export function createPredictor({
     void generate(st, sid)
   }
 
-  async function testPrediction() {
-    const startedAt = Date.now()
-    if (configStore.readError) return { ok: false, error: configStore.readError, latencyMs: 0 }
+  function testPrediction() {
+    if (configStore.readError) return Promise.resolve({ ok: false, error: configStore.readError, latencyMs: 0 })
     if (!ctx.llm || typeof ctx.llm.prepareCall !== 'function') {
-      return { ok: false, error: 'LLM_UNAVAILABLE', latencyMs: 0 }
+      return Promise.resolve({ ok: false, error: 'LLM_UNAVAILABLE', latencyMs: 0 })
     }
     const config = configStore.current
     let sessionModel = null
     let latestEventAt = -1
-    for (const st of sessions.states.values()) {
+    for (const [sid, st] of sessions.states.entries()) {
+      if (sessions.isPrivate(sid)) continue
       const route = st.sessionModel ?? st.foldedModel
       if (!route) continue
       const at = Number(st.lastEventAt) || 0
       if (at >= latestEventAt) { latestEventAt = at; sessionModel = route }
     }
     if (!sessionModel && config.provider === 'auto' && config.fallback !== 'any') {
-      return { ok: false, error: 'NO_SESSION_MODEL', latencyMs: 0 }
+      return Promise.resolve({ ok: false, error: 'NO_SESSION_MODEL', latencyMs: 0 })
     }
+    const testKey = JSON.stringify([
+      config.provider, config.model, config.fallback, config.strategy,
+      config.reasoningEffort, config.timeoutMs, config.maxCandidates, sessionModel,
+    ])
+    if (inFlightTest && inFlightTest.key === testKey) return inFlightTest.promise
+    if (inFlightTest) {
+      try { inFlightTest.controller.abort() } catch { /* ignore */ }
+      inFlightTest = null
+    }
+
+    const startedAt = Date.now()
     const plan = predictionPlan(config, { user: '测试' }, 1, maxInputChars, false)
     const timeoutMs = Math.min(plan.timeoutMs, 15000)
     const maxCandidates = plan.maxCandidates
@@ -349,7 +389,7 @@ export function createPredictor({
     }, timeoutMs)
     const signal = controller.signal
     const isAlive = () => {
-      if (isDisposed() || timedOut) return false
+      if (isDisposed() || signal.aborted || timedOut) return false
       if (Date.now() < deadline) return true
       timedOut = true
       try { controller.abort() } catch { /* ignore */ }
@@ -371,53 +411,18 @@ export function createPredictor({
     }
     const probeInput = '【最近一轮对话】\n用户[手打]：请确认模型连接正常。\n助手：已收到，请说明下一步需要检查的内容。\n用户下一句（拿不准就只写 NO_PREDICTION）：'
     const system = predictionPrompt('', 'zh', true)
-    try {
-      const candidates = modelResolver.buildKnownCandidates(sessionModel)
-      let catalogLoaded = false
-      const minFallbackMs = timeoutMs >= 3000 ? 2500 : Math.floor(timeoutMs * 0.25)
-      for (let ci = 0; ci < maxCandidates; ci += 1) {
-        if (!isAlive()) return testResultError(timedOut ? 'TIMEOUT' : 'PROVIDER_ERROR', currentCandidate)
-        if (ci > 0 && deadline - Date.now() < minFallbackMs) break
-        if (ci >= candidates.length) {
-          if (catalogLoaded) break
-          catalogLoaded = true
-          currentCandidate = null
-          const more = await modelResolver.loadFallbackCandidates(candidates, deadline, signal, sessionModel)
-          if (!isAlive()) return testResultError(timedOut ? 'TIMEOUT' : 'PROVIDER_ERROR', currentCandidate)
-          for (const cand of more) if (candidates.length < 4) candidates.push(cand)
-          if (ci >= candidates.length) break
-        }
-        const cand = candidates[ci]
-        currentCandidate = cand
-        try {
-          const call = await ctx.llm.prepareCall(
-            { provider: cand.provider, model: cand.model, maxTokens: maxOutputTokens },
-            signal,
-            (controls, model) => {
-              const effort = pickPredictionEffort(model?.reasoning?.efforts, plan.reasoningEffort)
-              return effort === undefined ? controls : { ...controls, reasoningEffort: effort }
-            },
-          )
-          if (!isAlive()) return testResultError(timedOut ? 'TIMEOUT' : 'PROVIDER_ERROR', cand)
-          if (ci > 0 && deadline - Date.now() < minFallbackMs) break
-          const options = {
-            ...call.config,
-            messages: [{ role: 'user', content: [{ type: 'text', text: probeInput }] }],
-            system,
-            signal,
-          }
-          let raw = ''
-          let finish = null
-          for await (const chunk of call.stream(options)) {
-            if (!isAlive()) return testResultError(timedOut ? 'TIMEOUT' : 'PROVIDER_ERROR', cand)
-            if (chunk?.type === 'text-delta') raw += chunk.text || ''
-            else if (chunk?.type === 'finish') finish = chunk.reason
-          }
-          if (!isAlive()) return testResultError(timedOut ? 'TIMEOUT' : 'PROVIDER_ERROR', cand)
-          if (finish && typeof finish === 'object' && finish.kind !== 'stop' && finish.kind !== 'max-tokens') {
-            noteFailure(finish, cand)
-            continue
-          }
+
+    const promise = (async () => {
+      try {
+        const result = await runCandidateChain({
+          sessionModel, plan, timeoutMs, maxCandidates, deadline, signal,
+          input: probeInput, system, isActive: isAlive,
+          onCandidate: (cand) => { currentCandidate = cand },
+          onFailure: noteFailure,
+        })
+        if (result.aborted || !isAlive()) return testResultError(timedOut ? 'TIMEOUT' : 'PROVIDER_ERROR', currentCandidate)
+        if (result.cand) {
+          const { cand, raw, finish } = result
           const parsed = classifyPrediction(raw, maxSuggestionChars)
           const abstained = finish?.kind === 'max-tokens' || parsed.abstained
           return {
@@ -427,25 +432,26 @@ export function createPredictor({
             resolved: { provider: cand.provider, model: cand.model, source: cand.source },
             preview: abstained ? null : parsed.text,
           }
-        } catch (err) {
-          if (!isAlive()) return testResultError(timedOut ? 'TIMEOUT' : 'PROVIDER_ERROR', cand)
-          noteFailure(err, cand)
         }
+        if (failure) return testResultError(failure.code, failure.cand)
+        return testResultError(result.candidateCount ? 'NO_RESULT' : 'NO_MODEL')
+      } catch (err) {
+        return testResultError(timedOut ? 'TIMEOUT' : providerErrorCode(err), currentCandidate)
+      } finally {
+        clearTimeout(timer)
+        activeTests.delete(controller)
+        if (inFlightTest?.controller === controller) inFlightTest = null
       }
-      if (!isAlive()) return testResultError(timedOut ? 'TIMEOUT' : 'PROVIDER_ERROR', currentCandidate)
-      if (failure) return testResultError(failure.code, failure.cand)
-      return testResultError(candidates.length ? 'NO_RESULT' : 'NO_MODEL')
-    } catch (err) {
-      return testResultError(timedOut ? 'TIMEOUT' : providerErrorCode(err), currentCandidate)
-    } finally {
-      clearTimeout(timer)
-      activeTests.delete(controller)
-    }
+    })()
+
+    inFlightTest = { key: testKey, controller, promise }
+    return promise
   }
 
   function dispose() {
     for (const ctrl of activeTests) { try { ctrl.abort() } catch { /* ignore */ } }
     activeTests.clear()
+    inFlightTest = null
   }
 
   return { generate, maybeGenerate, testPrediction, dispose }
