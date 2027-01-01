@@ -63,6 +63,7 @@ export function subscribeSession({
       if (!j?.ok) throw new Error('Invalid session response')
       nextDelay = applyPayload(j)
       resetPollBackoff()
+      sseBackoffMs = Math.min(sseBackoffMs, 10000)
     } catch {
       // Do not leave last round's text actionable while disconnected.
       if (ctrl === request && active() && generation === state.generation && !es) {
@@ -120,10 +121,22 @@ export function subscribeSession({
     if (isHidden()) return
     if (!connectSse()) void tick()
   }
-  owner.refresh = () => {
-    if (!es || !active() || isHidden()) return
-    clear()
+  owner.refresh = (invalidate = false) => {
+    if (!active() || isHidden()) return
+    if (invalidate) clear()
+    sseRetryAt = 0
+    if (timer) { clearTimeout(timer); timer = null }
     if (!connectSse()) void tick()
+  }
+  const onOnline = () => {
+    if (!active() || isHidden()) return
+    sseRetryAt = 0
+    sseBackoffMs = 5000
+    resetPollBackoff()
+    if (!es) {
+      if (timer) { clearTimeout(timer); timer = null }
+      startTransport()
+    }
   }
   const onVisibility = () => {
     if (!active()) return
@@ -132,6 +145,7 @@ export function subscribeSession({
       interrupted()
       clear()
     } else {
+      sseBackoffMs = 5000
       if (timer) { clearTimeout(timer); timer = null }
       startTransport()
     }
@@ -139,10 +153,16 @@ export function subscribeSession({
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     document.addEventListener('visibilitychange', onVisibility)
   }
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('online', onOnline)
+  }
   startTransport()
   return () => {
     if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
       document.removeEventListener('visibilitychange', onVisibility)
+    }
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('online', onOnline)
     }
     closeSse()
     if (pollOwners.get(sid) === owner) {

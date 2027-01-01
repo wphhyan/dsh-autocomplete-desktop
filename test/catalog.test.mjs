@@ -431,3 +431,40 @@ test('an expired scan stops scheduling more providers without losing fast result
   held.resolve([{ id: 'late' }])
   assert.equal((await resolver.listAvailableModels()).length, 4)
 })
+
+test('explicit pinned model with fallback=any loads cross-provider candidates and strict returns none', async () => {
+  let fallback = 'any'
+  const resolver = createModelResolver({
+    llm: {
+      listProviders: async () => [{ id: 'primary' }, { id: 'backup' }],
+      listModels: async (id) => id === 'primary'
+        ? [{ id: 'primary-chat', name: 'Primary Chat' }]
+        : [{ id: 'backup-flash', name: 'Backup Flash' }],
+    },
+  }, () => ({ provider: 'primary', model: 'primary-chat', fallback }))
+
+  const existing = [{ provider: 'primary', model: 'primary-chat', source: 'config' }]
+  const anyFallback = await resolver.loadFallbackCandidates(existing, Date.now() + 1500, null, null)
+  assert.deepEqual(anyFallback, [{ provider: 'backup', model: 'backup-flash', source: 'catalog' }])
+
+  fallback = 'strict'
+  const strictFallback = await resolver.loadFallbackCandidates(existing, Date.now() + 1500, null, null)
+  assert.deepEqual(strictFallback, [])
+})
+
+test('catalog ranking penalizes o1/o3/o4/r1 reasoning models behind non-reasoning fast models', async () => {
+  const resolver = createModelResolver({
+    llm: {
+      listProviders: async () => [{ id: 'p' }],
+      listModels: async () => [
+        { id: 'o1-mini', name: 'o1-mini' },
+        { id: 'o3-mini', name: 'o3-mini' },
+        { id: 'deepseek-r1', name: 'DeepSeek R1' },
+        { id: 'gpt-4o-mini', name: 'GPT-4o Mini' },
+      ],
+    },
+  }, () => ({ provider: 'auto', model: 'auto', fallback: 'any' }))
+
+  const list = await resolver.listAvailableModels()
+  assert.equal(list[0].id, 'gpt-4o-mini')
+})

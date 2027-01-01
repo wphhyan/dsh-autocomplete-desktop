@@ -29,7 +29,7 @@ function catalogScore(item) {
   if (/(embed|rerank|moderation|whisper|tts|speech|audio|realtime|image|video|dall|flux|sora|imagen)/.test(text)) return -1000
   if (/(flash|mini|lite|light|small|haiku|nano|turbo|instant|fast)/.test(text)) score += 30
   if (/(^|[^a-z])chat([^a-z]|$)/.test(text)) score += 12
-  if (/(reason|thinking|pro\b|opus|max\b|ultra)/.test(text)) score -= 12
+  if (/(reason|thinking|pro\b|opus|max\b|ultra|(?:^|[^a-z])(?:o1|o3|o4|r1)(?:[-_]|$))/.test(text)) score -= 12
   if (item.provider === 'deepseek-account') score += 4
   return score
 }
@@ -217,13 +217,12 @@ export function createModelResolver(ctx, getActiveModel) {
     if (existing.length && fallback === 'strict') return []
     // A missing primary is not permission to send a transcript to the
     // highest-scoring provider. Also scope model-only overrides to this route.
-    const provider = autoP ? (fallback === 'any' ? null : sessionModel?.provider) : activeProvider
+    const provider = fallback === 'any' ? null : (autoP ? sessionModel?.provider : activeProvider)
     if (!provider && fallback !== 'any') return []
     const seen = new Set(existing.map((c) => c.provider + '\u0000' + c.model))
-    if (!autoP && !autoM && fallback !== 'same') return []
     const catalog = await loadModelCatalog(deadline, signal, false, provider)
     const ranked = catalog
-      .filter((m) => (!provider || m.provider === provider) && (autoM || m.id === activeModel || (!autoP && fallback === 'same')))
+      .filter((m) => (!provider || m.provider === provider) && (autoM || m.id === activeModel || fallback === 'any' || (!autoP && fallback === 'same')))
       .filter((m) => catalogScore(m) > -1000)
       .sort((a, b) => catalogScore(b) - catalogScore(a))
     const out = []

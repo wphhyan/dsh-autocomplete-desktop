@@ -530,7 +530,7 @@ window.__ModuleLoader__.load({
         })
         if (patch.personalization !== undefined || modelChanged) {
           receiveSettings(j)
-          refreshStreams()
+          refreshStreams(true)
         }
         configSavedTimer = setTimeout(() => {
           configSavedTimer = null
@@ -563,7 +563,7 @@ window.__ModuleLoader__.load({
         const j = await res.json()
         if (!res.ok || !j?.ok || !j.preferences) throw new Error()
         patchConfigUi({ preferences: j.preferences, resetNotice: 'preferencesCleared' })
-        refreshStreams()
+        refreshStreams(true)
       } catch {
         patchConfigUi({ resetNotice: 'preferencesResetFailed' })
       } finally {
@@ -736,8 +736,8 @@ window.__ModuleLoader__.load({
       return matches()
     }
 
-    const refreshStreams = () => {
-      for (const owner of pollOwners.values()) owner.refresh?.()
+    const refreshStreams = (invalidate = false) => {
+      for (const owner of pollOwners.values()) owner.refresh?.(invalidate)
     }
     function updateSyncStatus() {
       const syncFailed = [...pendingSettings.values()].some(entry => entry.failed)
