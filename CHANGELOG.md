@@ -2,6 +2,16 @@
 
 本项目基于 [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)（`v0.8.3`，MITNC-1.0）维护演进。
 
+## [2.4.1]
+
+本版支持 `Ctrl/Alt/⌘ + →` 连续多次逐段采纳，并补充中英文新用户快速上手 FAQ。
+
+### 新增与优化
+
+- 扩展 `Ctrl/Alt/⌘ + →` 为渐进式多段采纳：在草稿末尾连续按键可按分句/短语逐段追加剩余建议且不重复上报采纳回执；光标移至草稿中间或人工改写后自动让回系统原生移动，清空草稿仍可正常撤回。
+- 在 `README.md` 与 `README.en.md` 新增面向新用户的常见问题（FAQ）章节并同步快捷键说明。
+- 将历史测试文件 `test/privacy-pricing.test.mjs` 重命名为 `test/privacy-security.test.mjs`。
+
 ## [2.4.0]
 
 本版大幅精简架构与设置界面，新增半句采纳、模型一键测试连接、规则过滤明细、密钥脱敏拦截计数与纯数字统计 JSON 导出，并全面更新中英文文档与演示截图。
