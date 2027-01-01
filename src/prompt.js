@@ -3,7 +3,7 @@
  * parsing, and post-generation safety/intent filters. Zero external deps.
  */
 
-import { redactSecrets } from './privacy.js'
+import { redactSecretsWithCount } from './privacy.js'
 import {
   assistantGist,
   countChars,
@@ -388,29 +388,41 @@ function buildMemoryBlock(older, { memoryEnabled, memoryChars, memoryRounds, lan
 }
 
 function redactExchange(ex, enabled) {
-  if (!enabled || !ex || typeof ex !== 'object') return ex
-  const copy = { ...ex, user: redactSecrets(ex.user), assistant: redactSecrets(ex.assistant) }
+  if (!enabled || !ex || typeof ex !== 'object') return { exchange: ex, redactions: 0 }
+  const u = redactSecretsWithCount(ex.user)
+  const a = redactSecretsWithCount(ex.assistant)
+  let redactions = u.count + a.count
+  const copy = { ...ex, user: u.text, assistant: a.text }
   // Fragment boundaries can split a credential from its label. Never
   // reconstruct a masked sentence from the original provenance spans.
   if (copy.user !== ex.user) {
     delete copy.provenanceDetail
-    return copy
+    return { exchange: copy, redactions }
   }
   if (ex.provenanceDetail && Array.isArray(ex.provenanceDetail.segments)) {
     copy.provenanceDetail = {
       ...ex.provenanceDetail,
-      segments: ex.provenanceDetail.segments.map(s => ({ ...s, text: redactSecrets(s.text) })),
+      segments: ex.provenanceDetail.segments.map(s => {
+        const seg = redactSecretsWithCount(s.text)
+        redactions += seg.count
+        return { ...s, text: seg.text }
+      }),
     }
   }
-  return copy
+  return { exchange: copy, redactions }
 }
 
 export function buildPredictionInput(exchanges, { contextTurns, maxInputChars, memoryEnabled, memoryChars, memoryRounds, redactSecrets: redactEnabled = true }) {
   const rawAll = Array.isArray(exchanges) ? exchanges : []
   const needed = memoryEnabled ? rawAll : rawAll.slice(-contextTurns)
-  const all = redactEnabled ? needed.map(ex => redactExchange(ex, true)) : needed
+  let redactions = 0
+  const all = redactEnabled ? needed.map(ex => {
+    const res = redactExchange(ex, true)
+    redactions += res.redactions
+    return res.exchange
+  }) : needed
   const picked = all.slice(-contextTurns)
-  if (!picked.length) return { input: '', lang: 'zh' }
+  if (!picked.length) return { input: '', lang: 'zh', redactions: 0 }
   const lang = detectPrimaryLanguage(picked)
   const isEn = lang !== 'zh'
   const header = isEn
@@ -445,5 +457,5 @@ export function buildPredictionInput(exchanges, { contextTurns, maxInputChars, m
   })
   const recent = render(questions, answers)
   const memory = buildMemoryBlock(all.slice(0, -contextTurns), { memoryEnabled, memoryChars, memoryRounds, lang })
-  return { input: memory ? memory + '\n' + recent : recent, lang }
+  return { input: memory ? memory + '\n' + recent : recent, lang, redactions }
 }

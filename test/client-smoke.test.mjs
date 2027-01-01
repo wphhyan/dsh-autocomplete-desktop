@@ -1013,7 +1013,7 @@ assert.ok(fetchLog.filter(f => f.url.includes('/suggestion?')).every(f => !f.url
     }
     if (u === '/composer-autocomplete/stats') {
       const today = {
-        date: '2027-01-01', predictions: 3, dispatched: 3,
+        date: '2027-01-01', predictions: 3, dispatched: 3, redactions: 2,
         outcomes: { PREDICTED: 1, ABSTAIN: 2, TIMEOUT: 0, ERROR: 0 },
         quality: {
           resolved: 0, accepted: 0, effective: 0, rewritten: 0, unmeasured: 0,
@@ -1025,7 +1025,7 @@ assert.ok(fetchLog.filter(f => f.url.includes('/suggestion?')).every(f => !f.url
         },
         tokens: { input: 100, output: 20, cacheRead: 0, cacheWrite: 0, callsWithUsage: 1 },
       }
-      return { ok: true, json: async () => ({ ok: true, persistent: true, promptVersion: 'V2.8', today, totals: today, models: [], variants: [] }) }
+      return { ok: true, json: async () => ({ ok: true, persistent: true, promptVersion: 'V2.8', today, totals: today, models: [], variants: [], storage: { internalSecret: 'drop-me' } }) }
     }
     return baseFetch(url, init)
   }
@@ -1071,6 +1071,35 @@ assert.ok(fetchLog.filter(f => f.url.includes('/suggestion?')).every(f => !f.url
     const filterLine = findNodes(tree1, n => n.props?.className === 'dsh-ca-filter-rules')[0]
     assert.ok(filterLine, 'filterRules breakdown rendered when filtered > 0')
     assert.match(flatText(filterLine), /:filterRuleTitle.*:filterRule_speaker_prefix 1.*:filterRule_intent_conflict 1/)
+
+    const redactionsNote = findNodes(tree1, n => n.props?.className === 'dsh-ca-redactions-note')[0]
+    assert.ok(redactionsNote, 'redactions note rendered when redactions > 0')
+    assert.match(flatText(redactionsNote), /:statsRedactions.*2/)
+    assert.ok(flatText(tree1).includes(':statsRedactions'), 'stats grid includes statsRedactions label')
+
+    const exportBtn = () => findNodes(render(settingsReg.component, {}).tree, n => n.type === 'button' && n.props?.className?.includes('dsh-ca-stats-export'))[0]
+    assert.ok(exportBtn(), 'stats export button present')
+    assert.equal(flatText(exportBtn()), 'composer-autocomplete:statsExport')
+    const { buildSanitizedStatsExport } = await import('../client/stats.js')
+    const exported = buildSanitizedStatsExport({
+      promptVersion: 'V2.8',
+      storage: { readError: null, internalNote: 'MUST_NOT_LEAK' },
+      prompt: 'SECRET_PROMPT',
+      today: { date: '2027-01-01', predictions: 3, redactions: 2, prompt: 'NOPE', quality: { resolved: 1, filterRules: { speaker_prefix: 1 } }, tokens: { input: 100 } },
+      totals: { predictions: 3, redactions: 2 },
+      variants: [{ key: 'turns=3;memory=on;prompt=V2.8', predictions: 3, redactions: 2, extra: 'NOPE' }],
+      models: [{ key: 'abcd1234abcd1234', label: 'p/m · low', dispatched: 3, redactions: 2, extra: 'NOPE' }],
+    })
+    assert.equal(exported.schemaVersion, 1)
+    assert.equal('storage' in exported, false)
+    assert.equal('prompt' in exported, false)
+    assert.equal('prompt' in exported.today, false)
+    assert.equal(exported.today.redactions, 2)
+    assert.equal(exported.today.quality.filterRules.speaker_prefix, 1)
+    assert.equal('extra' in exported.variants[0], false)
+    assert.equal('extra' in exported.models[0], false)
+    exportBtn().props.onClick()
+    assert.equal(flatText(exportBtn()), 'composer-autocomplete:statsExported')
 
     const testBtn = () => findNodes(render(settingsReg.component, {}).tree, n => n.type === 'button' && n.props?.className?.includes('dsh-ca-model-test'))[0]
     assert.ok(testBtn(), 'model test button present')

@@ -37,7 +37,7 @@ function intConst(source, name) {
 }
 
 test('settings navigation and disclosure labels exist in both locales', () => {
-  for (const key of ['settingsGroup', 'modelGroup', 'qualityNav', 'jumpNav', 'detailsTitle', 'statsVariants']) {
+  for (const key of ['settingsGroup', 'modelGroup', 'qualityNav', 'jumpNav', 'detailsTitle', 'statsVariants', 'statsRedactions', 'statsExport', 'statsExportTitle', 'statsExported']) {
     assert.ok(ZH[key] && EN[key], key)
   }
 })

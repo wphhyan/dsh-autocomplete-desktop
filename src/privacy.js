@@ -24,14 +24,26 @@ const URI_CREDENTIALS = /(\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|r
 const BEARER = /(\bBearer\s+)[A-Za-z0-9._~+/=-]{16,}/gi
 const KEY_VALUE = /(\b(?:api[_-]?key|apikey|access[_-]?token|auth[_-]?token|secret[_-]?key|client[_-]?secret|password|passwd)\b"?\s*[:=]\s*["']?)[^\s"',;]{12,}/gi
 
-export function redactSecrets(text) {
+export function redactSecretsWithCount(text) {
   let s = String(text ?? '')
-  if (!s) return ''
-  s = s.replace(PEM_BLOCK, REPLACEMENT).replace(PEM_ONE_LINE, REPLACEMENT)
-  s = s.replace(JWT, REPLACEMENT)
-  for (const re of PREFIXED_TOKENS) s = s.replace(re, REPLACEMENT)
-  s = s.replace(URI_CREDENTIALS, `$1${REPLACEMENT}$2`)
-  s = s.replace(BEARER, `$1${REPLACEMENT}`)
-  s = s.replace(KEY_VALUE, `$1${REPLACEMENT}`)
-  return s
+  if (!s) return { text: '', count: 0 }
+  let count = 0
+  const mask = (re, repl) => {
+    s = s.replace(re, (...args) => {
+      count += 1
+      return typeof repl === 'function' ? repl(...args) : repl
+    })
+  }
+  mask(PEM_BLOCK, REPLACEMENT)
+  mask(PEM_ONE_LINE, REPLACEMENT)
+  mask(JWT, REPLACEMENT)
+  for (const re of PREFIXED_TOKENS) mask(re, REPLACEMENT)
+  mask(URI_CREDENTIALS, (_m, p1, p2) => `${p1}${REPLACEMENT}${p2}`)
+  mask(BEARER, (_m, p1) => `${p1}${REPLACEMENT}`)
+  mask(KEY_VALUE, (_m, p1) => `${p1}${REPLACEMENT}`)
+  return { text: s, count }
+}
+
+export function redactSecrets(text) {
+  return redactSecretsWithCount(text).text
 }

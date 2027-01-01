@@ -174,6 +174,10 @@ const ZH = {
   filterRule_intent_conflict: '意图冲突',
   filterRule_echo_repeat: '复读旧建议',
   filterRule_structural: '格式超限',
+  statsRedactions: '密钥脱敏拦截',
+  statsExport: '导出统计 JSON',
+  statsExportTitle: '导出脱敏后的纯数字统计摘要（不含任何对话或提示词内容）',
+  statsExported: '已导出统计 JSON',
 }
 
 const EN = {
@@ -347,6 +351,10 @@ const EN = {
   filterRule_intent_conflict: 'Intent conflict',
   filterRule_echo_repeat: 'Echo repeat',
   filterRule_structural: 'Format/length',
+  statsRedactions: 'Secrets redacted',
+  statsExport: 'Export JSON',
+  statsExportTitle: 'Download numeric-only statistics summary (no prompts or chat text)',
+  statsExported: 'Stats JSON exported',
 }
 return { ZH, EN }
 })()
@@ -588,9 +596,58 @@ return { subscribeSession }
 })()
 
 // client/stats.js
-const { renderStats } = (() => {
+const { renderStats, buildSanitizedStatsExport } = (() => {
+function buildSanitizedStatsExport(liveStats) {
+  if (!liveStats || typeof liveStats !== 'object') return null
+  const numKeys = [
+    'displayRate', 'callsPer1000Shown', 'displaySaved', 'shown', 'tabs', 'unseen', 'dispatched',
+    'displayP50', 'displayP95', 'predictions', 'modelCalls', 'abstainRate', 'timeoutRate', 'errorRate',
+    'acceptedUnchanged', 'acceptedEdited', 'ignored', 'dropped', 'resolved',
+    'adoptionRate', 'unchangedRate', 'editedRate', 'ignoredRate', 'savedChars', 'avgLatencyMs', 'redactions',
+  ]
+  const pickBucket = (row, extraKeys = []) => {
+    if (!row || typeof row !== 'object') return null
+    const out = {}
+    for (const k of extraKeys) if (typeof row[k] === 'string') out[k] = row[k]
+    for (const k of numKeys) if (k in row) out[k] = row[k]
+    if (row.outcomes && typeof row.outcomes === 'object') {
+      out.outcomes = {}
+      for (const k of ['PREDICTED', 'ABSTAIN', 'TIMEOUT', 'ERROR']) out.outcomes[k] = Number(row.outcomes[k]) || 0
+    }
+    if (row.tokens && typeof row.tokens === 'object') {
+      out.tokens = {}
+      for (const k of ['input', 'output', 'cacheRead', 'cacheWrite', 'callsWithUsage']) out.tokens[k] = Number(row.tokens[k]) || 0
+    }
+    if (row.quality && typeof row.quality === 'object') {
+      const q = row.quality
+      out.quality = {}
+      for (const k of ['resolved', 'effective', 'accepted', 'rewritten', 'unmeasured', 'retainedChars', 'effectiveRate', 'rewriteRate', 'meanRetention', 'onTime', 'late', 'timingSamples', 'onTimeRate', 'predictions', 'classified']) {
+        if (k in q) out.quality[k] = q[k]
+      }
+      if (q.reasons && typeof q.reasons === 'object') {
+        out.quality.reasons = {}
+        for (const k of ['local', 'model', 'filtered', 'empty', 'truncated']) out.quality.reasons[k] = Number(q.reasons[k]) || 0
+      }
+      if (q.filterRules && typeof q.filterRules === 'object') {
+        out.quality.filterRules = {}
+        for (const [k, v] of Object.entries(q.filterRules)) out.quality.filterRules[k] = Number(v) || 0
+      }
+    }
+    return out
+  }
+  return {
+    schemaVersion: 1,
+    exportedAt: new Date().toISOString(),
+    promptVersion: liveStats.promptVersion ?? null,
+    today: pickBucket(liveStats.today, ['date']),
+    totals: pickBucket(liveStats.totals),
+    variants: Array.isArray(liveStats.variants) ? liveStats.variants.map(v => pickBucket(v, ['key'])).filter(Boolean) : [],
+    models: Array.isArray(liveStats.models) ? liveStats.models.map(m => pickBucket(m, ['key', 'label'])).filter(Boolean) : [],
+  }
+}
+
 function renderStats({
-  React, t, ui, liveStats, statsError, SETTINGS_STYLE, VARIANT_KEY_RE, setStatsScope, onReset,
+  React, t, ui, liveStats, statsError, SETTINGS_STYLE, VARIANT_KEY_RE, setStatsScope, onReset, onExport,
 }) {
   const h = React.createElement
   // ---- prediction quality panel (today + per-variant breakdown) ----
@@ -650,6 +707,8 @@ function renderStats({
           return h('p', { className: 'dsh-ca-filter-rules', style: mutedText },
             t('filterRuleTitle') + '：' + items.map(([k, n]) => t('filterRule_' + k) + ' ' + n).join(' · '))
         })(),
+        (activeBucket.redactions || 0) > 0 && h('p', { className: 'dsh-ca-redactions-note', style: mutedText },
+          t('statsRedactions') + '：' + activeBucket.redactions),
         liveStats.models?.length > 0 && h('details', { style: { marginBottom: 12 } },
           h('summary', { style: { cursor: 'pointer' } }, t('modelTitle')),
           liveStats.models.some(m => /^#[a-f0-9]{8}$/.test(m.label)) && h('p', { style: mutedText }, t('modelAliasHint')),
@@ -682,6 +741,7 @@ function renderStats({
           statCell('unseen', t('unseen'), String(activeBucket.unseen || 0)),
           statCell('retained', t('retained'), activeBucket.shown ? (100 * activeBucket.displaySaved / activeBucket.shown).toFixed(1) : '—'),
           statCell('delay', t('displayDelay'), fmtMs(activeBucket.displayP50) + ' / ' + fmtMs(activeBucket.displayP95)),
+          statCell('redactions', t('statsRedactions'), String(activeBucket.redactions || 0)),
         ),
         h('div', { style: mutedText },
           t('statsOutcomeSuccess') + ' ' + (outcomes.PREDICTED || 0) + ' · ' +
@@ -720,13 +780,21 @@ function renderStats({
         style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap', borderTop: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.25))', marginTop: '12px', padding: '10px 0 12px' },
       },
         h('span', { style: { ...mutedText, fontSize: '11px', lineHeight: '16px', flex: '1 1 240px', minWidth: 0 } }, t('statsHint')),
-        !liveStats?.storage?.readError && h('button', {
-          type: 'button', className: 'dsh-ca-stats-reset',
-          'data-armed': ui.resetArmed ? '1' : undefined,
-          title: t('statsResetTitle'),
-          onClick: onReset,
-          style: { flex: 'none', padding: '4px 10px', border: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.32))', borderRadius: '8px', background: 'transparent', color: 'var(--dsw-alias-label-secondary, inherit)', font: 'inherit', fontSize: '12px', lineHeight: '18px', cursor: 'pointer' },
-        }, ui.resetArmed ? t('statsResetConfirm') : t('statsReset')),
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flex: 'none' } },
+          h('button', {
+            type: 'button', className: 'dsh-ca-stats-export',
+            title: t('statsExportTitle'),
+            onClick: onExport,
+            style: { flex: 'none', padding: '4px 10px', border: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.32))', borderRadius: '8px', background: 'transparent', color: 'var(--dsw-alias-label-secondary, inherit)', font: 'inherit', fontSize: '12px', lineHeight: '18px', cursor: 'pointer' },
+          }, ui.exported ? t('statsExported') : t('statsExport')),
+          !liveStats?.storage?.readError && h('button', {
+            type: 'button', className: 'dsh-ca-stats-reset',
+            'data-armed': ui.resetArmed ? '1' : undefined,
+            title: t('statsResetTitle'),
+            onClick: onReset,
+            style: { flex: 'none', padding: '4px 10px', border: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.32))', borderRadius: '8px', background: 'transparent', color: 'var(--dsw-alias-label-secondary, inherit)', font: 'inherit', fontSize: '12px', lineHeight: '18px', cursor: 'pointer' },
+          }, ui.resetArmed ? t('statsResetConfirm') : t('statsReset')),
+        ),
       ),
     )
   }
@@ -759,7 +827,7 @@ function renderStats({
     ...(statsNotes.length ? [h('p', { key: 'stats-notes', className: 'dsh-ca-note', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-state-error-primary, #c0392b)' } }, statsNotes.join(' · '))] : []),
   )
 }
-return { renderStats }
+return { renderStats, buildSanitizedStatsExport }
 })()
 
 // client/ghost.js
@@ -1153,7 +1221,7 @@ function makeSettings({
   loadStatsView, loadConfigView, loadModelsView, saveRuntimeConfig, editField,
   testModelConnection, formatPredictionError,
   recoverStorage, resetPreferences, retrySettings,
-  setStatsScope, armStatsReset, disarmStatsReset, requestStatsReset,
+  setStatsScope, armStatsReset, disarmStatsReset, requestStatsReset, exportStatsJson,
   patchConfigUi, clearPreferenceResetTimer,
 }) {
   const h = React.createElement
@@ -1263,7 +1331,7 @@ function makeSettings({
     }
 
     const statsSection = renderStats({
-      React, t, ui, liveStats, statsError, SETTINGS_STYLE, VARIANT_KEY_RE, setStatsScope, onReset,
+      React, t, ui, liveStats, statsError, SETTINGS_STYLE, VARIANT_KEY_RE, setStatsScope, onReset, onExport: exportStatsJson,
     })
 
     // ---- model, strategy & runtime limits section ---------------------------
@@ -1618,7 +1686,7 @@ window.__ModuleLoader__.load({
     const statsUiListeners = new Set()
     const configUiListeners = new Set()
     let statsSnapshot = { data: null, error: '' }
-    let statsUi = { scope: 'today', resetArmed: false }
+    let statsUi = { scope: 'today', resetArmed: false, exported: false }
     let configUi = {
       loaded: false, fallback: 'strict', syncFailed: false, disablePending: false,
       models: [],
@@ -1636,6 +1704,7 @@ window.__ModuleLoader__.load({
       error: '',
     }
     let resetArmTimer = null
+    let exportNoticeTimer = null
     let configSavedTimer = null
     let preferenceResetTimer = null
     let statsTag = ''
@@ -2057,6 +2126,40 @@ window.__ModuleLoader__.load({
       statsUi = { ...statsUi, scope: next }
       notifyStatsUi()
     }
+    function clearExportNotice() {
+      if (exportNoticeTimer) { clearTimeout(exportNoticeTimer); exportNoticeTimer = null }
+      if (!statsUi.exported) return
+      statsUi = { ...statsUi, exported: false }
+      notifyStatsUi()
+    }
+    function exportStatsJson() {
+      const payload = buildSanitizedStatsExport(statsSnapshot.data)
+      if (!payload) return
+      const json = JSON.stringify(payload, null, 2)
+      const date = payload.today?.date || new Date().toISOString().slice(0, 10)
+      try {
+        if (typeof Blob === 'function' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && typeof document !== 'undefined' && typeof document.createElement === 'function') {
+          const blob = new Blob([json], { type: 'application/json' })
+          const url = URL.createObjectURL(blob)
+          const a = document.createElement('a')
+          a.href = url
+          a.download = 'dsh-autocomplete-stats-' + date + '.json'
+          document.body?.appendChild?.(a)
+          a.click?.()
+          a.remove?.()
+          setTimeout(() => { try { URL.revokeObjectURL(url) } catch { /* ignore */ } }, 1000)
+        }
+      } catch { /* ignore download errors in restricted environments */ }
+      if (exportNoticeTimer) clearTimeout(exportNoticeTimer)
+      statsUi = { ...statsUi, exported: true }
+      notifyStatsUi()
+      exportNoticeTimer = setTimeout(() => {
+        exportNoticeTimer = null
+        if (!statsUi.exported) return
+        statsUi = { ...statsUi, exported: false }
+        notifyStatsUi()
+      }, RESET_CONFIRM_MS)
+    }
     function disarmStatsReset() {
       if (resetArmTimer) { clearTimeout(resetArmTimer); resetArmTimer = null }
       if (!statsUi.resetArmed) return
@@ -2467,6 +2570,7 @@ window.__ModuleLoader__.load({
           return () => {
             unmountStyle()
             disarmStatsReset()
+            clearExportNotice()
             clearPreferenceResetTimer()
             clearConfigSavedTimer()
             window.removeEventListener('storage', onStorage)
@@ -2522,7 +2626,7 @@ window.__ModuleLoader__.load({
           loadStatsView, loadConfigView, loadModelsView, saveRuntimeConfig, editField,
           testModelConnection, formatPredictionError: (payload) => predictionMessage(t, payload),
           recoverStorage, resetPreferences, retrySettings,
-          setStatsScope, armStatsReset, disarmStatsReset, requestStatsReset,
+          setStatsScope, armStatsReset, disarmStatsReset, requestStatsReset, exportStatsJson,
           patchConfigUi, clearPreferenceResetTimer,
         })
         ctx.slots.inject('settings.section', () => ctx.slots.register({

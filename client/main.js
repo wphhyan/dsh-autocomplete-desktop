@@ -1,7 +1,7 @@
 import { ZH, EN } from './locale.js'
 import { CSS, SETTINGS_STYLE } from './styles.js'
 import { subscribeSession } from './transport.js'
-import { renderStats } from './stats.js'
+import { renderStats, buildSanitizedStatsExport } from './stats.js'
 import { createGhostController, modelLabel, shorten } from './ghost.js'
 import { makeSettings } from './settings.js'
 
@@ -140,7 +140,7 @@ window.__ModuleLoader__.load({
     const statsUiListeners = new Set()
     const configUiListeners = new Set()
     let statsSnapshot = { data: null, error: '' }
-    let statsUi = { scope: 'today', resetArmed: false }
+    let statsUi = { scope: 'today', resetArmed: false, exported: false }
     let configUi = {
       loaded: false, fallback: 'strict', syncFailed: false, disablePending: false,
       models: [],
@@ -158,6 +158,7 @@ window.__ModuleLoader__.load({
       error: '',
     }
     let resetArmTimer = null
+    let exportNoticeTimer = null
     let configSavedTimer = null
     let preferenceResetTimer = null
     let statsTag = ''
@@ -579,6 +580,40 @@ window.__ModuleLoader__.load({
       statsUi = { ...statsUi, scope: next }
       notifyStatsUi()
     }
+    function clearExportNotice() {
+      if (exportNoticeTimer) { clearTimeout(exportNoticeTimer); exportNoticeTimer = null }
+      if (!statsUi.exported) return
+      statsUi = { ...statsUi, exported: false }
+      notifyStatsUi()
+    }
+    function exportStatsJson() {
+      const payload = buildSanitizedStatsExport(statsSnapshot.data)
+      if (!payload) return
+      const json = JSON.stringify(payload, null, 2)
+      const date = payload.today?.date || new Date().toISOString().slice(0, 10)
+      try {
+        if (typeof Blob === 'function' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && typeof document !== 'undefined' && typeof document.createElement === 'function') {
+          const blob = new Blob([json], { type: 'application/json' })
+          const url = URL.createObjectURL(blob)
+          const a = document.createElement('a')
+          a.href = url
+          a.download = 'dsh-autocomplete-stats-' + date + '.json'
+          document.body?.appendChild?.(a)
+          a.click?.()
+          a.remove?.()
+          setTimeout(() => { try { URL.revokeObjectURL(url) } catch { /* ignore */ } }, 1000)
+        }
+      } catch { /* ignore download errors in restricted environments */ }
+      if (exportNoticeTimer) clearTimeout(exportNoticeTimer)
+      statsUi = { ...statsUi, exported: true }
+      notifyStatsUi()
+      exportNoticeTimer = setTimeout(() => {
+        exportNoticeTimer = null
+        if (!statsUi.exported) return
+        statsUi = { ...statsUi, exported: false }
+        notifyStatsUi()
+      }, RESET_CONFIRM_MS)
+    }
     function disarmStatsReset() {
       if (resetArmTimer) { clearTimeout(resetArmTimer); resetArmTimer = null }
       if (!statsUi.resetArmed) return
@@ -989,6 +1024,7 @@ window.__ModuleLoader__.load({
           return () => {
             unmountStyle()
             disarmStatsReset()
+            clearExportNotice()
             clearPreferenceResetTimer()
             clearConfigSavedTimer()
             window.removeEventListener('storage', onStorage)
@@ -1044,7 +1080,7 @@ window.__ModuleLoader__.load({
           loadStatsView, loadConfigView, loadModelsView, saveRuntimeConfig, editField,
           testModelConnection, formatPredictionError: (payload) => predictionMessage(t, payload),
           recoverStorage, resetPreferences, retrySettings,
-          setStatsScope, armStatsReset, disarmStatsReset, requestStatsReset,
+          setStatsScope, armStatsReset, disarmStatsReset, requestStatsReset, exportStatsJson,
           patchConfigUi, clearPreferenceResetTimer,
         })
         ctx.slots.inject('settings.section', () => ctx.slots.register({

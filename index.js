@@ -92,7 +92,7 @@ export const apply = (ctx, rawConfig = {}) => {
       const logger = ctx.logger
       const write = logger?.[level] ?? logger?.debug
       const safe = {}
-      for (const key of ['outcome', 'modelCalls', 'latencyMs', 'variant', 'chars', 'source', 'contextTurns', 'provider', 'model', 'code', 'filterRule']) {
+      for (const key of ['outcome', 'modelCalls', 'latencyMs', 'variant', 'chars', 'source', 'contextTurns', 'provider', 'model', 'code', 'filterRule', 'redactions']) {
         if (detail[key] != null) safe[key] = detail[key]
       }
       write?.call(logger, '[composer-autocomplete] ' + message, safe)

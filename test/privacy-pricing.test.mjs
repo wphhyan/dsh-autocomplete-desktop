@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
-import { redactSecrets } from '../src/privacy.js'
+import { redactSecrets, redactSecretsWithCount } from '../src/privacy.js'
 import { buildPredictionInput } from '../src/prompt.js'
 import {
   compactExchange,
@@ -211,4 +211,55 @@ test('enabling redaction while preparing prevents old input from dispatching', a
   release()
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(dispatched, 0)
+})
+
+test('redactSecretsWithCount and buildPredictionInput return exact numeric hit counts', () => {
+  assert.deepEqual(redactSecretsWithCount('普通文本 https://example.com'), { text: '普通文本 https://example.com', count: 0 })
+  const mixed = 'key=' + S.sk + ' and Bearer ' + S.bearerVal + ' plus ' + S.aws
+  const res = redactSecretsWithCount(mixed)
+  assert.equal(res.count, 3)
+  assert.ok(!res.text.includes(S.sk) && !res.text.includes(S.bearerVal) && !res.text.includes(S.aws))
+  assert.equal(redactSecrets(mixed), res.text)
+
+  const exchanges = [{
+    user: '我的 key 是 ' + S.sk + '，还有 ' + S.gh,
+    assistant: '收到 Bearer ' + S.bearerVal,
+    provenance: 'typed',
+  }]
+  const opts = { contextTurns: 3, maxInputChars: 3600, memoryEnabled: true, memoryChars: 600, memoryRounds: 6 }
+  const enabled = buildPredictionInput(exchanges, opts)
+  assert.equal(enabled.redactions, 3)
+  const disabled = buildPredictionInput(exchanges, { ...opts, redactSecrets: false })
+  assert.equal(disabled.redactions, 0)
+})
+
+test('host /stats records redactions count for redacted turns', async t => {
+  const host = makeHost({
+    llm: {
+      async prepareCall(config) {
+        return { config, async *stream() {
+          yield { type: 'text-delta', text: '下一步继续' }
+          yield { type: 'finish', reason: { kind: 'stop' } }
+        } }
+      },
+    },
+  }, { provider: 'fixture', model: 'fake' })
+  t.after(host.dispose)
+  await host.call('/composer-autocomplete/state', { method: 'POST', body: { init: true, enabled: true } })
+  const session = { id: 'redact-s1' }
+  const emit = e => host.handlers.get('session/event')(session, e)
+  emit({ type: 'turn/start', data: { turn: 1 } })
+  emit({ type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '我的 key 是 ' + S.sk }] } })
+  emit({ type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Bearer ' + S.bearerVal }] } } })
+  emit({ type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+  let last = null
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    last = (await host.call('/composer-autocomplete/suggestion?sessionId=redact-s1')).json
+    if (last.status === 'ready' || last.status === 'error') break
+    await new Promise(r => setTimeout(r, 10))
+  }
+  assert.equal(last?.status, 'ready')
+  const stats = (await host.call('/composer-autocomplete/stats')).json
+  assert.equal(stats.today.redactions, 2)
+  assert.equal(stats.totals.redactions, 2)
 })

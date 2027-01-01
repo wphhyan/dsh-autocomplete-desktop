@@ -91,7 +91,7 @@ dsh plugin --profile desktop add dsh-autocomplete-desktop
 
 ## 4. 非 deepseek-account 用户：怎么改 provider / model
 
-插件**不要求**用户登录 DeepSeek 账号。自 `0.9.0` 起，**推荐直接在「设置 → 自动补全 → 模型与策略」里选择预测模型，在「价格与限额」里填写单价**——保存后会持久化到 `~/.dsh/composer-autocomplete-config.json`，**立即生效、无需重启、升级不覆盖**。
+插件**不要求**用户登录 DeepSeek 账号。**推荐直接在「设置 → 自动补全 → 模型与策略」里选择预测模型、点击「测试连接」验证可用性，并按需调整超时与候选上限**——保存后会持久化到 `~/.dsh/composer-autocomplete-config.json`，**立即生效、无需重启、升级不覆盖**。
 
 如果需要通过配置文件设置团队默认值，也可以按下面修改 `cordis.patch.yml`：
 
@@ -125,9 +125,9 @@ dsh plugin --profile desktop add dsh-autocomplete-desktop
 5. **验证**：打开「启用自动补全」，完成一轮对话看是否出现灰字。若仍不行：
    - 看空输入框的 `⚠` 提示，按 `Esc` 可收起。本版显示处理建议，隐藏服务商的错误原文。
    - 同源接口 `GET /composer-autocomplete/status` 的 `sessions[].error` 是错误码。`errorModel` 标识对应的候选，`resolved` 是实际成功的模型及来源（`config` / `session` / `catalog`），`sessionModel` 是当前会话记录的模型。
-   - `NO_MODEL` 或 `MODEL_UNAVAILABLE` 时核对模型和服务商 ID，`AUTH_FAILED` 时检查登录状态与密钥，`ACCOUNT_QUOTA` 时检查服务商余额，`RATE_LIMITED` 时稍后重试。`DAILY_CALL_LIMIT` 和 `DAILY_BUDGET` 表示触发了插件本机限制。`ABSTAIN` 表示主动留空。
+   - `NO_MODEL` 或 `MODEL_UNAVAILABLE` 时核对模型和服务商 ID，`AUTH_FAILED` 时检查登录状态与密钥，`ACCOUNT_QUOTA` 时检查服务商余额，`RATE_LIMITED` 时稍后重试。`ABSTAIN` 表示主动留空。
    - 对于第三方/本地模型：确保用户 DSH 本身能正常对话调用它；有些推理模型会先消耗很多 token 思考，如果总是没有文字建议，把 `maxOutputTokens` 调到 `1024` 左右再重启。
-   - 想看预测质量：打开设置页或插件详情页下方的「预测质量（今日）」；接口 `GET /composer-autocomplete/stats`。要显示每千次预测成本，在 `cordis.patch.yml` 填 `priceInputPerM` / `priceOutputPerM` / `priceCacheReadPerM`（每百万 token 单价）。短记忆对照测试方法见 [EXPERIMENT.md](./EXPERIMENT.md)。
+   - 想看预测质量：打开设置页或插件详情页下方的「预测质量（今日）」；接口 `GET /composer-autocomplete/stats`，支持查看规则过滤明细、密钥脱敏拦截次数并一键导出纯数字 JSON。短记忆对照测试方法见 [EXPERIMENT.md](./EXPERIMENT.md)。
 
 ## 5. 常见问题
 
@@ -144,12 +144,12 @@ dsh plugin --profile desktop add dsh-autocomplete-desktop
 
 - 提示未确认停用时，本窗口会撤下灰字。请恢复连接并点击重试，直到宿主确认。其他窗口仍可能发起调用。
 - `NO_SESSION_MODEL` 表示无法确认会话服务商。请等待下一轮或手动指定可信模型。除非允许对话内容发给其他服务商，否则保持「仅首选模型」或「同一服务商」。
-- 配置读取失败时暂停预测并保护原文件。检查 `~/.dsh/composer-autocomplete-config.json` 的权限和内容，再点「重新读取配置和统计」。确认原件损坏且无法修复时，可两次确认备份并恢复默认配置。请重新核对模型和限额后再使用。
-- 统计读取失败时暂停写盘，设有每日调用或预算限制时也暂停调用。修复或还原 `~/.dsh/composer-autocomplete-stats.json` 后再重读。未设置限额时本次运行仍可预测，恢复后合并这段时间的内存计数。文件仍不可读时不要清空统计。
+- 配置读取失败时暂停预测并保护原文件。检查 `~/.dsh/composer-autocomplete-config.json` 的权限和内容，再点「重新读取配置和统计」。确认原件损坏且无法修复时，可两次确认备份并恢复默认配置。请重新核对模型与运行参数后再使用。
+- 统计读取失败时暂停写盘，修复或还原 `~/.dsh/composer-autocomplete-stats.json` 后再重读。本次运行仍可预测，恢复后合并这段时间的内存计数。文件仍不可读时不要清空统计。
 
 ## 6. 更新插件后
 
-升级时请同时更新宿主（含 `src/*.js`）、客户端、语言文件和配置，保留自己的模型与价格设置。完全退出并重启 DSH，避免旧窗口继续使用旧脚本。请在插件页核对实际轮数和短记忆开关。
+升级时请同时更新宿主（含 `src/*.js`）、客户端、语言文件和配置，保留自己的模型与偏好设置。完全退出并重启 DSH，避免旧窗口继续使用旧脚本。请在插件页核对实际轮数和短记忆开关。
 
 - 修改 `client/` 源码后，在仓库根目录运行 `npm run build:client`，将生成的 `client.js` 同步至安装目录再刷新页面。
 - 改了 `index.js` / `cordis.patch.yml` / `locale`：重启 DSH Desktop。

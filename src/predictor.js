@@ -103,6 +103,7 @@ export function createPredictor({
     let currentCandidate = null
     let group = null
     let modelCalls = 0
+    let redactions = 0
     let settled = false
 
     const settle = (outcome, reason, filterRule) => {
@@ -114,11 +115,11 @@ export function createPredictor({
       st.lastLatencyMs = latencyMs
       if (generationStatsEpoch === statsStore.epoch) {
         statsStore.recordOutcome({
-          outcome, latencyMs, variant, reason, filterRule, group,
+          outcome, latencyMs, variant, reason, filterRule, redactions, group,
           day: outcome === 'PREDICTED' ? st.suggestion.day : localDayKey(),
         })
       }
-      log('prediction outcome', { outcome, latencyMs, variant, modelCalls, ...(filterRule ? { filterRule } : {}) })
+      log('prediction outcome', { outcome, latencyMs, variant, modelCalls, ...(filterRule ? { filterRule } : {}), ...(redactions > 0 ? { redactions } : {}) })
     }
 
     function fail(code, candidate = null) {
@@ -169,10 +170,11 @@ export function createPredictor({
       if (configStore.readError) return fail(configStore.readError)
       const latest = st.exchanges.at(-1)
       if (latest.provenance === 'reaction' || handsFloorToPredictor(latest.assistant)) return abstain('local')
-      const { input, lang } = buildPredictionInput(st.exchanges, {
+      const { input, lang, redactions: redactedCount } = buildPredictionInput(st.exchanges, {
         ...plan, memoryChars, memoryRounds,
         redactSecrets: configStore.current.redactSecrets !== false,
       })
+      redactions = redactedCount || 0
       const hint = sampleEpoch === getLearningEpoch() ? preferences.hint(lang) : ''
       st.usedStyle = Boolean(hint)
       // Only fixed style descriptors cross the session boundary. Distinguish

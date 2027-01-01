@@ -1,5 +1,54 @@
+export function buildSanitizedStatsExport(liveStats) {
+  if (!liveStats || typeof liveStats !== 'object') return null
+  const numKeys = [
+    'displayRate', 'callsPer1000Shown', 'displaySaved', 'shown', 'tabs', 'unseen', 'dispatched',
+    'displayP50', 'displayP95', 'predictions', 'modelCalls', 'abstainRate', 'timeoutRate', 'errorRate',
+    'acceptedUnchanged', 'acceptedEdited', 'ignored', 'dropped', 'resolved',
+    'adoptionRate', 'unchangedRate', 'editedRate', 'ignoredRate', 'savedChars', 'avgLatencyMs', 'redactions',
+  ]
+  const pickBucket = (row, extraKeys = []) => {
+    if (!row || typeof row !== 'object') return null
+    const out = {}
+    for (const k of extraKeys) if (typeof row[k] === 'string') out[k] = row[k]
+    for (const k of numKeys) if (k in row) out[k] = row[k]
+    if (row.outcomes && typeof row.outcomes === 'object') {
+      out.outcomes = {}
+      for (const k of ['PREDICTED', 'ABSTAIN', 'TIMEOUT', 'ERROR']) out.outcomes[k] = Number(row.outcomes[k]) || 0
+    }
+    if (row.tokens && typeof row.tokens === 'object') {
+      out.tokens = {}
+      for (const k of ['input', 'output', 'cacheRead', 'cacheWrite', 'callsWithUsage']) out.tokens[k] = Number(row.tokens[k]) || 0
+    }
+    if (row.quality && typeof row.quality === 'object') {
+      const q = row.quality
+      out.quality = {}
+      for (const k of ['resolved', 'effective', 'accepted', 'rewritten', 'unmeasured', 'retainedChars', 'effectiveRate', 'rewriteRate', 'meanRetention', 'onTime', 'late', 'timingSamples', 'onTimeRate', 'predictions', 'classified']) {
+        if (k in q) out.quality[k] = q[k]
+      }
+      if (q.reasons && typeof q.reasons === 'object') {
+        out.quality.reasons = {}
+        for (const k of ['local', 'model', 'filtered', 'empty', 'truncated']) out.quality.reasons[k] = Number(q.reasons[k]) || 0
+      }
+      if (q.filterRules && typeof q.filterRules === 'object') {
+        out.quality.filterRules = {}
+        for (const [k, v] of Object.entries(q.filterRules)) out.quality.filterRules[k] = Number(v) || 0
+      }
+    }
+    return out
+  }
+  return {
+    schemaVersion: 1,
+    exportedAt: new Date().toISOString(),
+    promptVersion: liveStats.promptVersion ?? null,
+    today: pickBucket(liveStats.today, ['date']),
+    totals: pickBucket(liveStats.totals),
+    variants: Array.isArray(liveStats.variants) ? liveStats.variants.map(v => pickBucket(v, ['key'])).filter(Boolean) : [],
+    models: Array.isArray(liveStats.models) ? liveStats.models.map(m => pickBucket(m, ['key', 'label'])).filter(Boolean) : [],
+  }
+}
+
 export function renderStats({
-  React, t, ui, liveStats, statsError, SETTINGS_STYLE, VARIANT_KEY_RE, setStatsScope, onReset,
+  React, t, ui, liveStats, statsError, SETTINGS_STYLE, VARIANT_KEY_RE, setStatsScope, onReset, onExport,
 }) {
   const h = React.createElement
   // ---- prediction quality panel (today + per-variant breakdown) ----
@@ -59,6 +108,8 @@ export function renderStats({
           return h('p', { className: 'dsh-ca-filter-rules', style: mutedText },
             t('filterRuleTitle') + '：' + items.map(([k, n]) => t('filterRule_' + k) + ' ' + n).join(' · '))
         })(),
+        (activeBucket.redactions || 0) > 0 && h('p', { className: 'dsh-ca-redactions-note', style: mutedText },
+          t('statsRedactions') + '：' + activeBucket.redactions),
         liveStats.models?.length > 0 && h('details', { style: { marginBottom: 12 } },
           h('summary', { style: { cursor: 'pointer' } }, t('modelTitle')),
           liveStats.models.some(m => /^#[a-f0-9]{8}$/.test(m.label)) && h('p', { style: mutedText }, t('modelAliasHint')),
@@ -91,6 +142,7 @@ export function renderStats({
           statCell('unseen', t('unseen'), String(activeBucket.unseen || 0)),
           statCell('retained', t('retained'), activeBucket.shown ? (100 * activeBucket.displaySaved / activeBucket.shown).toFixed(1) : '—'),
           statCell('delay', t('displayDelay'), fmtMs(activeBucket.displayP50) + ' / ' + fmtMs(activeBucket.displayP95)),
+          statCell('redactions', t('statsRedactions'), String(activeBucket.redactions || 0)),
         ),
         h('div', { style: mutedText },
           t('statsOutcomeSuccess') + ' ' + (outcomes.PREDICTED || 0) + ' · ' +
@@ -129,13 +181,21 @@ export function renderStats({
         style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap', borderTop: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.25))', marginTop: '12px', padding: '10px 0 12px' },
       },
         h('span', { style: { ...mutedText, fontSize: '11px', lineHeight: '16px', flex: '1 1 240px', minWidth: 0 } }, t('statsHint')),
-        !liveStats?.storage?.readError && h('button', {
-          type: 'button', className: 'dsh-ca-stats-reset',
-          'data-armed': ui.resetArmed ? '1' : undefined,
-          title: t('statsResetTitle'),
-          onClick: onReset,
-          style: { flex: 'none', padding: '4px 10px', border: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.32))', borderRadius: '8px', background: 'transparent', color: 'var(--dsw-alias-label-secondary, inherit)', font: 'inherit', fontSize: '12px', lineHeight: '18px', cursor: 'pointer' },
-        }, ui.resetArmed ? t('statsResetConfirm') : t('statsReset')),
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flex: 'none' } },
+          h('button', {
+            type: 'button', className: 'dsh-ca-stats-export',
+            title: t('statsExportTitle'),
+            onClick: onExport,
+            style: { flex: 'none', padding: '4px 10px', border: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.32))', borderRadius: '8px', background: 'transparent', color: 'var(--dsw-alias-label-secondary, inherit)', font: 'inherit', fontSize: '12px', lineHeight: '18px', cursor: 'pointer' },
+          }, ui.exported ? t('statsExported') : t('statsExport')),
+          !liveStats?.storage?.readError && h('button', {
+            type: 'button', className: 'dsh-ca-stats-reset',
+            'data-armed': ui.resetArmed ? '1' : undefined,
+            title: t('statsResetTitle'),
+            onClick: onReset,
+            style: { flex: 'none', padding: '4px 10px', border: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.32))', borderRadius: '8px', background: 'transparent', color: 'var(--dsw-alias-label-secondary, inherit)', font: 'inherit', fontSize: '12px', lineHeight: '18px', cursor: 'pointer' },
+          }, ui.resetArmed ? t('statsResetConfirm') : t('statsReset')),
+        ),
       ),
     )
   }

@@ -369,6 +369,13 @@ try {
   await a.locator('.dsh-ca-test-result').filter({ hasText: '连接正常' }).waitFor()
   console.log('Model test button passed.')
 
+  // Sanitized JSON stats export button is visible and transitions label on click.
+  const exportBtn = a.locator('.dsh-ca-stats-export')
+  await exportBtn.waitFor()
+  await exportBtn.click()
+  await exportBtn.filter({ hasText: '已导出统计 JSON' }).waitFor()
+  console.log('Stats export button passed.')
+
   // A lost disable request must be retried after an unrelated preference succeeds.
   let attempts = 0
   await a.route('**/composer-autocomplete/state', route => {

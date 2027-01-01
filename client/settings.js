@@ -6,7 +6,7 @@ export function makeSettings({
   loadStatsView, loadConfigView, loadModelsView, saveRuntimeConfig, editField,
   testModelConnection, formatPredictionError,
   recoverStorage, resetPreferences, retrySettings,
-  setStatsScope, armStatsReset, disarmStatsReset, requestStatsReset,
+  setStatsScope, armStatsReset, disarmStatsReset, requestStatsReset, exportStatsJson,
   patchConfigUi, clearPreferenceResetTimer,
 }) {
   const h = React.createElement
@@ -116,7 +116,7 @@ export function makeSettings({
     }
 
     const statsSection = renderStats({
-      React, t, ui, liveStats, statsError, SETTINGS_STYLE, VARIANT_KEY_RE, setStatsScope, onReset,
+      React, t, ui, liveStats, statsError, SETTINGS_STYLE, VARIANT_KEY_RE, setStatsScope, onReset, onExport: exportStatsJson,
     })
 
     // ---- model, strategy & runtime limits section ---------------------------

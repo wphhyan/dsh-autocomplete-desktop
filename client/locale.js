@@ -169,6 +169,10 @@ export const ZH = {
   filterRule_intent_conflict: '意图冲突',
   filterRule_echo_repeat: '复读旧建议',
   filterRule_structural: '格式超限',
+  statsRedactions: '密钥脱敏拦截',
+  statsExport: '导出统计 JSON',
+  statsExportTitle: '导出脱敏后的纯数字统计摘要（不含任何对话或提示词内容）',
+  statsExported: '已导出统计 JSON',
 }
 
 export const EN = {
@@ -342,4 +346,8 @@ export const EN = {
   filterRule_intent_conflict: 'Intent conflict',
   filterRule_echo_repeat: 'Echo repeat',
   filterRule_structural: 'Format/length',
+  statsRedactions: 'Secrets redacted',
+  statsExport: 'Export JSON',
+  statsExportTitle: 'Download numeric-only statistics summary (no prompts or chat text)',
+  statsExported: 'Stats JSON exported',
 }

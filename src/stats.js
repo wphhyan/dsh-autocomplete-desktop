@@ -50,6 +50,7 @@ function emptyCounters() {
     ignored: 0,
     dropped: 0,
     savedChars: 0,
+    redactions: 0,
   }
 }
 
@@ -71,7 +72,7 @@ export function normalizeCounters(raw) {
   const c = emptyCounters()
   if (!raw || typeof raw !== 'object') return c
   const num = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0)
-  for (const key of ['displayGenerated', 'displaySaved', 'shown', 'tabs', 'unseen', 'dispatched', 'predictions', 'modelCalls', 'callsWithUsage', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'latencyMsSum', 'acceptedUnchanged', 'acceptedEdited', 'ignored', 'dropped', 'savedChars']) {
+  for (const key of ['displayGenerated', 'displaySaved', 'shown', 'tabs', 'unseen', 'dispatched', 'predictions', 'modelCalls', 'callsWithUsage', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'latencyMsSum', 'acceptedUnchanged', 'acceptedEdited', 'ignored', 'dropped', 'savedChars', 'redactions']) {
     c[key] = num(raw[key])
   }
   for (const key of qualityFields) c.quality[key] = num(raw.quality?.[key])
@@ -372,13 +373,15 @@ export function createStatsStore(cfg, { promptVersion, getDefaultVariant, isDisp
     }
   }
 
-  function recordOutcome({ outcome, latencyMs, variant, group, reason, filterRule, day = localDayKey() }) {
+  function recordOutcome({ outcome, latencyMs, variant, group, reason, filterRule, redactions = 0, day = localDayKey() }) {
+    const cleanRedactions = Math.max(0, Math.round(Number(redactions) || 0))
     for (const c of buckets(variant, day, group)) {
       c.quality.predictions++
       if (outcome === 'ABSTAIN' && ['local', 'model', 'filtered', 'empty', 'truncated'].includes(reason)) c.quality[reason]++
       if (outcome === 'ABSTAIN' && reason === 'filtered' && filterRule && filterRuleFields.includes(filterRule)) {
         c.filterRules[filterRule]++
       }
+      if (cleanRedactions > 0) c.redactions += cleanRedactions
       c.predictions += 1
       if (outcome === 'PREDICTED') c.displayGenerated++
       c.outcomes[outcome] = (c.outcomes[outcome] || 0) + 1
@@ -460,6 +463,7 @@ export function createStatsStore(cfg, { promptVersion, getDefaultVariant, isDisp
       editedRate: rate(c.acceptedEdited, resolved),
       ignoredRate: rate(c.ignored, resolved),
       savedChars: c.savedChars,
+      redactions: c.redactions,
       avgLatencyMs: c.predictions > 0 ? Math.round(c.latencyMsSum / c.predictions) : null,
       tokens: { input: c.inputTokens, output: c.outputTokens, cacheRead: c.cacheReadTokens, cacheWrite: c.cacheWriteTokens, callsWithUsage: c.callsWithUsage },
     }

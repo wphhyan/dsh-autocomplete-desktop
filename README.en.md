@@ -24,11 +24,9 @@ Undoing a Tab insertion back to an empty composer or deleting the entire draft r
 
 </div>
 
-Use the shortcuts in Settings to jump to personalization, model and strategy, pricing and limits, or quality. Expand usage and comparison sections for details.
+Use the shortcuts in Settings to jump to Personalization, Model & Strategy, or Quality. Expand usage and comparison sections for details, or download a numeric-only JSON stats snapshot.
 
-Settings show effective adoption, full rewrites and whether predictions appeared before typing. Compare models by cost per 1,000 retained characters. New metrics start with v1.7.
-
-Save model and budget edits before switching currencies. Saving general rates after a switch converts all model rates and the daily budget. Prior spending uses the currency configured at upgrade. Mixed historical amounts cannot be reconstructed.
+Settings show effective adoption, full rewrites, whether predictions appeared before typing, filter rule breakdowns, and secret redaction hit counts. New metrics start with v1.7.
 
 ## Session controls and adoption
 
@@ -37,9 +35,9 @@ Save model and budget edits before switching currencies. Saving general rates af
 
 The composer toggle shows an icon with an adjacent status label ("Enabled" or "Paused"). Click it to pause or resume predictions for the current session across windows (or turn global predictions back on if globally off). Pausing preserves context and cannot reverse charges for dispatched calls. Hover the prediction toggle while a suggestion is visible to see the selected provider and model.
 
-Adoption counts unchanged and edited sends among resolved suggestions (including ignored suggestions). It measures use, not correctness. Estimated cost per adoption divides spend by adopted suggestions and requires complete pricing and at least one adoption. Strategy groups use lifetime totals.
+Adoption counts unchanged and edited sends among resolved suggestions (including ignored suggestions). It measures use, not correctness. Strategy groups use lifetime totals.
 
-**v1.1** supports undoable insertion on compatible hosts, display metrics, per-model rates, timeouts and candidate limits. Daily call and spending limits are off by default. Budgeting requires input and output prices. It stops subsequent requests based on reported usage, so overruns are possible. Resetting statistics resets limits.
+**Runtime parameters** in **Model & strategy** let you tune timeout (`100–120000 ms`) and max fallback candidates (`1–4`), and include a one-click **Test model** probe to verify connectivity and latency without touching stats, preferences, or session state.
 
 ---
 
@@ -67,7 +65,7 @@ Adoption counts unchanged and edited sends among resolved suggestions (including
 - 🧠 **Recent Turns + Local Short-Term Memory**: Sends the last **3** full exchanges plus local excerpts of up to **6** earlier rounds (extracted locally with zero extra model calls).
 - ✍️ **Prioritizes Your Own Words**: Tracks whether previous prompts were typed, accepted unchanged, or edited (`⟦…⟧`), discouraging repetition and avoiding inferred consent from assistant proposals.
 - 🤫 **Abstains When Unsure**: Outputs `NO_PREDICTION` silently when a thread is finished, ambiguous, or multi-directional — no filler text, no error spam.
-- 📊 **Built-In Quality & Usage Stats**: View daily predictions, abstain rate, unchanged/edited acceptance rate, latency, token usage, and optional cost estimates right in Settings — aggregate numbers only.
+- 📊 **Built-In Quality & Privacy Stats**: View daily/all-time predictions, abstain rate, unchanged/edited acceptance rate, latency, token usage, filter rule breakdown, and secret redaction hit counts right in Settings — plus one-click numeric-only JSON export.
 - 🪶 **Zero Dependencies, Cross-Platform & Real-Time SSE**: Modular ESM host built solely on Node.js built-ins with same-origin SSE push (automatic fallback to adaptive polling). Works on **macOS, Windows, and Linux** DSH Desktop.
 
 ---
@@ -128,7 +126,16 @@ Check the version and existing links, then back up the profile. Verify the insta
 
 1. **Turn It On**: Click the 💬 **speech-bubble button** in the composer toolbar or open **Settings → Autocomplete** (starts **Off** by default so no unexpected model calls occur).
 2. **Wait for a Reply**: After an assistant turn completes, leave the composer empty to see a gray suggestion when available.
-3. **Shortcuts**: <kbd>Tab</kbd> accept draft · <kbd>Esc</kbd> dismiss · type to hide (clearing an unsent draft restores a still-valid suggestion).
+3. **Shortcuts**: <kbd>Tab</kbd> accept all · <kbd>Ctrl/Alt/⌘</kbd> + <kbd>→</kbd> accept phrase · <kbd>Esc</kbd> dismiss · type to hide (clearing an unsent draft restores a still-valid suggestion).
+
+## ⌨️ Keyboard Shortcuts
+
+| Shortcut | Action | Notes |
+| :--- | :--- | :--- |
+| <kbd>Tab</kbd> | Accept full suggestion | Fills the editable draft without sending |
+| <kbd>Ctrl/Alt/⌘</kbd> + <kbd>→</kbd> | Accept first phrase | Inserts the leading clause while keeping provenance tracking & undo |
+| <kbd>Esc</kbd> | Dismiss | Hides the current suggestion or error hint (configurable) |
+| <kbd>Cmd/Ctrl</kbd> + <kbd>Z</kbd> | Undo acceptance | Clearing the draft retracts the acceptance record; ghost text remains available |
 
 ---
 
@@ -160,11 +167,7 @@ Predictions use completed exchanges from the **current session only**. After rou
 
 Windows viewing the same session share heartbeat computation. Each receives a full snapshot to recover missed dismissals and privacy changes. Visible settings pages check every five seconds and skip downloading unchanged configuration and statistics. Hidden pages pause these checks.
 
-Pricing & Limits shows today’s dispatched calls, estimated priced usage and fully priced calls, using the host’s local day and saved limits and currency. Fallback calls count separately. A dash indicates no priced amount is available. Missing usage and concurrent calls can lead to overruns.
-
-Use **Refresh rate** to update the USD/CNY reference. Offline results retain a marked cached rate when available. Refreshing leaves prices, budgets and pending conversions intact. To apply the new rate to a pending conversion, switch back to the original currency and select the target currency again.
-
-Adjust live in **Settings → Autocomplete** or on the plugin detail page. Upgrades preserve saved preferences, and multiple windows connected to the same host stay in sync.
+Adjust live in **Settings → Autocomplete** (streamlined into **Personalization**, **Model & strategy**, and **Quality**) or on the plugin detail page. Upgrades preserve saved preferences, and multiple windows connected to the same host stay in sync.
 
 | Setting | Default | Effect |
 | :--- | :---: | :--- |
@@ -173,9 +176,11 @@ Adjust live in **Settings → Autocomplete** or on the plugin detail page. Upgra
 | 📂 **Predict on open** | On | Opening a session with completed exchanges (including after restart) triggers one prediction |
 | 🔢 **Context rounds** | `3` | Choose `1–5` recent exchanges sharing `maxInputChars` |
 | 🗂️ **Short-term memory** | On | Turn off to send only the selected recent exchanges |
-| 🤖 **Prediction model (live)** | Auto | Follows the current session model by default, or pin any catalog model directly in Settings (persisted to `~/.dsh/composer-autocomplete-config.json`, survives upgrades, no restart) |
-| 🧠 **Reasoning effort (live)** | Auto (medium preferred in Deep, lowest cost otherwise) | Reasoning effort for predictions: `auto` / `none` / `low` / `medium` / `high`, saved to the same config file; falls back to the lowest supported effort when the chosen tier is unavailable |
-| 💰 **Pricing per 1M tokens (live)** | `0` (unset) | Toggle the `$` / `¥` currency icons in Settings (the selected icon is highlighted, the billing unit follows that currency, and input/output/cache-read plus selected-model prices are converted at the current USD/CNY reference rate) and set prices directly; **Reference prices (online)** fuzzy-searches OpenRouter public prices by any model keyword (routing prefixes and date suffixes are tolerated), lets you pick a candidate and fill it in (USD reference only; edit before saving), and keeps manual entry available when nothing matches |
+| 🤖 **Prediction model & test (live)** | Auto | Follows the current session model by default, or pin any catalog model in Settings; includes a one-click **Test model** button that probes connectivity without affecting stats |
+| 🧠 **Reasoning effort (live)** | Auto (medium preferred in Deep, lowest cost otherwise) | Reasoning effort for predictions: `auto` / `none` / `low` / `medium` / `high`, saved to `~/.dsh/composer-autocomplete-config.json`; falls back to the lowest supported tier when unavailable |
+| ⏱️ **Runtime limits (live)** | `25000 ms` / `4` candidates | Tune per-prediction timeout (`100–120000 ms`) and max fallback candidates (`1–4`) right inside **Model & strategy** |
+| 🛡️ **Redact secrets before sending** | On | Replaces common API keys/tokens with `[REDACTED]` locally and records a numeric-only **Secrets redacted** hit count |
+| 📤 **Filter breakdown & JSON export** | — | Inspect declarative filter rule counts (speaker prefix, intent conflict, echo repeat, etc.) and export a sanitized numeric-only JSON stats snapshot |
 
 ---
 
@@ -195,14 +200,14 @@ Adjust live in **Settings → Autocomplete** or on the plugin detail page. Upgra
 </details>
 
 <details>
-<summary>🛠️ Advanced configuration (models, timeouts, prices, stats file)</summary>
+<summary>🛠️ Advanced configuration (models, timeouts, stats file)</summary>
 
 Edit the existing `config` block in [cordis.patch.yml](./cordis.patch.yml) and **fully restart DSH**:
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
 | `provider` · `model` | `auto` | Follow the session model. Allowing other providers enables catalog selection if the provider is unknown |
-| `strategy` | `balanced` | Fast caps context at 1–2 turns and 1,600 characters, skips short memory and limits attempts to one candidate and six seconds. Deep uses up to two turns or the configured limit for follow-ups. Auto prefers medium effort in Deep and can increase cost. |
+| `strategy` | `balanced` | Fast caps context at 1–2 turns and 1,600 characters, skips short memory and limits attempts to one candidate and six seconds. Deep uses up to two turns or the configured limit for follow-ups. Auto prefers medium effort in Deep. |
 | `reasoningEffort` | `auto` | Reasoning effort for predictions: `auto` / `none` / `low` / `medium` / `high` (UI preference takes priority) |
 | `maxOutputTokens` | `512` | Output token cap per candidate; truncated replies stay hidden |
 | `maxSuggestionChars` | `120` | Maximum characters for a single suggestion |
@@ -211,9 +216,6 @@ Edit the existing `config` block in [cordis.patch.yml](./cordis.patch.yml) and *
 | `memory` | `true` | Enable earlier excerpts (UI preference takes priority) |
 | `memoryChars` · `memoryRounds` | `600` · `6` | Total character and round caps for earlier excerpts |
 | `timeoutMs` | `25000` | Total millisecond budget shared across catalog lookup and fallbacks |
-| `priceInputPerM` · `priceOutputPerM` | `0` | Price per million input/output tokens (input includes cache writes); `0` disables estimates |
-| `priceCacheReadPerM` | `0` | Cache read price per million tokens (defaults to input price) |
-| `currency` | `¥` | Currency symbol for estimates (Settings offers `$` / `¥` icons, default `¥`; switching converts prices at the current USD/CNY reference rate, keeps the old currency if no rate is available, and falls back to the last cached rate offline with a stale marker) |
 | `statsFile` | `~/.dsh/composer-autocomplete-stats.json` | Set to `false` or `""` for memory-only stats |
 
 ```yaml
@@ -229,7 +231,7 @@ config:
 
 ### Recovering settings
 
-Windows submit only edited fields. Review any conflicts before saving again. If settings cannot be read, predictions pause. Unreadable stats pause calls when a daily limit is set. Check permissions and file contents, then reload in Settings. Back up and reset a damaged configuration only if you want to restore defaults. If disabling is unconfirmed, retry in Settings. Other windows may still make predictions.
+Windows submit only edited fields. Review any conflicts before saving again. If settings cannot be read, predictions pause. Check permissions and file contents, then reload in Settings. Back up and reset a damaged configuration only if you want to restore defaults. If disabling is unconfirmed, retry in Settings. Other windows may still make predictions.
 
 ## 🧪 Development & Testing
 

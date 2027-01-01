@@ -33,7 +33,7 @@
 
 以下路径均带前缀 `/composer-autocomplete`。非 GET 写接口校验 `Sec-Fetch-Site`/`Origin`（拒绝跨站来源，返回 403）与 `Content-Type`（非 JSON 返回 415），请求体超过 64 KiB 返回 413 并停止缓冲。。设置快照包含 `settingsReady`、`settingsEpoch`、`settingsRevision`、`enabled`、`predictOnOpen`、`contextTurns`、`memory`。回执中的 `epoch` 取自显示该条建议或错误时的 `settingsEpoch`。兼容旧客户端时仍接受未带 `epoch` 的建议采纳和按 ID 撤销请求。
 
-预测错误通过 `error` 返回固定错误码，`errorId` 标识本次失败，`errorModel` 给出对应的 `{provider, model}` 或 `null`。宿主丢弃原始报错文本，客户端根据错误码显示本地化提示。所有候选都失败且有候选超时时，优先报告超时。达到本地调用或预算上限时，直接报告对应限制。
+预测错误通过 `error` 返回固定错误码，`errorId` 标识本次失败，`errorModel` 给出对应的 `{provider, model}` 或 `null`。宿主丢弃原始报错文本，客户端根据错误码显示本地化提示。所有候选都失败且有候选超时时，优先报告超时。
 
 | 方法和路径 | 输入 | 行为 |
 |---|---|---|
@@ -48,9 +48,9 @@
 | `POST /dismiss` | `{sessionId, id, epoch}` 或 `{sessionId, errorId, epoch}` | 分别撤下匹配的建议或错误。缺少目标、过期或不匹配时返回 `ignored:true` |
 | `GET /models` | 可选 `?refresh=1` | 返回过滤非文本模型并按轻量优先排序的候选模型目录与当前生效的 `provider`/`model` |
 | `GET / POST /config` | GET 返回配置、`settingsEpoch` 和 `configRevision`。POST 只提交修改项，携带对应的 `baseEpoch` 与 `baseRevision` | 响应同时附带宿主支持的 `reasoningEfforts` 列表，设置页据此渲染思考强度选项。不同字段可合并。同一字段或宿主代次冲突返回 409 和最新配置。旧客户端可省略两个版本字段。读失败时拒绝保存 |
-| `POST /storage/retry` | `{"action":"retry"}` 重读异常文件。`{"action":"backup-reset","target":"config"}` 仅适用于已确认损坏的配置 | 原配置可正常读取时拒绝复位。备份失败则保持锁定。配置或受限额约束的统计不可读时暂停预测，重读不直接触发请求 |
+| `POST /storage/retry` | `{"action":"retry"}` 重读异常文件。`{"action":"backup-reset","target":"config"}` 仅适用于已确认损坏的配置 | 原配置可正常读取时拒绝复位。备份失败则保持锁定。配置不可读时暂停预测，重读不直接触发请求 |
 | `GET /status` | 无 | 返回设置、`promptVersion`、`config`、`present` 及 `sessions`。包含会话标识、模型和错误诊断，避免对外公开 |
-| `GET /stats` | 无 | 按 `today`、`totals`、`variants`、`models` 展示预测质量、采纳率、延迟、Token、规则过滤明细（`quality.filterRules`）与持久化状态 |
+| `GET /stats` | 无 | 按 `today`、`totals`、`variants`、`models` 展示预测质量、采纳率、延迟、Token、规则过滤明细（`quality.filterRules`）、密钥脱敏拦截次数（`redactions`）与持久化状态 |
 | `POST /test` | `{}` | 用当前配置向模型发一次轻量探针请求，返回 `{ok, outcome, latencyMs, resolved, preview}` 或标准化错误码；不写入统计、偏好或会话状态 |
 | `POST /stats/reset` | `{"action":"reset"}` | 清空全部统计，取消生成中的预测，保留已显示的建议和草稿。未开启持久化时 `persisted:false`，写盘失败返回 HTTP 500 |
 
@@ -68,9 +68,11 @@
 
 `POST /composer-autocomplete/pause` 接收 `{sessionId,paused,epoch}`，epoch 必须匹配当前宿主。暂停仅存于宿主内存，取消本轮生成并撤下建议。SSE 与轮询共享 paused 字段；恢复后会立即重新预测当前已完成的一轮（若存在），全局关闭总开关会清除所有单会话暂停。suggestion.resolved 记录选中的候选，不推断服务商内部路由。
 
-## Prediction quality (1.7)
+## 1.7 预测质量统计
 
-The generating and ready payloads carry a per-attempt timingId. POST /composer-autocomplete/input-start sends only sessionId, epoch and timingId. The host checks the current attempt and statistics epoch. The first valid typing or display signal wins across windows. A typing signal during generation counts only if a suggestion becomes ready. GET /composer-autocomplete/stats includes quality counters in each summary and cumulative models grouped by hashed provider, model and requested effort.
+`generating` 和 `ready` 负载会携带每次预测尝试独立的 `timingId`。`POST /composer-autocomplete/input-start` 仅上报 `sessionId`、`epoch` 和 `timingId`。宿主会校验当前预测尝试与统计代次，多个窗口中以最先到达的有效开始输入或展示回执为准。生成期间收到开始输入信号，只有在该次预测最终变为 `ready` 时才计入。`GET /composer-autocomplete/stats` 在各统计桶中包含 `quality` 计数器、规则过滤明细（`quality.filterRules`）、密钥脱敏拦截次数（`redactions`），以及按服务商、实际调用模型和请求推理档位哈希分组的累计 `models` 列表。
+
+密钥脱敏拦截计数由 `src/privacy.js` 的 `redactSecretsWithCount` 在本地替换命中时累加，只记录纯整数次数，不保存或回显任何匹配到的密钥片段。`client/stats.js` 提供的「导出统计 JSON」（`buildSanitizedStatsExport`）仅提取白名单数值摘要字段并触发本地浏览器下载，不包含存储内部状态、提示词、建议原文或聊天内容。
 
 ## 1.9 模块边界与本地构建
 
