@@ -39,6 +39,7 @@ const NATURAL_EN_WORD_RE = /\b[a-z]{2,}\b/
 function stripNonProse(text) {
   return String(text || '')
     .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, ' ')
+    .replace(/^\s*(?:(?:Uncaught\s+)?(?:[A-Z][A-Za-z]*)?(?:Error|Exception)\s*:.*|npm\s+(?:ERR!|(?:error|warn)\b).*|Traceback\b.*|File\s+"[^"]+".*)$/gm, ' ')
     .replace(/(?<![a-zA-Z])'[^'\n]+'(?![a-zA-Z])|‘[^’\n]+’|`[^`\n]*`|“[^”]*”|"[^"]*"|^>.*$/gm, ' ')
     .replace(/\b(?:https?|file):\/\/\S+/gi, ' ')
     .replace(/^\s*at\s+\S+.*$/gm, ' ')
@@ -141,6 +142,7 @@ export function cleanSuggestion(raw, maxChars = 120) {
   s = s.replace(/^["'“”‘’「」『』]+/, '').replace(/["'“”‘’「」『』]+$/, '').trim()
   s = s.replace(suggestionPrefix, '')
   s = s.replace(/^["'“”‘’「」『』]+/, '').replace(/["'“”‘’「」『』]+$/, '').trim()
+  s = s.replace(/^\*\*([^*\n]+)\*\*$/, '$1').replace(/^__([^_\n]+)__$/, '$1').trim()
   if (/^(?:空|空字符串|无|没有|none|null|n\/a|（空）|\(空\))$/i.test(s)) return ''
   const chars = Array.from(s)
   if (chars.length > maxChars) s = chars.slice(0, maxChars).join('')
@@ -228,6 +230,11 @@ export function matchContextFilter(candidate, exchanges, contextTurns = 3) {
   if (!latest) return null
   if (isUnconfirmedApproval(candidate, latest.assistant)) return 'unconfirmed_approval'
   if (conflictsWithIntent(candidate, latest)) return 'intent_conflict'
+  if (latest.provenance === 'typed') {
+    const norm = s => String(s || '').replace(/[\s\p{P}\p{S}]/gu, '').toLowerCase()
+    const normCand = norm(candidate)
+    if (Array.from(normCand).length >= 14 && normCand === norm(latest.user)) return 'echo_repeat'
+  }
   if (list.slice(-Math.min(contextTurns, 3)).some(ex => echoesAcceptedFrame(candidate, ex, ex === latest))) {
     return 'echo_repeat'
   }

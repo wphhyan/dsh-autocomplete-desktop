@@ -54,23 +54,38 @@ export function shorten(text, max = 96) {
 
 export function firstSuggestionChunk(text) {
   const s = String(text || '')
-  const chars = Array.from(s)
+  const leading = s.match(/^\s+/)?.[0] || ''
+  const body = s.slice(leading.length)
+  const chars = Array.from(body)
   if (chars.length <= 6) return s
-  if (/^[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]/.test(s)) {
+  if (/^[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]/.test(body)) {
     const limit = Math.min(13, chars.length - 2)
     for (let i = 2; i <= limit; i += 1) {
       if (/[，,；;：:、！？!?]/.test(chars[i])) {
         const end = chars[i + 1] === ' ' ? i + 2 : i + 1
-        return chars.slice(0, end).join('')
+        return leading + chars.slice(0, end).join('')
       }
     }
-    return chars.slice(0, Math.min(8, Math.max(4, Math.ceil(chars.length / 2)))).join('')
+    let cut = Math.min(8, Math.max(4, Math.ceil(chars.length / 2)))
+    const isIdent = ch => ch !== undefined && /[A-Za-z0-9._/-]/.test(ch)
+    if (isIdent(chars[cut - 1]) && isIdent(chars[cut])) {
+      let forward = cut
+      while (forward < chars.length && isIdent(chars[forward])) forward += 1
+      if (forward < chars.length && forward <= cut + 16) {
+        cut = chars[forward] === ' ' ? forward + 1 : forward
+      } else {
+        let back = cut
+        while (back > 0 && isIdent(chars[back - 1])) back -= 1
+        if (back >= 2) cut = back
+      }
+    }
+    return leading + chars.slice(0, cut).join('')
   }
-  const m = s.match(/^(.{4,32}?[,;:!?](?:\s+|$))/)
-  if (m && m[1].length < s.length) return m[1]
-  const tokens = s.match(/\S+\s*/g) || [s]
+  const m = body.match(/^(.{4,32}?[,;:!?](?:\s+|$))/)
+  if (m && m[1].length < body.length) return leading + m[1]
+  const tokens = body.match(/\S+\s*/g) || [body]
   if (tokens.length <= 2) return s
-  return tokens.slice(0, Math.min(4, Math.max(2, Math.ceil(tokens.length / 2)))).join('')
+  return leading + tokens.slice(0, Math.min(4, Math.max(2, Math.ceil(tokens.length / 2)))).join('')
 }
 
 export function createGhostController({

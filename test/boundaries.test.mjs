@@ -37,6 +37,30 @@ test('classifyPrediction reports declarative filterRule tags for filtered predic
   }
 })
 
+test('cleanSuggestion unwraps outer Markdown bold, stripNonProse handles bare error logs, and matchContextFilter blocks verbatim user echoes', async () => {
+  const { cleanSuggestion, detectPrimaryLanguage, matchContextFilter } = await import('../src/prompt.js')
+  assert.equal(cleanSuggestion('**继续运行测试**'), '继续运行测试')
+  assert.equal(cleanSuggestion('__继续运行测试__'), '继续运行测试')
+  assert.equal(cleanSuggestion('建议：**继续运行测试**'), '继续运行测试')
+
+  assert.equal(detectPrimaryLanguage([{
+    user: 'Error: ENOENT: no such file or directory\nnpm ERR! code E401',
+    assistant: '我帮你看一下这个报错。',
+  }]), 'zh')
+  assert.equal(detectPrimaryLanguage([{
+    user: 'Traceback (most recent call last):\nFile "app.py", line 12\nTypeError: cannot unpack non-iterable NoneType object',
+    assistant: '这个空值解包异常很常见。',
+  }]), 'zh')
+  assert.equal(detectPrimaryLanguage([{
+    user: 'Why does this Error happen when loading config?',
+    assistant: 'Let me check the configuration loader.',
+  }]), 'en')
+
+  assert.equal(matchContextFilter('请帮我把配置文件里的所有超时参数统一改成十秒', [{ user: '请帮我把配置文件里的所有超时参数统一改成十秒！', assistant: '好的。', provenance: 'typed' }]), 'echo_repeat')
+  assert.equal(matchContextFilter('继续', [{ user: '继续', assistant: '下一步如下。', provenance: 'typed' }]), null)
+  assert.equal(matchContextFilter('再加一个单元测试用例', [{ user: '请帮我优化这个排序函数！', assistant: '好的。', provenance: 'typed' }]), null)
+})
+
 test('Cordis can collect cleanup, even a partial startup releases registered routes', () => {
   assert.equal(apply.prototype, undefined)
   const routes = new Set()
