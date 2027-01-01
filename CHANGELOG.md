@@ -2,6 +2,26 @@
 
 本项目基于 [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)（`v0.8.3`，MITNC-1.0）维护演进。
 
+## [2.4.0]
+
+本版大幅精简架构与设置界面，新增半句采纳、模型一键测试连接、规则过滤明细、密钥脱敏拦截计数与纯数字统计 JSON 导出，并全面更新中英文文档与演示截图。
+
+### 新增
+
+- 支持 `Ctrl/Alt/⌘ + →` 按短语/分句采纳前半句建议，同时保持完整的来源归因与 `Cmd/Ctrl + Z` 撤销撤回。
+- 设置页「模型与策略」新增一键「测试连接」（`POST /composer-autocomplete/test`），即时验证当前模型可用性与延迟，不污染统计、偏好或会话状态。
+- 后置过滤规则重构为声明式规则表，按规则分类统计命中数（`quality.filterRules`）并在预测质量面板展示「规则过滤明细」。
+- 新增本地密钥脱敏命中计数（`redactions`），仅统计纯整数拦截次数并展示在质量面板，绝不保存匹配原文。
+- 预测质量面板新增「导出统计 JSON」，一键下载白名单纯数字统计摘要（不含存储内部状态、提示词与对话内容）。
+
+### 变更与优化
+
+- 移除「价格与限额」板块、USD/CNY 汇率查询、OpenRouter 在线参考价与每日调用/预算限制，保留精简的三大设置板块（个性化 / 模型与策略 / 预测质量）；旧版配置与统计文件中的历史计费字段在升级时自动静默忽略。
+- 将单次超时（`timeoutMs`）与最大回退候选数（`maxCandidates`）整合至「模型与策略 → 运行参数」。
+- 宿主与客户端完成模块化拆分（`src/{predictor,sessions}.js` 与 `client/{main,ghost,settings,stats,transport,locale,styles}.js`），仍保持零第三方运行时依赖。
+- 优化 `detectPrimaryLanguage` 语言检测，先剥离代码块、堆栈追踪、URL、文件路径、CLI 标志与代码标识符，减少中文对话粘贴代码/日志时被误判为英文的情况。
+- 同步更新 `README.md`、`README.en.md`、`docs/`（含快捷键一览表与 `docs/ARCHITECTURE.md` 全中文化）及新版演示截图。
+
 ## [2.3.2]
 
 本版修复了多处边界行为与状态同步问题，提升补全准确率、隐私脱敏覆盖面与计价准确性。
