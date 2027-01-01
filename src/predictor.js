@@ -8,10 +8,8 @@ import { predictionPlan } from './config.js'
 import {
   buildPredictionInput,
   classifyPrediction,
-  conflictsWithIntent,
-  echoesAcceptedFrame,
   handsFloorToPredictor,
-  isUnconfirmedApproval,
+  matchContextFilter,
   predictionPrompt,
 } from './prompt.js'
 import { localDayKey } from './stats.js'
@@ -68,6 +66,8 @@ export function createPredictor({
   getEnabled, getContextTurns, getMemoryEnabled, isDisposed,
   getLearningEpoch, learningEnabled, variantKeyFor, nextId, notifySession, log, warn,
 }) {
+  const activeTests = new Set()
+
   async function generate(st, sid) {
     const token = Symbol('prediction')
     const key = sessions.keyFor(st)
@@ -105,7 +105,7 @@ export function createPredictor({
     let modelCalls = 0
     let settled = false
 
-    const settle = (outcome, reason) => {
+    const settle = (outcome, reason, filterRule) => {
       if (settled) return
       settled = true
       const latencyMs = Date.now() - startedAt
@@ -114,11 +114,11 @@ export function createPredictor({
       st.lastLatencyMs = latencyMs
       if (generationStatsEpoch === statsStore.epoch) {
         statsStore.recordOutcome({
-          outcome, latencyMs, variant, reason, group,
+          outcome, latencyMs, variant, reason, filterRule, group,
           day: outcome === 'PREDICTED' ? st.suggestion.day : localDayKey(),
         })
       }
-      log('prediction outcome', { outcome, latencyMs, variant, modelCalls })
+      log('prediction outcome', { outcome, latencyMs, variant, modelCalls, ...(filterRule ? { filterRule } : {}) })
     }
 
     function fail(code, candidate = null) {
@@ -157,11 +157,11 @@ export function createPredictor({
       warn('helper candidate failed', { provider: cand.provider, model: cand.model, code })
     }
 
-    const abstain = (reason) => {
+    const abstain = (reason, filterRule) => {
       st.token = null
       st.status = 'idle'
       st.abstained = true
-      settle('ABSTAIN', reason)
+      settle('ABSTAIN', reason, filterRule)
       notifySession(sid)
     }
 
@@ -252,11 +252,9 @@ export function createPredictor({
           const parsed = classifyPrediction(raw, maxSuggestionChars)
           st.resolved = { provider: cand.provider, model: cand.model, source: cand.source }
           if (finish?.kind === 'max-tokens') return abstain('truncated')
-          if (parsed.abstained) return abstain(parsed.reason)
-          if (isUnconfirmedApproval(parsed.text, latest.assistant) ||
-              conflictsWithIntent(parsed.text, latest) ||
-              st.exchanges.slice(-Math.min(contextTurns, 3)).some(ex =>
-                echoesAcceptedFrame(parsed.text, ex, ex === latest))) return abstain('filtered')
+          if (parsed.abstained) return abstain(parsed.reason, parsed.filterRule)
+          const contextRule = matchContextFilter(parsed.text, st.exchanges, contextTurns)
+          if (contextRule) return abstain('filtered', contextRule)
           st.token = null
           const text = parsed.text
           const createdAt = Date.now()
@@ -317,5 +315,136 @@ export function createPredictor({
     void generate(st, sid)
   }
 
-  return { generate, maybeGenerate }
+  async function testPrediction() {
+    const startedAt = Date.now()
+    if (configStore.readError) return { ok: false, error: configStore.readError, latencyMs: 0 }
+    if (!ctx.llm || typeof ctx.llm.prepareCall !== 'function') {
+      return { ok: false, error: 'LLM_UNAVAILABLE', latencyMs: 0 }
+    }
+    const config = configStore.current
+    let sessionModel = null
+    let latestEventAt = -1
+    for (const st of sessions.states.values()) {
+      const route = st.sessionModel ?? st.foldedModel
+      if (!route) continue
+      const at = Number(st.lastEventAt) || 0
+      if (at >= latestEventAt) { latestEventAt = at; sessionModel = route }
+    }
+    if (!sessionModel && config.provider === 'auto' && config.fallback !== 'any') {
+      return { ok: false, error: 'NO_SESSION_MODEL', latencyMs: 0 }
+    }
+    const plan = predictionPlan(config, { user: '测试' }, 1, maxInputChars, false)
+    const timeoutMs = Math.min(plan.timeoutMs, 15000)
+    const maxCandidates = plan.maxCandidates
+    const deadline = startedAt + timeoutMs
+    const controller = new AbortController()
+    activeTests.add(controller)
+    let timedOut = false
+    let currentCandidate = null
+    const timer = setTimeout(() => {
+      timedOut = true
+      try { controller.abort() } catch { /* ignore */ }
+    }, timeoutMs)
+    const signal = controller.signal
+    const isAlive = () => {
+      if (isDisposed() || timedOut) return false
+      if (Date.now() < deadline) return true
+      timedOut = true
+      try { controller.abort() } catch { /* ignore */ }
+      return false
+    }
+    const testResultError = (code, candidate = null) => ({
+      ok: false,
+      ...errorFields({
+        code,
+        model: candidate ? { provider: candidate.provider, model: candidate.model } : null,
+        ...(code === 'TIMEOUT' ? { timeout: { ms: timeoutMs, fast: config.strategy === 'fast' } } : {}),
+      }),
+      latencyMs: Date.now() - startedAt,
+    })
+    let failure = null
+    const noteFailure = (err, cand) => {
+      const code = providerErrorCode(err)
+      if (!failure || (code === 'TIMEOUT' && failure.code !== 'TIMEOUT')) failure = { code, cand }
+    }
+    const probeInput = '【最近一轮对话】\n用户[手打]：请确认模型连接正常。\n助手：已收到，请说明下一步需要检查的内容。\n用户下一句（拿不准就只写 NO_PREDICTION）：'
+    const system = predictionPrompt('', 'zh', true)
+    try {
+      const candidates = modelResolver.buildKnownCandidates(sessionModel)
+      let catalogLoaded = false
+      const minFallbackMs = timeoutMs >= 3000 ? 2500 : Math.floor(timeoutMs * 0.25)
+      for (let ci = 0; ci < maxCandidates; ci += 1) {
+        if (!isAlive()) return testResultError(timedOut ? 'TIMEOUT' : 'PROVIDER_ERROR', currentCandidate)
+        if (ci > 0 && deadline - Date.now() < minFallbackMs) break
+        if (ci >= candidates.length) {
+          if (catalogLoaded) break
+          catalogLoaded = true
+          currentCandidate = null
+          const more = await modelResolver.loadFallbackCandidates(candidates, deadline, signal, sessionModel)
+          if (!isAlive()) return testResultError(timedOut ? 'TIMEOUT' : 'PROVIDER_ERROR', currentCandidate)
+          for (const cand of more) if (candidates.length < 4) candidates.push(cand)
+          if (ci >= candidates.length) break
+        }
+        const cand = candidates[ci]
+        currentCandidate = cand
+        try {
+          const call = await ctx.llm.prepareCall(
+            { provider: cand.provider, model: cand.model, maxTokens: maxOutputTokens },
+            signal,
+            (controls, model) => {
+              const effort = pickPredictionEffort(model?.reasoning?.efforts, plan.reasoningEffort)
+              return effort === undefined ? controls : { ...controls, reasoningEffort: effort }
+            },
+          )
+          if (!isAlive()) return testResultError(timedOut ? 'TIMEOUT' : 'PROVIDER_ERROR', cand)
+          if (ci > 0 && deadline - Date.now() < minFallbackMs) break
+          const options = {
+            ...call.config,
+            messages: [{ role: 'user', content: [{ type: 'text', text: probeInput }] }],
+            system,
+            signal,
+          }
+          let raw = ''
+          let finish = null
+          for await (const chunk of call.stream(options)) {
+            if (!isAlive()) return testResultError(timedOut ? 'TIMEOUT' : 'PROVIDER_ERROR', cand)
+            if (chunk?.type === 'text-delta') raw += chunk.text || ''
+            else if (chunk?.type === 'finish') finish = chunk.reason
+          }
+          if (!isAlive()) return testResultError(timedOut ? 'TIMEOUT' : 'PROVIDER_ERROR', cand)
+          if (finish && typeof finish === 'object' && finish.kind !== 'stop' && finish.kind !== 'max-tokens') {
+            noteFailure(finish, cand)
+            continue
+          }
+          const parsed = classifyPrediction(raw, maxSuggestionChars)
+          const abstained = finish?.kind === 'max-tokens' || parsed.abstained
+          return {
+            ok: true,
+            outcome: abstained ? 'ABSTAIN' : 'PREDICTED',
+            latencyMs: Date.now() - startedAt,
+            resolved: { provider: cand.provider, model: cand.model, source: cand.source },
+            preview: abstained ? null : parsed.text,
+          }
+        } catch (err) {
+          if (!isAlive()) return testResultError(timedOut ? 'TIMEOUT' : 'PROVIDER_ERROR', cand)
+          noteFailure(err, cand)
+        }
+      }
+      if (!isAlive()) return testResultError(timedOut ? 'TIMEOUT' : 'PROVIDER_ERROR', currentCandidate)
+      if (failure) return testResultError(failure.code, failure.cand)
+      return testResultError(candidates.length ? 'NO_RESULT' : 'NO_MODEL')
+    } catch (err) {
+      return testResultError(timedOut ? 'TIMEOUT' : providerErrorCode(err), currentCandidate)
+    } finally {
+      clearTimeout(timer)
+      activeTests.delete(controller)
+    }
+  }
+
+  function dispose() {
+    for (const ctrl of activeTests) { try { ctrl.abort() } catch { /* ignore */ } }
+    activeTests.clear()
+  }
+
+  return { generate, maybeGenerate, testPrediction, dispose }
 }

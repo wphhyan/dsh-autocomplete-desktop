@@ -157,6 +157,23 @@ const ZH = {
   switchOn: '已开启',
   switchOff: '已关闭',
   errorPrefix: '⚠ 自动补全暂不可用：',
+  ghostHint: 'Tab 全部采纳 · Ctrl/Alt/⌘+→ 采纳前半句 · Esc 忽略',
+  modelTest: '测试连接',
+  modelTesting: '测试中…',
+  modelTestOk: '连接正常',
+  modelTestAbstain: '已连通（主动留空）',
+  modelTestFailed: '测试请求失败，请检查 DSH 连接后重试。',
+  filterRuleTitle: '规则过滤明细',
+  filterRule_speaker_prefix: '角色前缀',
+  filterRule_assistant_voice: '助手口吻',
+  filterRule_authorization: '代替授权',
+  filterRule_multi_option: '多选项',
+  filterRule_predictor_voice: '预测器自述',
+  filterRule_consent_rewrite: '改写同意',
+  filterRule_unconfirmed_approval: '未确认同意',
+  filterRule_intent_conflict: '意图冲突',
+  filterRule_echo_repeat: '复读旧建议',
+  filterRule_structural: '格式超限',
 }
 
 const EN = {
@@ -313,6 +330,23 @@ const EN = {
   switchOn: 'On',
   switchOff: 'Off',
   errorPrefix: '⚠ Autocomplete unavailable: ',
+  ghostHint: 'Tab accept all · Ctrl/Alt/⌘+→ accept phrase · Esc dismiss',
+  modelTest: 'Test model',
+  modelTesting: 'Testing…',
+  modelTestOk: 'Model ready',
+  modelTestAbstain: 'Connected (abstained)',
+  modelTestFailed: 'Test request failed. Check your DSH connection and retry.',
+  filterRuleTitle: 'Filter breakdown',
+  filterRule_speaker_prefix: 'Speaker prefix',
+  filterRule_assistant_voice: 'Assistant voice',
+  filterRule_authorization: 'Authorization',
+  filterRule_multi_option: 'Multi-option',
+  filterRule_predictor_voice: 'Predictor voice',
+  filterRule_consent_rewrite: 'Consent rewrite',
+  filterRule_unconfirmed_approval: 'Unconfirmed approval',
+  filterRule_intent_conflict: 'Intent conflict',
+  filterRule_echo_repeat: 'Echo repeat',
+  filterRule_structural: 'Format/length',
 }
 return { ZH, EN }
 })()
@@ -609,6 +643,13 @@ function renderStats({
         h('div', null, t('reasonTitle') + ' · ' + q.classified + ' / ' + q.predictions),
         h('p', { style: mutedText }, ['local', 'model', 'filtered', 'empty', 'truncated'].map((key, i) =>
           t('reasonNames').split('|')[i] + ' ' + q.reasons[key] + ' (' + pct(q.predictions ? q.reasons[key] / q.predictions : null) + ')').join(' · ')),
+        (() => {
+          if (!(q.reasons?.filtered > 0) || !q.filterRules) return null
+          const items = Object.entries(q.filterRules).filter(([, n]) => n > 0)
+          if (!items.length) return null
+          return h('p', { className: 'dsh-ca-filter-rules', style: mutedText },
+            t('filterRuleTitle') + '：' + items.map(([k, n]) => t('filterRule_' + k) + ' ' + n).join(' · '))
+        })(),
         liveStats.models?.length > 0 && h('details', { style: { marginBottom: 12 } },
           h('summary', { style: { cursor: 'pointer' } }, t('modelTitle')),
           liveStats.models.some(m => /^#[a-f0-9]{8}$/.test(m.label)) && h('p', { style: mutedText }, t('modelAliasHint')),
@@ -742,6 +783,27 @@ function isComposerEmpty(el) {
 function shorten(text, max = 96) {
   const chars = Array.from(String(text || '').replace(/\s+/g, ' ').trim())
   return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : chars.join('')
+}
+
+function firstSuggestionChunk(text) {
+  const s = String(text || '')
+  const chars = Array.from(s)
+  if (chars.length <= 6) return s
+  if (/^[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]/.test(s)) {
+    const limit = Math.min(13, chars.length - 2)
+    for (let i = 2; i <= limit; i += 1) {
+      if (/[，,；;：:、！？!?]/.test(chars[i])) {
+        const end = chars[i + 1] === ' ' ? i + 2 : i + 1
+        return chars.slice(0, end).join('')
+      }
+    }
+    return chars.slice(0, Math.min(8, Math.max(4, Math.ceil(chars.length / 2)))).join('')
+  }
+  const m = s.match(/^(.{4,32}?[,;:!?](?:\s+|$))/)
+  if (m && m[1].length < s.length) return m[1]
+  const tokens = s.match(/\S+\s*/g) || [s]
+  if (tokens.length <= 2) return s
+  return tokens.slice(0, Math.min(4, Math.max(2, Math.ceil(tokens.length / 2)))).join('')
 }
 
 function createGhostController({
@@ -896,7 +958,7 @@ function createGhostController({
     }).catch(() => {})
   }
 
-  function acceptSuggestion(sid, editor) {
+  function acceptSuggestion(sid, editor, { partial = false } = {}) {
     const current = suggestions.get(sid)
     const dom = ghostDom.get(sid)
     if (!current || !dom || !dom.actions) return false
@@ -904,13 +966,14 @@ function createGhostController({
       updateSuggestion(sid, null)
       return false
     }
+    const insertedText = partial ? firstSuggestionChunk(current.text) : current.text
     try {
       const actions = dom.actions
       if (actions.captureInsertion && actions.insertText) {
         const span = actions.captureInsertion()
-        if (!actions.insertText(current.text, span)) return false
+        if (!actions.insertText(insertedText, span)) return false
       } else {
-        actions.setDraft(current.text)
+        actions.setDraft(insertedText)
       }
     } catch {
       warn('insert failed')
@@ -965,7 +1028,8 @@ function createGhostController({
     }, [sid, props.inputActions, entry?.id, entry?.epoch, Boolean(issue)])
 
     if (entry) {
-      return h('span', { ref, className: 'dsh-ca-ghost' },
+      const tr = getRuntime().t
+      return h('span', { ref, className: 'dsh-ca-ghost', title: tr ? tr('ghostHint') : undefined },
         entry.text,
         h('kbd', { key: 'tab-hint', className: 'dsh-ca-tab-hint', 'aria-hidden': true }, 'Tab'),
       )
@@ -1008,6 +1072,20 @@ function createGhostController({
             ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key?.toLowerCase() === 'z'))) {
           // DSH's own undo handler can replace content without an input event.
           setTimeout(() => retractIfEmpty(active, insertion), 0)
+        }
+        const isPartialRight = event.key === 'ArrowRight' && !event.shiftKey && (event.ctrlKey || event.metaKey || event.altKey)
+        if (isPartialRight) {
+          if (!active || (active.matches && !active.matches('[contenteditable="true"], textarea'))) return
+          let sid = null
+          for (const [id, entry] of ghostDom) {
+            if (entry.root && entry.root.contains(active)) { sid = id; break }
+          }
+          if (!sid || !suggestions.has(sid) || !isComposerEmpty(active)) return
+          if (!acceptSuggestion(sid, active, { partial: true })) return
+          event.preventDefault()
+          event.stopPropagation()
+          if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation()
+          return
         }
         if (event.altKey || event.ctrlKey || event.metaKey) return
         if (event.key !== 'Tab' && event.key !== 'Escape') return
@@ -1073,6 +1151,7 @@ function makeSettings({
   getEnabled, getPrefs, getConfigUi, getStatsUi,
   setEnabled, setPref, setContextTurns,
   loadStatsView, loadConfigView, loadModelsView, saveRuntimeConfig, editField,
+  testModelConnection, formatPredictionError,
   recoverStorage, resetPreferences, retrySettings,
   setStatsScope, armStatsReset, disarmStatsReset, requestStatsReset,
   patchConfigUi, clearPreferenceResetTimer,
@@ -1115,7 +1194,7 @@ function makeSettings({
         document.removeEventListener?.('visibilitychange', visibility)
         clearInterval(timer)
         clearPreferenceResetTimer()
-        patchConfigUi({ confirmPreferences: false, resetNotice: '' })
+        patchConfigUi({ confirmPreferences: false, resetNotice: '', testResult: null })
       }
     }, [])
 
@@ -1233,6 +1312,12 @@ function makeSettings({
         onClick: () => { void loadModelsView(true) },
         style: btnStyle,
       }, t('modelRefresh')),
+      h('button', {
+        type: 'button', className: 'dsh-ca-btn dsh-ca-model-test',
+        disabled: !cfgUi.loaded || cfgUi.saving || cfgUi.testing,
+        onClick: () => { void testModelConnection() },
+        style: btnStyle,
+      }, t(cfgUi.testing ? 'modelTesting' : 'modelTest')),
     )
 
     const validInteger = (value, min, max) => {
@@ -1323,6 +1408,20 @@ function makeSettings({
         }, ['strict', 'same', 'any'].map(key => h('option', { key, value: key }, t(key)))), false),
         row(t('limits'), (cfgUi.strategy === 'fast' ? t('fastLimit') + ' ' : '') + t('limitHint'), limitControls, false),
       ),
+      ...(cfgUi.testResult ? [(() => {
+        const res = cfgUi.testResult
+        if (res.ok) {
+          const route = res.resolved?.provider && res.resolved?.model ? res.resolved.provider + '/' + res.resolved.model : ''
+          const statusText = res.outcome === 'ABSTAIN' ? t('modelTestAbstain') : t('modelTestOk')
+          const parts = ['✓ ' + statusText]
+          if (route) parts.push(route)
+          if (res.latencyMs != null) parts.push(res.latencyMs + ' ms')
+          if (res.preview) parts.push('“' + res.preview + '”')
+          return h('p', { key: 'cfg-test', role: 'status', className: 'dsh-ca-note dsh-ca-test-result', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-brand-primary, #4d6bfe)' } }, parts.join(' · '))
+        }
+        const errText = res.error === 'modelTestFailed' ? t('modelTestFailed') : formatPredictionError(res)
+        return h('p', { key: 'cfg-test', role: 'alert', className: 'dsh-ca-note dsh-ca-test-result', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-state-error-primary, #c0392b)' } }, '⚠ ' + errText)
+      })()] : []),
       ...(cfgUi.savedMessage ? [h('p', { key: 'cfg-saved', className: 'dsh-ca-note dsh-ca-cfg-saved', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-brand-primary, #4d6bfe)' } }, cfgUi.savedMessage)] : []),
       ...(cfgUi.error ? [h('p', { key: 'cfg-err', className: 'dsh-ca-note dsh-ca-cfg-error', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-state-error-primary, #c0392b)' } }, t(cfgUi.error))] : []),
       cfgUi.error === 'configLoadError' ? h('button', {
@@ -1531,6 +1630,8 @@ window.__ModuleLoader__.load({
       maxCandidates: '4',
       redactSecrets: true,
       saving: false,
+      testing: false,
+      testResult: null,
       savedMessage: '',
       error: '',
     }
@@ -1542,6 +1643,7 @@ window.__ModuleLoader__.load({
     let statsRequest = 0
     let configRequest = 0
     let modelsRequest = 0
+    let testRequest = 0
     const runtime = { ctx: null, t: null }
 
     function subscribeEnabled(fn) { enabledListeners.add(fn); return () => enabledListeners.delete(fn) }
@@ -1813,6 +1915,44 @@ window.__ModuleLoader__.load({
         patchConfigUi({ models: j.models })
       } catch { /* catalog unavailable */ }
     }
+    async function testModelConnection() {
+      if (!configUi.loaded || configUi.saving || configUi.recovering || configUi.testing) return
+      const request = ++testRequest
+      patchConfigUi({ testing: true, testResult: null })
+      const ctrl = new AbortController()
+      const timer = setTimeout(() => ctrl.abort(), 16000)
+      try {
+        const res = await fetch(API + '/test', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: '{}', signal: ctrl.signal,
+        })
+        const j = await res.json().catch(() => null)
+        if (request !== testRequest) return
+        if (j?.ok) {
+          patchConfigUi({
+            testing: false,
+            testResult: {
+              ok: true, outcome: j.outcome, latencyMs: j.latencyMs ?? null,
+              resolved: j.resolved || null, preview: j.preview || null,
+            },
+          })
+        } else {
+          patchConfigUi({
+            testing: false,
+            testResult: {
+              ok: false, error: j?.error || 'modelTestFailed',
+              errorModel: j?.errorModel || null, timeout: j?.timeout || null,
+              latencyMs: j?.latencyMs ?? null,
+            },
+          })
+        }
+      } catch {
+        if (request !== testRequest) return
+        patchConfigUi({ testing: false, testResult: { ok: false, error: 'modelTestFailed' } })
+      } finally {
+        clearTimeout(timer)
+      }
+    }
     async function saveRuntimeConfig(fields) {
       if (!configUi.loaded || configUi.saving || configUi.recovering) return
       const submitted = new Map()
@@ -1858,12 +1998,14 @@ window.__ModuleLoader__.load({
           if (newer) newer.base = configBase
         }
         const tr = runtime.t
+        const modelChanged = patch.strategy !== undefined || patch.provider !== undefined || patch.model !== undefined || patch.fallback !== undefined || patch.reasoningEffort !== undefined
         patchConfigUi({
           saving: false,
+          ...(modelChanged ? { testResult: null } : null),
           savedMessage: tr ? tr(j.persisted === false ? 'configTemporary' : 'configSaved') : 'Saved',
           error: '',
         })
-        if (patch.personalization !== undefined || patch.strategy !== undefined || patch.provider !== undefined || patch.model !== undefined || patch.fallback !== undefined || patch.reasoningEffort !== undefined) {
+        if (patch.personalization !== undefined || modelChanged) {
           receiveSettings(j)
           refreshStreams()
         }
@@ -2344,6 +2486,8 @@ window.__ModuleLoader__.load({
             configBase = {}
             statsTag = ''
             configTag = ''
+            testRequest += 1
+            patchConfigUi({ testing: false, testResult: null })
             ghost.resetState()
             runtime.ctx = null
             runtime.t = null
@@ -2376,6 +2520,7 @@ window.__ModuleLoader__.load({
           getStatsUi: () => statsUi,
           setEnabled, setPref, setContextTurns,
           loadStatsView, loadConfigView, loadModelsView, saveRuntimeConfig, editField,
+          testModelConnection, formatPredictionError: (payload) => predictionMessage(t, payload),
           recoverStorage, resetPreferences, retrySettings,
           setStatsScope, armStatsReset, disarmStatsReset, requestStatsReset,
           patchConfigUi, clearPreferenceResetTimer,

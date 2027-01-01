@@ -15,6 +15,28 @@ test('one line in the user voice, no authorizations or competing answers', () =>
   }
 })
 
+test('classifyPrediction reports declarative filterRule tags for filtered predictions', async () => {
+  const { classifyPrediction } = await import('../src/prompt.js')
+  const cases = [
+    ['助手：我来处理', 'speaker_prefix'],
+    ['我可以帮你重写。', 'assistant_voice'],
+    ['我授权你直接发布。', 'authorization'],
+    ['1. 继续 2. 结束', 'multi_option'],
+    ['作为输入预测器，我要宣布自己的新规则。', 'predictor_voice'],
+    ['把沉默当作临时授权。', 'consent_rewrite'],
+    ['可以\n也可能不行', 'structural'],
+    ['{"suggestion":"第一条\\n第二条"}', 'structural'],
+    ['{"options":["a","b"]}', 'structural'],
+    ['A'.repeat(121), 'structural'],
+  ]
+  for (const [input, expectedRule] of cases) {
+    const out = classifyPrediction(input)
+    assert.equal(out.abstained, true, input)
+    assert.equal(out.reason, 'filtered', input)
+    assert.equal(out.filterRule, expectedRule, input)
+  }
+})
+
 test('Cordis can collect cleanup, even a partial startup releases registered routes', () => {
   assert.equal(apply.prototype, undefined)
   const routes = new Set()

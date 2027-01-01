@@ -406,3 +406,45 @@ test('detectPrimaryLanguage handles Kanji-only and numeric turns in Japanese and
   assert.equal(detectPrimaryLanguage([{ user: '了解', assistant: '好的，我们继续检查中文内容。' }]), 'zh')
   assert.equal(detectPrimaryLanguage([{ user: '了解', assistant: '「ありがとう」在中文里是谢谢的意思。' }]), 'zh')
 })
+
+test('detectPrimaryLanguage strips fenced code, stack traces and file paths before checking prose', async () => {
+  const { detectPrimaryLanguage } = await import('../src/prompt.js')
+  assert.equal(detectPrimaryLanguage([{
+    user: "Why does ```js\n// 中文注释\nconst s = '测试'\n``` fail?",
+    assistant: 'Because of the assignment.',
+  }]), 'en')
+  assert.equal(detectPrimaryLanguage([{
+    user: '```js\nconst value = 1\n```',
+    assistant: '这段代码没有问题。',
+  }]), 'zh')
+  assert.equal(detectPrimaryLanguage([{
+    user: 'src/app/main.ts:42:10\n  at renderPage (src/app/main.ts:10:5)',
+    assistant: '次の手順を確認します。',
+  }]), 'ja')
+  assert.equal(detectPrimaryLanguage([{
+    user: 'src/app/main.ts:42:10\nTypeError MY_FLAG --verbose foo_bar bazQux',
+    assistant: '이 오류는 타입 불일치 때문입니다.',
+  }]), 'ko')
+})
+
+test('filterRules tracks speaker_prefix, intent_conflict and echo_repeat across today, totals and models', async t => {
+  const h = await host(t)
+  // 1) speaker_prefix
+  const sp = await h.send('解释一下', '好的。', '助手：这是回复')
+  assert.equal(sp.outcome, 'ABSTAIN')
+  // 2) intent_conflict
+  const ic = await h.send('只读，先不要修改配置。', '检查完成。', '那就直接修改配置吧。')
+  assert.equal(ic.outcome, 'ABSTAIN')
+  // 3) echo_repeat
+  const longSug = '能不能把窗台上的花盆按颜色分成四组？'
+  await h.accept(await h.send('先看阳台布局。', '有两排小盆栽。', longSug))
+  const er = await h.send(longSug, '花盆尺寸如下。', longSug)
+  assert.equal(er.outcome, 'ABSTAIN')
+  const stats = await h.request('stats')
+  for (const bucket of [stats.today, stats.totals, stats.models[0]]) {
+    assert.equal(bucket.quality.filterRules.speaker_prefix, 1)
+    assert.equal(bucket.quality.filterRules.intent_conflict, 1)
+    assert.equal(bucket.quality.filterRules.echo_repeat, 1)
+    assert.equal(bucket.quality.reasons.filtered, 3)
+  }
+})

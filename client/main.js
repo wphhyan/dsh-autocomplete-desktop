@@ -152,6 +152,8 @@ window.__ModuleLoader__.load({
       maxCandidates: '4',
       redactSecrets: true,
       saving: false,
+      testing: false,
+      testResult: null,
       savedMessage: '',
       error: '',
     }
@@ -163,6 +165,7 @@ window.__ModuleLoader__.load({
     let statsRequest = 0
     let configRequest = 0
     let modelsRequest = 0
+    let testRequest = 0
     const runtime = { ctx: null, t: null }
 
     function subscribeEnabled(fn) { enabledListeners.add(fn); return () => enabledListeners.delete(fn) }
@@ -434,6 +437,44 @@ window.__ModuleLoader__.load({
         patchConfigUi({ models: j.models })
       } catch { /* catalog unavailable */ }
     }
+    async function testModelConnection() {
+      if (!configUi.loaded || configUi.saving || configUi.recovering || configUi.testing) return
+      const request = ++testRequest
+      patchConfigUi({ testing: true, testResult: null })
+      const ctrl = new AbortController()
+      const timer = setTimeout(() => ctrl.abort(), 16000)
+      try {
+        const res = await fetch(API + '/test', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: '{}', signal: ctrl.signal,
+        })
+        const j = await res.json().catch(() => null)
+        if (request !== testRequest) return
+        if (j?.ok) {
+          patchConfigUi({
+            testing: false,
+            testResult: {
+              ok: true, outcome: j.outcome, latencyMs: j.latencyMs ?? null,
+              resolved: j.resolved || null, preview: j.preview || null,
+            },
+          })
+        } else {
+          patchConfigUi({
+            testing: false,
+            testResult: {
+              ok: false, error: j?.error || 'modelTestFailed',
+              errorModel: j?.errorModel || null, timeout: j?.timeout || null,
+              latencyMs: j?.latencyMs ?? null,
+            },
+          })
+        }
+      } catch {
+        if (request !== testRequest) return
+        patchConfigUi({ testing: false, testResult: { ok: false, error: 'modelTestFailed' } })
+      } finally {
+        clearTimeout(timer)
+      }
+    }
     async function saveRuntimeConfig(fields) {
       if (!configUi.loaded || configUi.saving || configUi.recovering) return
       const submitted = new Map()
@@ -479,12 +520,14 @@ window.__ModuleLoader__.load({
           if (newer) newer.base = configBase
         }
         const tr = runtime.t
+        const modelChanged = patch.strategy !== undefined || patch.provider !== undefined || patch.model !== undefined || patch.fallback !== undefined || patch.reasoningEffort !== undefined
         patchConfigUi({
           saving: false,
+          ...(modelChanged ? { testResult: null } : null),
           savedMessage: tr ? tr(j.persisted === false ? 'configTemporary' : 'configSaved') : 'Saved',
           error: '',
         })
-        if (patch.personalization !== undefined || patch.strategy !== undefined || patch.provider !== undefined || patch.model !== undefined || patch.fallback !== undefined || patch.reasoningEffort !== undefined) {
+        if (patch.personalization !== undefined || modelChanged) {
           receiveSettings(j)
           refreshStreams()
         }
@@ -965,6 +1008,8 @@ window.__ModuleLoader__.load({
             configBase = {}
             statsTag = ''
             configTag = ''
+            testRequest += 1
+            patchConfigUi({ testing: false, testResult: null })
             ghost.resetState()
             runtime.ctx = null
             runtime.t = null
@@ -997,6 +1042,7 @@ window.__ModuleLoader__.load({
           getStatsUi: () => statsUi,
           setEnabled, setPref, setContextTurns,
           loadStatsView, loadConfigView, loadModelsView, saveRuntimeConfig, editField,
+          testModelConnection, formatPredictionError: (payload) => predictionMessage(t, payload),
           recoverStorage, resetPreferences, retrySettings,
           setStatsScope, armStatsReset, disarmStatsReset, requestStatsReset,
           patchConfigUi, clearPreferenceResetTimer,

@@ -19,6 +19,27 @@ export function shorten(text, max = 96) {
   return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : chars.join('')
 }
 
+export function firstSuggestionChunk(text) {
+  const s = String(text || '')
+  const chars = Array.from(s)
+  if (chars.length <= 6) return s
+  if (/^[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]/.test(s)) {
+    const limit = Math.min(13, chars.length - 2)
+    for (let i = 2; i <= limit; i += 1) {
+      if (/[，,；;：:、！？!?]/.test(chars[i])) {
+        const end = chars[i + 1] === ' ' ? i + 2 : i + 1
+        return chars.slice(0, end).join('')
+      }
+    }
+    return chars.slice(0, Math.min(8, Math.max(4, Math.ceil(chars.length / 2)))).join('')
+  }
+  const m = s.match(/^(.{4,32}?[,;:!?](?:\s+|$))/)
+  if (m && m[1].length < s.length) return m[1]
+  const tokens = s.match(/\S+\s*/g) || [s]
+  if (tokens.length <= 2) return s
+  return tokens.slice(0, Math.min(4, Math.max(2, Math.ceil(tokens.length / 2)))).join('')
+}
+
 export function createGhostController({
   React, API, MAX_AGE_MS, warn, useSugRevision,
   getRuntime, getEnabled, getPrefs, getSettingsEpoch, isPrivacyActive, notifySug,
@@ -171,7 +192,7 @@ export function createGhostController({
     }).catch(() => {})
   }
 
-  function acceptSuggestion(sid, editor) {
+  function acceptSuggestion(sid, editor, { partial = false } = {}) {
     const current = suggestions.get(sid)
     const dom = ghostDom.get(sid)
     if (!current || !dom || !dom.actions) return false
@@ -179,13 +200,14 @@ export function createGhostController({
       updateSuggestion(sid, null)
       return false
     }
+    const insertedText = partial ? firstSuggestionChunk(current.text) : current.text
     try {
       const actions = dom.actions
       if (actions.captureInsertion && actions.insertText) {
         const span = actions.captureInsertion()
-        if (!actions.insertText(current.text, span)) return false
+        if (!actions.insertText(insertedText, span)) return false
       } else {
-        actions.setDraft(current.text)
+        actions.setDraft(insertedText)
       }
     } catch {
       warn('insert failed')
@@ -240,7 +262,8 @@ export function createGhostController({
     }, [sid, props.inputActions, entry?.id, entry?.epoch, Boolean(issue)])
 
     if (entry) {
-      return h('span', { ref, className: 'dsh-ca-ghost' },
+      const tr = getRuntime().t
+      return h('span', { ref, className: 'dsh-ca-ghost', title: tr ? tr('ghostHint') : undefined },
         entry.text,
         h('kbd', { key: 'tab-hint', className: 'dsh-ca-tab-hint', 'aria-hidden': true }, 'Tab'),
       )
@@ -283,6 +306,20 @@ export function createGhostController({
             ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key?.toLowerCase() === 'z'))) {
           // DSH's own undo handler can replace content without an input event.
           setTimeout(() => retractIfEmpty(active, insertion), 0)
+        }
+        const isPartialRight = event.key === 'ArrowRight' && !event.shiftKey && (event.ctrlKey || event.metaKey || event.altKey)
+        if (isPartialRight) {
+          if (!active || (active.matches && !active.matches('[contenteditable="true"], textarea'))) return
+          let sid = null
+          for (const [id, entry] of ghostDom) {
+            if (entry.root && entry.root.contains(active)) { sid = id; break }
+          }
+          if (!sid || !suggestions.has(sid) || !isComposerEmpty(active)) return
+          if (!acceptSuggestion(sid, active, { partial: true })) return
+          event.preventDefault()
+          event.stopPropagation()
+          if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation()
+          return
         }
         if (event.altKey || event.ctrlKey || event.metaKey) return
         if (event.key !== 'Tab' && event.key !== 'Escape') return

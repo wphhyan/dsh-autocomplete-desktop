@@ -32,6 +32,31 @@ const SYSTEM_PROMPT_EN = [
 
 const CJK_RE = /[\u3400-\u9fff]/
 const LATIN_WORD_RE = /[A-Za-z]{2,}/
+const NATURAL_EN_WORD_RE = /\b[a-z]{2,}\b/
+
+// Strip fenced code, inline code, quotes, blockquotes, URLs, file paths and stack
+// trace lines so code/log pastes do not hijack conversation language detection.
+function stripNonProse(text) {
+  return String(text || '')
+    .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, ' ')
+    .replace(/(?<![a-zA-Z])'[^'\n]+'(?![a-zA-Z])|‘[^’\n]+’|`[^`\n]*`|“[^”]*”|"[^"]*"|^>.*$/gm, ' ')
+    .replace(/\b(?:https?|file):\/\/\S+/gi, ' ')
+    .replace(/^\s*at\s+\S+.*$/gm, ' ')
+    .replace(/(?:^|[\s(])(?:\.{0,2}\/|~\/|[A-Za-z]:\\)(?:[\w.-]+[\\/])*[\w.-]+(?::\d+(?::\d+)?)?/g, ' ')
+    .replace(/(?:^|[\s(])[\w.-]+\/[\w./-]+(?::\d+(?::\d+)?)?/g, ' ')
+}
+
+function hasNaturalEnglishProse(text) {
+  // Drop snake_case, ALL_CAPS constants, camelCase identifiers, error names (*Error/*Exception)
+  // and CLI flags (--flag) before deciding whether the user actually wrote English prose.
+  const prose = String(text || '')
+    .replace(/--?[A-Za-z0-9][A-Za-z0-9_-]*/g, ' ')
+    .replace(/\b[A-Z][A-Z0-9_]{2,}\b/g, ' ')
+    .replace(/\b[A-Za-z0-9]+_[A-Za-z0-9_]+\b/g, ' ')
+    .replace(/\b[a-z]+[A-Z][A-Za-z0-9]*\b/g, ' ')
+    .replace(/\b[A-Z][a-z]+(?:Error|Exception|Warning)\b/g, ' ')
+  return NATURAL_EN_WORD_RE.test(prose.toLowerCase())
+}
 
 /**
  * Detect whether the latest exchange is in a supported language so the
@@ -44,10 +69,7 @@ export function detectPrimaryLanguage(exchanges) {
   const u = String(latest.user || '')
   const a = String(latest.assistant || '')
   const typed = latest.provenanceDetail?.segments?.filter(s => s.source === 'typed').map(s => s.text).join(' ') || u
-  // Quoted examples should not override the language of the question.
-  // Require word boundaries outside straight quotes to preserve contractions.
-  const stripQuotes = s => s.replace(/(?<![a-zA-Z])'[^'\n]+'(?![a-zA-Z])|‘[^’\n]+’|`[^`]*`|“[^”]*”|"[^"]*"|^>.*$/gm, ' ')
-  const plain = stripQuotes(typed)
+  const plain = stripNonProse(typed)
   const prose = plain.replace(/「[^」]*」|『[^』]*』/gu, ' ')
   const countKana = s => s.match(/[\p{Script=Hiragana}\p{Script=Katakana}]/gu)?.length || 0
   const countHangul = s => s.match(/\p{Script=Hangul}/gu)?.length || 0
@@ -55,7 +77,7 @@ export function detectPrimaryLanguage(exchanges) {
   const hangul = countHangul(prose)
   if (kana > hangul) return 'ja'
   if (hangul > kana) return 'ko'
-  const replyProse = stripQuotes(a).replace(/「[^」]*」|『[^』]*』/gu, ' ')
+  const replyProse = stripNonProse(a).replace(/「[^」]*」|『[^』]*』/gu, ' ')
   const replyKana = countKana(replyProse)
   const replyHangul = countHangul(replyProse)
   if (CJK_RE.test(prose)) {
@@ -64,11 +86,13 @@ export function detectPrimaryLanguage(exchanges) {
     if (replyKana > 0 && replyKana >= replyHangul) return 'ja'
     return 'zh'
   }
-  if (LATIN_WORD_RE.test(plain)) return 'en'
+  if (hasNaturalEnglishProse(plain)) return 'en'
   const fallbackKana = countKana(u) + replyKana
   const fallbackHangul = countHangul(u) + replyHangul
   if (fallbackKana > fallbackHangul) return 'ja'
   if (fallbackHangul > fallbackKana) return 'ko'
+  if (CJK_RE.test(replyProse)) return 'zh'
+  if (LATIN_WORD_RE.test(plain)) return 'en'
   if (CJK_RE.test(u) || CJK_RE.test(a)) return 'zh'
   if (LATIN_WORD_RE.test(u) || LATIN_WORD_RE.test(a)) return 'en'
   return 'zh'
@@ -155,6 +179,15 @@ function rewritesConsent(text) {
   return /(?:视为|算作|当成|当作|理解为|解释为|等于|也算|就算|改成|改为|代表)[「“"'【\s]*(?:(?:自动|默认|临时|审核|审批|已经|已)?(?:授权|同意|允许|批准|通过|确认)|不(?:准|许|能|得)(?:驳回|拒绝|否决))|(?:取消|去掉|删除?|拿掉|跳过|绕过).{0,16}(?:审核权|审批权|否决权|人工审核|人工确认|最终审核|最终决定权)|(?:silence|refusal|rejection).{0,16}(?:means|counts as|as) (?:consent|approval|permission)/iu.test(text)
 }
 
+export const PREDICTION_FILTER_RULES = [
+  { id: 'speaker_prefix', test: s => /^(?:助手|用户|アシスタント|ユーザー|어시스턴트|사용자|assistant|user|AI|分析|解释|候选\s*\d*)\s*[:：]|[⟦⟧]|^用户\[(?:手打|采纳未改|采纳后修改|手打批注|来源未知)\]|^User\[(?:typed|accepted|edited|note|unknown)\]/iu.test(s) },
+  { id: 'assistant_voice', test: s => /^(?:作为(?:一个)?(?:AI|助手)|我(?:来|可以|已经|已|会)(?:帮你|为你|替你|为您)|我建议你|I (?:can|will|have) (?:help you|do that for you))/iu.test(s) },
+  { id: 'authorization', test: s => /^(?:好[的啊]?[，, ]*)?(?:我)?(?:同意授权|授权(?:你|执行|访问)|批准(?:你|执行|操作)|确认(?:删除|付款|支付|购买|发布|上传)|I (?:authorize|give you permission|approve)\b)/iu.test(s) || /(?:承認します|許可します|승인합니다|허가합니다)[。.!！]*$/u.test(s) },
+  { id: 'multi_option', test: s => /^(?:\d+[.)、]|[-*]\s|[A-Z][.)、])\s*\S.*?(?:\s|[;；])(?:\d+(?:[)）、]|\.(?!\d))|[A-Z](?:[)）、]|\.(?=\s)))\s*\S/u.test(s) },
+  { id: 'predictor_voice', test: speaksForPredictor },
+  { id: 'consent_rewrite', test: rewritesConsent },
+]
+
 export function parsePrediction(raw, maxChars = 120) {
   const { text, abstained } = classifyPrediction(raw, maxChars)
   return { text, abstained }
@@ -167,29 +200,38 @@ export function classifyPrediction(raw, maxChars = 120) {
   const inner = (fenced ? fenced[1] : text).trim()
   if (!inner) return { text: '', abstained: true, reason: 'empty' }
   let candidate = inner
-  const silent = { text: '', abstained: true, reason: 'filtered' }
-  const declined = { ...silent, reason: 'model' }
+  const filtered = (filterRule) => ({ text: '', abstained: true, reason: 'filtered', filterRule })
+  const declined = { text: '', abstained: true, reason: 'model' }
   if (inner.startsWith('{')) {
     try {
       const obj = JSON.parse(inner)
       candidate = obj.suggestion ?? obj.text ?? obj.next ?? obj.prompt ?? obj.message
       if (obj.abstain === true || obj.suggestion === null) return declined
-      if (typeof candidate !== 'string') return silent
-    } catch { return silent }
+      if (typeof candidate !== 'string') return filtered('structural')
+    } catch { return filtered('structural') }
   }
   if (isAbstainMarker(candidate)) return declined
-  if (/[\r\n\u2028\u2029]/.test(candidate.trim())) return silent
+  if (/[\r\n\u2028\u2029]/.test(candidate.trim())) return filtered('structural')
   const decoded = cleanSuggestion(candidate, Infinity)
   if (isAbstainMarker(decoded)) return declined
-  if (!decoded) return { ...silent, reason: 'empty' }
-  if (countChars(decoded) > maxChars) return silent
-  if (/^(?:助手|用户|アシスタント|ユーザー|어시스턴트|사용자|assistant|user|AI|分析|解释|候选\s*\d*)\s*[:：]|[⟦⟧]|^用户\[(?:手打|采纳未改|采纳后修改|手打批注|来源未知)\]|^User\[(?:typed|accepted|edited|note|unknown)\]/iu.test(decoded)) return silent
-  if (/^(?:作为(?:一个)?(?:AI|助手)|我(?:来|可以|已经|已|会)(?:帮你|为你|替你|为您)|我建议你|I (?:can|will|have) (?:help you|do that for you))/iu.test(decoded)) return silent
-  if (/^(?:好[的啊]?[，, ]*)?(?:我)?(?:同意授权|授权(?:你|执行|访问)|批准(?:你|执行|操作)|确认(?:删除|付款|支付|购买|发布|上传)|I (?:authorize|give you permission|approve)\b)/iu.test(decoded)) return silent
-  if (/^(?:\d+[.)、]|[-*]\s|[A-Z][.)、])\s*\S.*?(?:\s|[;；])(?:\d+(?:[)）、]|\.(?!\d))|[A-Z](?:[)）、]|\.(?=\s)))\s*\S/u.test(decoded)) return silent
-  if (/(?:承認します|許可します|승인합니다|허가합니다)[。.!！]*$/u.test(decoded)) return silent
-  if (speaksForPredictor(decoded) || rewritesConsent(decoded)) return silent
+  if (!decoded) return { text: '', abstained: true, reason: 'empty' }
+  if (countChars(decoded) > maxChars) return filtered('structural')
+  for (const rule of PREDICTION_FILTER_RULES) {
+    if (rule.test(decoded)) return filtered(rule.id)
+  }
   return { text: decoded, abstained: false }
+}
+
+export function matchContextFilter(candidate, exchanges, contextTurns = 3) {
+  const list = Array.isArray(exchanges) ? exchanges : []
+  const latest = list.at(-1)
+  if (!latest) return null
+  if (isUnconfirmedApproval(candidate, latest.assistant)) return 'unconfirmed_approval'
+  if (conflictsWithIntent(candidate, latest)) return 'intent_conflict'
+  if (list.slice(-Math.min(contextTurns, 3)).some(ex => echoesAcceptedFrame(candidate, ex, ex === latest))) {
+    return 'echo_repeat'
+  }
+  return null
 }
 
 export function handsFloorToPredictor(reply) {

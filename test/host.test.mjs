@@ -2538,3 +2538,45 @@ for (const [efforts, expected] of [
     assert.equal(c.calls[0].reasoningEffort, expected)
   } finally { dispose() }
 }
+
+// ---------- Track B: POST /composer-autocomplete/test probe endpoint ----------
+{
+  const c = makeCtx({ replies: ['下一步请检查日志。'] })
+  const dispose = apply(c.ctx, { provider: 'p', model: 'm' })
+  try {
+    const call = makeCaller(c.routes)
+    const res = await call('/composer-autocomplete/test', { method: 'POST', body: {} })
+    assert.equal(res.code, 200)
+    assert.equal(res.json.ok, true)
+    assert.equal(res.json.outcome, 'PREDICTED')
+    assert.equal(res.json.preview, '下一步请检查日志。')
+    assert.deepEqual(res.json.resolved, { provider: 'p', model: 'm', source: 'config' })
+    assert.equal(typeof res.json.latencyMs, 'number')
+    const stats = (await call('/composer-autocomplete/stats')).json
+    assert.equal(stats.totals.predictions, 0, 'test probe does not pollute prediction stats')
+    assert.equal(stats.totals.dispatched, 0, 'test probe does not increment dispatched count')
+  } finally { dispose() }
+}
+{
+  const c = makeCtx({ streamFail: { p: { code: 'AUTH' } } })
+  const dispose = apply(c.ctx, { provider: 'p', model: 'm' })
+  try {
+    const call = makeCaller(c.routes)
+    const res = await call('/composer-autocomplete/test', { method: 'POST', body: {} })
+    assert.equal(res.code, 200)
+    assert.equal(res.json.ok, false)
+    assert.equal(res.json.error, 'AUTH_FAILED')
+    assert.deepEqual(res.json.errorModel, { provider: 'p', model: 'm' })
+  } finally { dispose() }
+}
+{
+  const c = makeCtx()
+  const dispose = apply(c.ctx, { provider: 'auto', model: 'auto' })
+  try {
+    const call = makeCaller(c.routes)
+    const res = await call('/composer-autocomplete/test', { method: 'POST', body: {} })
+    assert.equal(res.code, 200)
+    assert.equal(res.json.ok, false)
+    assert.equal(res.json.error, 'NO_SESSION_MODEL')
+  } finally { dispose() }
+}

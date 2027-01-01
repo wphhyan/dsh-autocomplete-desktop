@@ -4,6 +4,7 @@ export function makeSettings({
   getEnabled, getPrefs, getConfigUi, getStatsUi,
   setEnabled, setPref, setContextTurns,
   loadStatsView, loadConfigView, loadModelsView, saveRuntimeConfig, editField,
+  testModelConnection, formatPredictionError,
   recoverStorage, resetPreferences, retrySettings,
   setStatsScope, armStatsReset, disarmStatsReset, requestStatsReset,
   patchConfigUi, clearPreferenceResetTimer,
@@ -46,7 +47,7 @@ export function makeSettings({
         document.removeEventListener?.('visibilitychange', visibility)
         clearInterval(timer)
         clearPreferenceResetTimer()
-        patchConfigUi({ confirmPreferences: false, resetNotice: '' })
+        patchConfigUi({ confirmPreferences: false, resetNotice: '', testResult: null })
       }
     }, [])
 
@@ -164,6 +165,12 @@ export function makeSettings({
         onClick: () => { void loadModelsView(true) },
         style: btnStyle,
       }, t('modelRefresh')),
+      h('button', {
+        type: 'button', className: 'dsh-ca-btn dsh-ca-model-test',
+        disabled: !cfgUi.loaded || cfgUi.saving || cfgUi.testing,
+        onClick: () => { void testModelConnection() },
+        style: btnStyle,
+      }, t(cfgUi.testing ? 'modelTesting' : 'modelTest')),
     )
 
     const validInteger = (value, min, max) => {
@@ -254,6 +261,20 @@ export function makeSettings({
         }, ['strict', 'same', 'any'].map(key => h('option', { key, value: key }, t(key)))), false),
         row(t('limits'), (cfgUi.strategy === 'fast' ? t('fastLimit') + ' ' : '') + t('limitHint'), limitControls, false),
       ),
+      ...(cfgUi.testResult ? [(() => {
+        const res = cfgUi.testResult
+        if (res.ok) {
+          const route = res.resolved?.provider && res.resolved?.model ? res.resolved.provider + '/' + res.resolved.model : ''
+          const statusText = res.outcome === 'ABSTAIN' ? t('modelTestAbstain') : t('modelTestOk')
+          const parts = ['✓ ' + statusText]
+          if (route) parts.push(route)
+          if (res.latencyMs != null) parts.push(res.latencyMs + ' ms')
+          if (res.preview) parts.push('“' + res.preview + '”')
+          return h('p', { key: 'cfg-test', role: 'status', className: 'dsh-ca-note dsh-ca-test-result', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-brand-primary, #4d6bfe)' } }, parts.join(' · '))
+        }
+        const errText = res.error === 'modelTestFailed' ? t('modelTestFailed') : formatPredictionError(res)
+        return h('p', { key: 'cfg-test', role: 'alert', className: 'dsh-ca-note dsh-ca-test-result', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-state-error-primary, #c0392b)' } }, '⚠ ' + errText)
+      })()] : []),
       ...(cfgUi.savedMessage ? [h('p', { key: 'cfg-saved', className: 'dsh-ca-note dsh-ca-cfg-saved', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-brand-primary, #4d6bfe)' } }, cfgUi.savedMessage)] : []),
       ...(cfgUi.error ? [h('p', { key: 'cfg-err', className: 'dsh-ca-note dsh-ca-cfg-error', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-state-error-primary, #c0392b)' } }, t(cfgUi.error))] : []),
       cfgUi.error === 'configLoadError' ? h('button', {

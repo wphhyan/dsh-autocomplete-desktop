@@ -27,7 +27,7 @@
 
 - `conversation.input.left` 注册对话气泡开关。`conversation.input.placeholder` 按会话匹配，按需注册和释放。`plugins.bundle.config` 与 `settings.section` 共用设置界面，可见时每 5 秒读取统计和配置，隐藏时暂停。两条 GET 各自使用 ETag 和 If-None-Match，未变化时返回无正文的 304。统计标识随内存变更序号、本地日期、配置修订和存储状态变化。配置标识也跟踪表达偏好。重启后旧标识自动失效。客户端只在内存复用成功快照，错误后完整重读。
 - 窗口保留 `dsh-composer-autocomplete:enabled`、`dsh-composer-autocomplete:prefs`，通过同源 `storage` 事件接收变化。宿主用 `settingsEpoch` 标识本次运行，`settingsRevision` 标识当前设置版本。轮询只接受当前有效的响应，不能把旧偏好写回宿主。
-- 焦点位于对应输入框、输入框为空且灰字有效时，`Tab` 优先通过 `captureInsertion` 和 `insertText` 写入草稿，旧接口回退到 `setDraft`。`Esc` 可按会话屏蔽当前建议 ID 并通知宿主，迟到的同一条不会闪回。客户端在轮询失败后清理旧建议，5 秒没刷新时拒绝采纳。正常轮询会延长有效期。统计面板支持「今日 / 累计」切换，清空统计需二次确认。
+- 焦点位于对应输入框、输入框为空且灰字有效时，`Tab` 优先通过 `captureInsertion` 和 `insertText` 写入完整草稿，`Ctrl/Alt/⌘+→` 仅写入前半句短语，旧接口回退到 `setDraft`。`Esc` 可按会话屏蔽当前建议 ID 并通知宿主，迟到的同一条不会闪回。客户端在轮询失败后清理旧建议，5 秒没刷新时拒绝采纳。正常轮询会延长有效期。统计面板支持「今日 / 累计」切换，清空统计需二次确认。
 
 ## 同源 HTTP 接口
 
@@ -50,7 +50,8 @@
 | `GET / POST /config` | GET 返回配置、`settingsEpoch` 和 `configRevision`。POST 只提交修改项，携带对应的 `baseEpoch` 与 `baseRevision` | 响应同时附带宿主支持的 `reasoningEfforts` 列表，设置页据此渲染思考强度选项。不同字段可合并。同一字段或宿主代次冲突返回 409 和最新配置。旧客户端可省略两个版本字段。读失败时拒绝保存 |
 | `POST /storage/retry` | `{"action":"retry"}` 重读异常文件。`{"action":"backup-reset","target":"config"}` 仅适用于已确认损坏的配置 | 原配置可正常读取时拒绝复位。备份失败则保持锁定。配置或受限额约束的统计不可读时暂停预测，重读不直接触发请求 |
 | `GET /status` | 无 | 返回设置、`promptVersion`、`config`、`present` 及 `sessions`。包含会话标识、模型和错误诊断，避免对外公开 |
-| `GET /stats` | 无 | 按 `today`、`totals`、`variants`、`models` 展示预测质量、采纳率、延迟、Token 与持久化状态 |
+| `GET /stats` | 无 | 按 `today`、`totals`、`variants`、`models` 展示预测质量、采纳率、延迟、Token、规则过滤明细（`quality.filterRules`）与持久化状态 |
+| `POST /test` | `{}` | 用当前配置向模型发一次轻量探针请求，返回 `{ok, outcome, latencyMs, resolved, preview}` 或标准化错误码；不写入统计、偏好或会话状态 |
 | `POST /stats/reset` | `{"action":"reset"}` | 清空全部统计，取消生成中的预测，保留已显示的建议和草稿。未开启持久化时 `persisted:false`，写盘失败返回 HTTP 500 |
 
 统计文件只存汇总（按日明细自动保留最近 90 天，`totals` 保留累计总数，定时写盘走异步队列）。清空时切换统计代次，不删除草稿，也不让旧预测的迟到结果、采纳、忽略或撤销重新计入。插件的宿主日志只记录事件名与脱敏结构化元数据（含 `provider`、`model`、`code` 等），避免写出建议、聊天原文或提供商错误正文。详见 [统计口径与实验](./EXPERIMENT.md)。

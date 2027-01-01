@@ -92,7 +92,7 @@ export const apply = (ctx, rawConfig = {}) => {
       const logger = ctx.logger
       const write = logger?.[level] ?? logger?.debug
       const safe = {}
-      for (const key of ['outcome', 'modelCalls', 'latencyMs', 'variant', 'chars', 'source', 'contextTurns', 'provider', 'model', 'code']) {
+      for (const key of ['outcome', 'modelCalls', 'latencyMs', 'variant', 'chars', 'source', 'contextTurns', 'provider', 'model', 'code', 'filterRule']) {
         if (detail[key] != null) safe[key] = detail[key]
       }
       write?.call(logger, '[composer-autocomplete] ' + message, safe)
@@ -553,6 +553,11 @@ export const apply = (ctx, rawConfig = {}) => {
 
     registerCatalogRoutes(route, { modelResolver, configStore })
 
+    route('POST', '/composer-autocomplete/test', async (_req, res) => {
+      const result = await predictor.testPrediction()
+      sendJson(res, result.error === 'CONFIG_READ_FAILED' ? 503 : 200, result)
+    })
+
     route(['GET', 'POST'], '/composer-autocomplete/config', async (req, res, method) => {
       if (method === 'GET') {
         const view = configView()
@@ -654,6 +659,7 @@ export const apply = (ctx, rawConfig = {}) => {
     if (disposed) return
     disposed = true
     eventHub.closeAll()
+    predictor.dispose?.()
     sessions.dispose()
     preferences.flush()
     statsStore.flush()

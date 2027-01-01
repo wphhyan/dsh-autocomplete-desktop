@@ -52,6 +52,13 @@ export function renderStats({
         h('div', null, t('reasonTitle') + ' · ' + q.classified + ' / ' + q.predictions),
         h('p', { style: mutedText }, ['local', 'model', 'filtered', 'empty', 'truncated'].map((key, i) =>
           t('reasonNames').split('|')[i] + ' ' + q.reasons[key] + ' (' + pct(q.predictions ? q.reasons[key] / q.predictions : null) + ')').join(' · ')),
+        (() => {
+          if (!(q.reasons?.filtered > 0) || !q.filterRules) return null
+          const items = Object.entries(q.filterRules).filter(([, n]) => n > 0)
+          if (!items.length) return null
+          return h('p', { className: 'dsh-ca-filter-rules', style: mutedText },
+            t('filterRuleTitle') + '：' + items.map(([k, n]) => t('filterRule_' + k) + ' ' + n).join(' · '))
+        })(),
         liveStats.models?.length > 0 && h('details', { style: { marginBottom: 12 } },
           h('summary', { style: { cursor: 'pointer' } }, t('modelTitle')),
           liveStats.models.some(m => /^#[a-f0-9]{8}$/.test(m.label)) && h('p', { style: mutedText }, t('modelAliasHint')),

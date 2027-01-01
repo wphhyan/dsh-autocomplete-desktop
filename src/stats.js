@@ -22,12 +22,18 @@ const qualityFields = [
   'unmeasured', 'onTime', 'late', 'predictions', 'local', 'model', 'filtered', 'empty', 'truncated',
   'calls',
 ]
+const filterRuleFields = [
+  'speaker_prefix', 'assistant_voice', 'authorization', 'multi_option',
+  'predictor_voice', 'consent_rewrite', 'unconfirmed_approval',
+  'intent_conflict', 'echo_repeat', 'structural',
+]
 const modelKeyPattern = /^[a-f0-9]{16}$/
 const maxModels = 128
 
 function emptyCounters() {
   return {
     quality: Object.fromEntries(qualityFields.map(key => [key, 0])),
+    filterRules: Object.fromEntries(filterRuleFields.map(key => [key, 0])),
     displayGenerated: 0, displaySaved: 0, shown: 0, tabs: 0, unseen: 0, dispatched: 0,
     displayLatency: {},
     predictions: 0,
@@ -69,6 +75,7 @@ export function normalizeCounters(raw) {
     c[key] = num(raw[key])
   }
   for (const key of qualityFields) c.quality[key] = num(raw.quality?.[key])
+  for (const key of filterRuleFields) c.filterRules[key] = num(raw.filterRules?.[key])
   for (const [ms, count] of Object.entries(raw.displayLatency || {})) {
     if (/^\d{1,6}$/.test(ms)) c.displayLatency[ms] = num(count)
   }
@@ -365,10 +372,13 @@ export function createStatsStore(cfg, { promptVersion, getDefaultVariant, isDisp
     }
   }
 
-  function recordOutcome({ outcome, latencyMs, variant, group, reason, day = localDayKey() }) {
+  function recordOutcome({ outcome, latencyMs, variant, group, reason, filterRule, day = localDayKey() }) {
     for (const c of buckets(variant, day, group)) {
       c.quality.predictions++
       if (outcome === 'ABSTAIN' && ['local', 'model', 'filtered', 'empty', 'truncated'].includes(reason)) c.quality[reason]++
+      if (outcome === 'ABSTAIN' && reason === 'filtered' && filterRule && filterRuleFields.includes(filterRule)) {
+        c.filterRules[filterRule]++
+      }
       c.predictions += 1
       if (outcome === 'PREDICTED') c.displayGenerated++
       c.outcomes[outcome] = (c.outcomes[outcome] || 0) + 1
@@ -428,6 +438,7 @@ export function createStatsStore(cfg, { promptVersion, getDefaultVariant, isDisp
         onTime: q.onTime, late: q.late, timingSamples, onTimeRate: rate(q.onTime, timingSamples),
         predictions: q.predictions, classified,
         reasons: Object.fromEntries(['local', 'model', 'filtered', 'empty', 'truncated'].map(key => [key, q[key]])),
+        filterRules: Object.fromEntries(filterRuleFields.map(key => [key, c.filterRules?.[key] || 0])),
       },
       displayRate: rate(c.shown, c.displayGenerated),
       callsPer1000Shown: c.shown ? Math.round(1000 * c.dispatched / c.shown) : null,

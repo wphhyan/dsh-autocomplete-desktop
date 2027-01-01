@@ -166,6 +166,16 @@ try {
   assert.equal(await a.locator('textarea').inputValue(), '')
   await waitForStatus(s => s.sseSubscribers === 2)
   await a.locator('.dsh-ca-ghost').waitFor()
+  // Partial accept via Alt+ArrowRight inserts a non-empty prefix and Cmd/Ctrl+Z undoes it cleanly.
+  await a.locator('textarea').press('Alt+ArrowRight')
+  const partialValue = await a.locator('textarea').inputValue()
+  assert.ok(partialValue.length > 0 && partialValue.length < '继续比较方案2'.length, 'partial insert: ' + JSON.stringify(partialValue))
+  const undoPartial = a.waitForResponse(r => r.url().endsWith('/provenance') && r.request().postDataJSON().kind === 'undo')
+  await a.locator('textarea').press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z')
+  assert.equal((await undoPartial).status(), 200)
+  assert.equal(await a.locator('textarea').inputValue(), '')
+  await waitForStatus(s => s.sseSubscribers === 2)
+  await a.locator('.dsh-ca-ghost').waitFor()
   assert.equal((await stats()).tabs, 1)
   assert.equal((await stats()).shown, 2)
   await b.locator('textarea').press('Escape')
@@ -351,6 +361,13 @@ try {
   await a.locator('.dsh-ca-preferences summary').filter({ hasText: '0 条手打样本' }).waitFor()
   assert.equal((await profile()).samples, 0)
   console.log('Privacy, draft preservation and preference clearing passed.')
+
+  // One-click model test probe (placed after existing calls assertions so it doesn't shift them).
+  const probeResponse = a.waitForResponse(r => r.url().endsWith('/composer-autocomplete/test') && r.request().method() === 'POST')
+  await a.locator('.dsh-ca-model-test').click()
+  assert.equal((await probeResponse).status(), 200)
+  await a.locator('.dsh-ca-test-result').filter({ hasText: '连接正常' }).waitFor()
+  console.log('Model test button passed.')
 
   // A lost disable request must be retried after an unrelated preference succeeds.
   let attempts = 0

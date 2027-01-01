@@ -982,6 +982,120 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
 }
 
 assert.ok(fetchLog.filter(f => f.url.includes('/suggestion?')).every(f => !f.url.includes('&')), 'polling cannot change preferences')
+
+// ---- Track B & C: partial accept (Ctrl/Alt+ArrowRight), model test button, filterRules breakdown ----
+{
+  const baseFetch = fetchImpl
+  const partSid = 'partial-s1'
+  const longText = '先检查配置文件，再重新运行测试验证。'
+  let testMode = 'ok'
+  let testCalls = 0
+  let partDraft = null
+  const partProvenance = []
+  fetchImpl = async (url, init = {}) => {
+    const u = String(url)
+    if (u.includes('/suggestion?sessionId=' + partSid)) {
+      return { ok: true, json: async () => ({ ok: true, ...state, status: 'ready', suggestion: { id: 303, text: longText } }) }
+    }
+    if (u === '/composer-autocomplete/provenance') {
+      partProvenance.push(JSON.parse(init.body))
+      return { ok: true, json: async () => ({ ok: true }) }
+    }
+    if (u === '/composer-autocomplete/test') {
+      testCalls += 1
+      if (testMode === 'ok') {
+        return { ok: true, json: async () => ({ ok: true, outcome: 'PREDICTED', latencyMs: 123, resolved: { provider: 'p', model: 'm' }, preview: '测试建议' }) }
+      }
+      return { ok: true, json: async () => ({ ok: false, error: 'AUTH_FAILED', errorModel: { provider: 'p', model: 'm' }, latencyMs: 45 }) }
+    }
+    if (u === '/composer-autocomplete/config') {
+      return { ok: true, json: async () => ({ ok: true, persistent: true, configRevision: 1, settingsEpoch: state.settingsEpoch, config: { provider: 'p', model: 'm', timeoutMs: 25000, maxCandidates: 4, redactSecrets: true } }) }
+    }
+    if (u === '/composer-autocomplete/stats') {
+      const today = {
+        date: '2027-01-01', predictions: 3, dispatched: 3,
+        outcomes: { PREDICTED: 1, ABSTAIN: 2, TIMEOUT: 0, ERROR: 0 },
+        quality: {
+          resolved: 0, accepted: 0, effective: 0, rewritten: 0, unmeasured: 0,
+          retainedChars: 0, effectiveRate: null, rewriteRate: null, meanRetention: null,
+          onTime: 0, late: 0, timingSamples: 0, onTimeRate: null,
+          predictions: 3, classified: 2,
+          reasons: { local: 0, model: 0, filtered: 2, empty: 0, truncated: 0 },
+          filterRules: { speaker_prefix: 1, intent_conflict: 1, echo_repeat: 0, structural: 0 },
+        },
+        tokens: { input: 100, output: 20, cacheRead: 0, cacheWrite: 0, callsWithUsage: 1 },
+      }
+      return { ok: true, json: async () => ({ ok: true, persistent: true, promptVersion: 'V2.8', today, totals: today, models: [], variants: [] }) }
+    }
+    return baseFetch(url, init)
+  }
+  let stopPart = () => {}
+  let stopSettings = () => {}
+  try {
+    state.enabled = true
+    const partToggle = render(toggleReg.component, { sessionId: partSid, inputActions: {} })
+    stopPart = partToggle.effects[0].fn() || (() => {})
+    await new Promise(r => setTimeout(r, 30))
+    const partReg = slotRegistrations.find(r => r.options.name === 'conversation.input.placeholder' && r.options.select({ sessionId: partSid }))
+    assert.ok(partReg, 'partial suggestion ghost registered')
+    const partEditor = { isContentEditable: true, textContent: '' }
+    const partRoot = { contains: el => el === partEditor, querySelector: () => ({}) }
+    refs.length = 0
+    hookIndex = 0
+    pendingEffects = []
+    const partTree = partReg.component({ matched: { sessionId: partSid }, sessionId: partSid, inputActions: { setDraft(v) { partDraft = v } } })
+    assert.equal(partTree.props.title, 'composer-autocomplete:ghostHint')
+    refs[1].current = { parentElement: partRoot, querySelector: () => null }
+    pendingEffects[0].fn()
+    document.activeElement = partEditor
+    let partPrevented = false
+    listeners.window.keydown({
+      defaultPrevented: false, isComposing: false, altKey: true, ctrlKey: false, metaKey: false, shiftKey: false,
+      key: 'ArrowRight', preventDefault() { partPrevented = true }, stopPropagation() {},
+    })
+    assert.equal(partPrevented, true, 'Alt+ArrowRight accepts partial phrase')
+    assert.ok(partDraft && partDraft.length > 0 && partDraft.length < longText.length, 'inserted partial chunk: ' + JSON.stringify(partDraft))
+    assert.equal(partDraft, '先检查配置文件，', 'cuts at first CJK clause punctuation')
+    assert.equal(partProvenance.at(-1)?.kind, 'accept')
+    assert.equal(partProvenance.at(-1)?.text, longText, 'provenance reports full suggestion text')
+    // Clearing editor retracts via undo receipt
+    partEditor.textContent = ''
+    listeners.window.input({ inputType: 'deleteContentBackward', target: { closest: () => partEditor } })
+    assert.equal(partProvenance.at(-1)?.kind, 'undo', 'undo receipt sent after clearing partial insert')
+
+    // Settings: model test button & filterRules breakdown
+    const mountSettings = render(settingsReg.component, {})
+    stopSettings = mountSettings.effects[0].fn() || (() => {})
+    await new Promise(r => setTimeout(r, 30))
+    const tree1 = render(settingsReg.component, {}).tree
+    const filterLine = findNodes(tree1, n => n.props?.className === 'dsh-ca-filter-rules')[0]
+    assert.ok(filterLine, 'filterRules breakdown rendered when filtered > 0')
+    assert.match(flatText(filterLine), /:filterRuleTitle.*:filterRule_speaker_prefix 1.*:filterRule_intent_conflict 1/)
+
+    const testBtn = () => findNodes(render(settingsReg.component, {}).tree, n => n.type === 'button' && n.props?.className?.includes('dsh-ca-model-test'))[0]
+    assert.ok(testBtn(), 'model test button present')
+    assert.equal(testBtn().props.disabled, false)
+    testBtn().props.onClick()
+    await new Promise(r => setTimeout(r, 25))
+    assert.equal(testCalls, 1)
+    const okResult = findNodes(render(settingsReg.component, {}).tree, n => n.props?.className?.includes('dsh-ca-test-result'))[0]
+    assert.ok(okResult, 'test result rendered on success')
+    assert.match(flatText(okResult), /:modelTestOk.*123 ms/)
+
+    testMode = 'fail'
+    testBtn().props.onClick()
+    await new Promise(r => setTimeout(r, 25))
+    assert.equal(testCalls, 2)
+    const errResult = findNodes(render(settingsReg.component, {}).tree, n => n.props?.className?.includes('dsh-ca-test-result'))[0]
+    assert.ok(errResult, 'test result rendered on failure')
+    assert.match(flatText(errResult), /:AUTH_FAILED/)
+  } finally {
+    stopPart()
+    stopSettings()
+    fetchImpl = baseFetch
+  }
+}
+
 // cleanup timers/listeners
 if (typeof placeholderDisposer === 'function') placeholderDisposer()
 for (const d of [...effectCleanups, ...cleanups]) { try { d() } catch { /* ignore */ } }
