@@ -5,12 +5,45 @@ export function modelLabel(route) {
   return valid(route?.provider) && valid(route?.model) ? route.provider + '/' + route.model : ''
 }
 
+export function readComposerText(el) {
+  if (!el) return ''
+  if (typeof el.value === 'string') return el.value
+  if (typeof el.textContent === 'string') return el.textContent.replace(/[\r\n\u200B]/g, '')
+  return ''
+}
+
 export function isComposerEmpty(el) {
   if (!el) return true
-  if (typeof el.value === 'string') return el.value === ''
-  // contenteditable editors often keep a trailing <br> newline or zero-width
-  // placeholder after Ctrl/Cmd+Z or delete; keep real spaces non-empty.
-  if (typeof el.textContent === 'string') return el.textContent.replace(/[\r\n\u200B]/g, '') === ''
+  return readComposerText(el) === ''
+}
+
+export function nextSuggestionChunk(fullText, currentDraft) {
+  const full = String(fullText || '')
+  const draft = String(currentDraft || '').replace(/\u00A0/g, ' ')
+  if (!full || !draft || draft.length >= full.length || !full.startsWith(draft)) return ''
+  return firstSuggestionChunk(full.slice(draft.length))
+}
+
+function isCaretAtEnd(el) {
+  if (!el) return false
+  if (typeof el.value === 'string') {
+    if (typeof el.selectionStart === 'number' && typeof el.selectionEnd === 'number') {
+      return el.selectionStart === el.value.length && el.selectionEnd === el.value.length
+    }
+    return true
+  }
+  if (typeof window !== 'undefined' && typeof window.getSelection === 'function') {
+    const sel = window.getSelection()
+    if (sel && sel.rangeCount > 0) {
+      if (!sel.isCollapsed) return false
+      if (typeof el.contains === 'function' && el.contains(sel.focusNode) && typeof document !== 'undefined' && typeof document.createRange === 'function') {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        range.setStart(sel.focusNode, sel.focusOffset)
+        return range.toString().replace(/[\r\n\u200B]/g, '') === ''
+      }
+    }
+  }
   return true
 }
 
@@ -54,6 +87,9 @@ export function createGhostController({
   const ghostRegistrations = new Map() // sessionId -> { epoch, dispose } from ctx.slots.register
   const ghostDom = new Map()           // sessionId -> { root, actions }
   const insertions = new WeakMap()     // editor element -> latest accepted receipt metadata
+  const progressive = new WeakMap()    // editor element -> active multi-step partial accept state
+  const sessionGens = new Map()        // sessionId -> invalidation counter
+  let clearSeq = 0
   let ghostActive = false              // conversation.input.placeholder declaration currently alive
   let ghostEpoch = 0                   // increments per declaration lifetime
 
@@ -146,6 +182,7 @@ export function createGhostController({
   }
 
   function clearSessionPreview(sid) {
+    sessionGens.set(sid, (sessionGens.get(sid) || 0) + 1)
     updateSuggestion(sid, null)
     updateIssue(sid, null)
     setGenerating(sid, false)
@@ -153,6 +190,7 @@ export function createGhostController({
   }
 
   function clearLocalSuggestions() {
+    clearSeq += 1
     dismissed.clear()
     suggestions.clear()
     generatingSessions.clear()
@@ -164,6 +202,7 @@ export function createGhostController({
   }
 
   function dismissSuggestion(sid) {
+    sessionGens.set(sid, (sessionGens.get(sid) || 0) + 1)
     const current = suggestions.get(sid)
     const issue = issues.get(sid)
     if (current) dismissed.set(sid, current.id)
@@ -185,6 +224,7 @@ export function createGhostController({
   function retractIfEmpty(editor, target) {
     if (!target || insertions.get(editor) !== target || !isComposerEmpty(editor)) return
     insertions.delete(editor)
+    progressive.delete(editor)
     if (target.epoch !== getSettingsEpoch() || isPrivacyActive(target.sessionId)) return
     fetch(API + '/provenance', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -216,6 +256,15 @@ export function createGhostController({
     const receipt = globalThis.crypto?.randomUUID?.() ?? Date.now() + '-' + Math.random().toString(36).slice(2)
     const target = { sessionId: sid, suggestionId: current.id, epoch: current.epoch, receipt }
     insertions.set(editor, target)
+    if (partial && insertedText.length < current.text.length) {
+      progressive.set(editor, {
+        sessionId: sid, suggestionId: current.id, epoch: current.epoch,
+        clearSeq, sessionGen: sessionGens.get(sid) || 0,
+        fullText: current.text, actions: dom.actions,
+      })
+    } else {
+      progressive.delete(editor)
+    }
     try {
       fetch(API + '/provenance', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -223,6 +272,46 @@ export function createGhostController({
         keepalive: true,
       }).catch(() => {})
     } catch { /* ignore */ }
+    return true
+  }
+
+  function continuePartialAccept(editor) {
+    const prog = progressive.get(editor)
+    const ins = insertions.get(editor)
+    if (!prog || !ins || ins.sessionId !== prog.sessionId || ins.suggestionId !== prog.suggestionId) return false
+    if (!getEnabled() || isPrivacyActive(prog.sessionId) || prog.epoch !== getSettingsEpoch() ||
+        prog.clearSeq !== clearSeq || prog.sessionGen !== (sessionGens.get(prog.sessionId) || 0)) {
+      progressive.delete(editor)
+      return false
+    }
+    const activeSug = suggestions.get(prog.sessionId)
+    if ((activeSug && activeSug.id !== prog.suggestionId) || dismissed.get(prog.sessionId) === prog.suggestionId) {
+      progressive.delete(editor)
+      return false
+    }
+    if (isComposerEmpty(editor) || !isCaretAtEnd(editor)) return false
+    const draft = readComposerText(editor)
+    const normalizedDraft = draft.replace(/\u00A0/g, ' ')
+    const chunk = nextSuggestionChunk(prog.fullText, draft)
+    if (!chunk) {
+      if (normalizedDraft === prog.fullText) progressive.delete(editor)
+      return false
+    }
+    try {
+      const actions = prog.actions
+      if (actions?.captureInsertion && actions?.insertText) {
+        const span = actions.captureInsertion()
+        if (!actions.insertText(chunk, span)) return false
+      } else if (actions?.setDraft) {
+        actions.setDraft(draft + chunk)
+      } else {
+        return false
+      }
+    } catch {
+      warn('insert failed')
+      return false
+    }
+    if (normalizedDraft + chunk === prog.fullText) progressive.delete(editor)
     return true
   }
 
@@ -310,11 +399,18 @@ export function createGhostController({
         const isPartialRight = event.key === 'ArrowRight' && !event.shiftKey && (event.ctrlKey || event.metaKey || event.altKey)
         if (isPartialRight) {
           if (!active || (active.matches && !active.matches('[contenteditable="true"], textarea'))) return
+          if (!isComposerEmpty(active)) {
+            if (!continuePartialAccept(active)) return
+            event.preventDefault()
+            event.stopPropagation()
+            if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation()
+            return
+          }
           let sid = null
           for (const [id, entry] of ghostDom) {
             if (entry.root && entry.root.contains(active)) { sid = id; break }
           }
-          if (!sid || !suggestions.has(sid) || !isComposerEmpty(active)) return
+          if (!sid || !suggestions.has(sid)) return
           if (!acceptSuggestion(sid, active, { partial: true })) return
           event.preventDefault()
           event.stopPropagation()

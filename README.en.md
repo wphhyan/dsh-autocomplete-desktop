@@ -133,7 +133,7 @@ Check the version and existing links, then back up the profile. Verify the insta
 | Shortcut | Action | Notes |
 | :--- | :--- | :--- |
 | <kbd>Tab</kbd> | Accept full suggestion | Fills the editable draft without sending |
-| <kbd>Ctrl/Alt/⌘</kbd> + <kbd>→</kbd> | Accept first phrase | Inserts the leading clause while keeping provenance tracking & undo |
+| <kbd>Ctrl/Alt/⌘</kbd> + <kbd>→</kbd> | Accept step by step | Inserts the next phrase/clause; keep pressing while the caret is at the end to fill the whole suggestion, or move the caret mid-draft to restore native navigation |
 | <kbd>Esc</kbd> | Dismiss | Hides the current suggestion or error hint (configurable) |
 | <kbd>Cmd/Ctrl</kbd> + <kbd>Z</kbd> | Undo acceptance | Clearing the draft retracts the acceptance record; ghost text remains available |
 
@@ -232,6 +232,48 @@ config:
 ### Recovering settings
 
 Windows submit only edited fields. Review any conflicts before saving again. If settings cannot be read, predictions pause. Check permissions and file contents, then reload in Settings. Back up and reset a damaged configuration only if you want to restore defaults. If disabling is unconfirmed, retry in Settings. Other windows may still make predictions.
+
+## ❓ FAQ
+
+<details>
+<summary><b>1. Why don't I see ghost text right after installing?</b></summary>
+
+Autocomplete starts **Off** by default to avoid unexpected model calls. Click the 💬 speech-bubble button in the composer toolbar (or enable it under **Settings → Autocomplete**), keep the composer empty, and wait for a completed assistant reply. You can also click **Test model** under **Model & strategy** to verify connectivity.
+
+</details>
+
+<details>
+<summary><b>2. How do I switch to a faster or cheaper helper model?</b></summary>
+
+Open **Settings → Autocomplete → Model & strategy**, pick a lighter model (or choose **Fast** strategy and lower **Reasoning effort**). Changes apply **immediately with no restart**. Click **Test model** to probe latency and availability without affecting stats or session state.
+
+</details>
+
+<details>
+<summary><b>3. What is the difference between <code>Tab</code> and <code>Ctrl/Alt/⌘ + →</code>?</b></summary>
+
+- <kbd>Tab</kbd> inserts the entire suggestion at once (never auto-sends).
+- <kbd>Ctrl/Alt/⌘</kbd> + <kbd>→</kbd> accepts **step by step** by clause or phrase. Press it repeatedly while the caret stays at the end to finish the whole suggestion; moving the caret mid-draft or editing the text immediately yields back to native cursor movement.
+
+</details>
+
+<details>
+<summary><b>4. How do Pause, Private Session, and Secret Redaction differ?</b></summary>
+
+- **Pause** keeps session context and temporarily stops predictions.
+- **Private session** (lock icon) stops predictions and learning, clears plugin cache for the session, and never reloads history even after restart.
+- **Secret redaction** (on by default) masks common API keys, tokens, and URI passwords with `[REDACTED]` locally before sending, counting hits as numbers only.
+
+</details>
+
+<details>
+<summary><b>5. Will upgrading to <code>2.4.0+</code> lose my old settings or stats?</b></summary>
+
+No. Legacy pricing, FX, currency, and daily budget fields in saved files are silently ignored on load while your model selection, preferences, and historical stats stay intact. You can also export a numeric-only snapshot anytime with **Export JSON**.
+
+</details>
+
+---
 
 ## 🧪 Development & Testing
 

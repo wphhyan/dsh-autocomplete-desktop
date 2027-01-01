@@ -1058,6 +1058,41 @@ assert.ok(fetchLog.filter(f => f.url.includes('/suggestion?')).every(f => !f.url
     assert.equal(partDraft, '先检查配置文件，', 'cuts at first CJK clause punctuation')
     assert.equal(partProvenance.at(-1)?.kind, 'accept')
     assert.equal(partProvenance.at(-1)?.text, longText, 'provenance reports full suggestion text')
+    const acceptsBeforeContinue = partProvenance.length
+    // Unit-check nextSuggestionChunk helper directly (including NBSP and non-prefix cases)
+    const { nextSuggestionChunk } = await import('../client/ghost.js')
+    const stepped = []
+    let acc = ''
+    while (acc !== longText) {
+      const next = acc === '' ? partDraft : nextSuggestionChunk(longText, acc)
+      assert.ok(next, 'expected next chunk after ' + JSON.stringify(acc))
+      stepped.push(next)
+      acc += next
+    }
+    assert.ok(stepped.length >= 2, 'multi-clause suggestion splits into multiple steps')
+    assert.equal(nextSuggestionChunk(longText, longText), '')
+    assert.equal(nextSuggestionChunk(longText, '手动改过'), '')
+    assert.equal(nextSuggestionChunk('hello world foo bar', 'hello\u00A0world '), 'foo bar')
+    // Continue pressing Alt+ArrowRight step by step without duplicate /provenance accept events
+    partEditor.textContent = partDraft
+    for (let step = 0; step < 5 && partEditor.textContent !== longText; step += 1) {
+      let stepPrevented = false
+      listeners.window.keydown({
+        defaultPrevented: false, isComposing: false, altKey: true, ctrlKey: false, metaKey: false, shiftKey: false,
+        key: 'ArrowRight', preventDefault() { stepPrevented = true }, stopPropagation() {},
+      })
+      assert.equal(stepPrevented, true, 'subsequent Alt+ArrowRight continues appending chunk')
+      partEditor.textContent = partDraft
+    }
+    assert.equal(partEditor.textContent, longText, 'repeated Alt+ArrowRight completes full suggestion')
+    assert.equal(partProvenance.length, acceptsBeforeContinue, 'progressive accepts do not emit duplicate provenance receipts')
+    // Once complete, Alt+ArrowRight yields back to native cursor navigation
+    let donePrevented = false
+    listeners.window.keydown({
+      defaultPrevented: false, isComposing: false, altKey: true, ctrlKey: false, metaKey: false, shiftKey: false,
+      key: 'ArrowRight', preventDefault() { donePrevented = true }, stopPropagation() {},
+    })
+    assert.equal(donePrevented, false, 'Alt+ArrowRight yields once suggestion is fully inserted')
     // Clearing editor retracts via undo receipt
     partEditor.textContent = ''
     listeners.window.input({ inputType: 'deleteContentBackward', target: { closest: () => partEditor } })
