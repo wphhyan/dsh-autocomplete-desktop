@@ -20,7 +20,7 @@ export function localDayKey(at = Date.now()) {
 const qualityFields = [
   'resolved', 'accepted', 'effective', 'rewritten', 'retentionSum', 'retainedChars',
   'unmeasured', 'onTime', 'late', 'predictions', 'local', 'model', 'filtered', 'empty', 'truncated',
-  'calls', 'priced', 'spend',
+  'calls',
 ]
 const modelKeyPattern = /^[a-f0-9]{16}$/
 const maxModels = 128
@@ -29,7 +29,6 @@ function emptyCounters() {
   return {
     quality: Object.fromEntries(qualityFields.map(key => [key, 0])),
     displayGenerated: 0, displaySaved: 0, shown: 0, tabs: 0, unseen: 0, dispatched: 0,
-    pricedCalls: 0, partialPricedCalls: 0, spend: 0,
     displayLatency: {},
     predictions: 0,
     outcomes: { PREDICTED: 0, ABSTAIN: 0, TIMEOUT: 0, ERROR: 0 },
@@ -66,11 +65,10 @@ export function normalizeCounters(raw) {
   const c = emptyCounters()
   if (!raw || typeof raw !== 'object') return c
   const num = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0)
-  for (const key of ['displayGenerated', 'displaySaved', 'shown', 'tabs', 'unseen', 'dispatched', 'pricedCalls', 'partialPricedCalls', 'spend', 'predictions', 'modelCalls', 'callsWithUsage', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'latencyMsSum', 'acceptedUnchanged', 'acceptedEdited', 'ignored', 'dropped', 'savedChars']) {
+  for (const key of ['displayGenerated', 'displaySaved', 'shown', 'tabs', 'unseen', 'dispatched', 'predictions', 'modelCalls', 'callsWithUsage', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'latencyMsSum', 'acceptedUnchanged', 'acceptedEdited', 'ignored', 'dropped', 'savedChars']) {
     c[key] = num(raw[key])
   }
   for (const key of qualityFields) c.quality[key] = num(raw.quality?.[key])
-  c.spend = Number(c.spend.toFixed(12))
   for (const [ms, count] of Object.entries(raw.displayLatency || {})) {
     if (/^\d{1,6}$/.test(ms)) c.displayLatency[ms] = num(count)
   }
@@ -95,18 +93,7 @@ function addUsage(target, usage) {
   return true
 }
 
-// Only the categories the provider actually reported require a price.
-function priceUsage(usage, input, output, cache) {
-  const uncached = usage.inputTokens + usage.cacheWriteTokens
-  const readRate = cache || input
-  return {
-    cost: (uncached * input + usage.cacheReadTokens * readRate + usage.outputTokens * output) / 1e6,
-    missing: (uncached > 0 && !input) || (usage.cacheReadTokens > 0 && !readRate) ||
-      (usage.outputTokens > 0 && !output),
-  }
-}
-
-export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVariant, isDisposed, warn, configUnreadable }) {
+export function createStatsStore(cfg, { promptVersion, getDefaultVariant, isDisposed, warn, configUnreadable }) {
   const statsPath = cfg.statsFile === false || cfg.statsFile === '' || cfg.statsFile === null
     ? ''
     : (typeof cfg.statsFile === 'string' && cfg.statsFile.trim()
@@ -136,11 +123,9 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
   }
 
   function quarantineCorrupt() {
-    const { dailyCalls, dailyBudget } = getPricing()
-    if (configUnreadable?.() || dailyCalls || dailyBudget) {
-      // Starting fresh here would silently grant another day's allowance.
+    if (configUnreadable?.()) {
       readError = 'STATS_READ_FAILED'
-      warn('cannot establish remaining daily allowance', { code: readError })
+      warn('stats file corrupt while config is unreadable; writes paused', { code: readError })
       return
     }
     loadedCorrupt = true
@@ -180,15 +165,14 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
       quarantineCorrupt()
       return fresh
     }
-    // Missing counters are allowed for legacy files. Corrupt current-day
-    // usage must not silently grant a new allowance or overwrite the file.
+    // Missing counters and legacy spend fields are allowed on upgrade;
+    // corrupt current-day usage pauses writes until repaired.
     const today = localDayKey()
     const days = parsed.days
     const row = days?.[today]
     const record = value => value && typeof value === 'object' && !Array.isArray(value)
     if (('days' in parsed && !record(days)) || (days && today in days &&
-        (!record(row) || ('dispatched' in row && (!Number.isSafeInteger(row.dispatched) || row.dispatched < 0)) ||
-         ('spend' in row && (!Number.isFinite(row.spend) || row.spend < 0))))) {
+        (!record(row) || ('dispatched' in row && (!Number.isSafeInteger(row.dispatched) || row.dispatched < 0))))) {
       readError = 'STATS_READ_FAILED'
       warn('invalid daily usage; writes paused until recovery', { code: readError })
       return fresh
@@ -221,7 +205,7 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
     if (!readError) return true
     const restored = load()
     if (readError) return false
-    // Uncapped predictions can continue during an outage. Preserve their deltas
+    // Predictions can continue during a storage outage. Preserve their deltas
     // and keep the epoch so usage arriving after recovery is still accounted for.
     const delta = data
     data = restored
@@ -352,26 +336,11 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
     touch()
   }
 
-  // Use the same precision for the limit display and the dispatch guard.
-  function dailySpend(row, units) {
-    return Number(((row?.spend || 0) * units).toFixed(12))
-  }
-
-  // Reserve synchronously before dispatch so concurrent sessions share the cap.
   function reserve(variant, cand, effort) {
     const day = localDayKey()
-    const today = data.days[day]
-    const cfg = getPricing()
-    if (readError && (cfg.dailyCalls || cfg.dailyBudget)) return { error: readError }
-    const [input, output, cache] = cfg.rates[JSON.stringify([cand.provider, cand.model])] ||
-      [cfg.priceInputPerM, cfg.priceOutputPerM, cfg.priceCacheReadPerM]
-    if (cfg.dailyCalls && today?.dispatched >= cfg.dailyCalls) return { error: 'DAILY_CALL_LIMIT' }
-    if (cfg.dailyBudget && (!input || !output)) return { error: 'PRICE_REQUIRED' }
-    const units = cfg.unitsPerBase || 1
-    if (cfg.dailyBudget && dailySpend(today, units) >= cfg.dailyBudget) return { error: 'DAILY_BUDGET' }
     const group = modelKey(cand, effort)
     // A dispatched stream can report usage before cancellation, or finish on
-    // another day. Charge its tokens and cost to this day even without an outcome.
+    // another day. Charge its tokens to the dispatch day even without an outcome.
     for (const c of buckets(variant, day, group)) {
       c.quality.calls++
       c.dispatched++
@@ -380,33 +349,20 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
     touch()
     const initial = epoch
     let seen = false
-    let missingPrice = false
-    let coverage = null
-    return { group, usage(u) {
-      if (initial !== epoch || isDisposed()) return
-      const clean = emptyCounters()
-      if (!addUsage(clean, u)) return
-      const { cost, missing } = priceUsage(clean, input, output, cache)
-      // A later chunk may introduce an unpriced category. Reclassify this
-      // call once, without counting each usage chunk as a separate request.
-      const previous = coverage
-      missingPrice ||= missing
-      if (cost > 0 || previous) coverage = missingPrice ? 'partialPricedCalls' : 'pricedCalls'
-      for (const c of buckets(variant, day, group)) {
-        addUsage(c, clean)
-        if (!seen) c.callsWithUsage++
-        if (coverage !== previous) {
-          if (previous === 'pricedCalls') c.quality.priced--
-          if (coverage === 'pricedCalls') c.quality.priced++
-          if (previous) c[previous]--
-          c[coverage]++
+    return {
+      group,
+      usage(u) {
+        if (initial !== epoch || isDisposed()) return
+        const clean = emptyCounters()
+        if (!addUsage(clean, u)) return
+        for (const c of buckets(variant, day, group)) {
+          addUsage(c, clean)
+          if (!seen) c.callsWithUsage++
         }
-        c.quality.spend = Number((c.quality.spend + cost / units).toFixed(12))
-        c.spend = Number((c.spend + cost / units).toFixed(12))
-      }
-      seen = true
-      touch()
-    } }
+        seen = true
+        touch()
+      },
+    }
   }
 
   function recordOutcome({ outcome, latencyMs, variant, group, reason, day = localDayKey() }) {
@@ -450,9 +406,6 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
   }
 
   function summarizeCounters(c) {
-    const { priceInputPerM, priceOutputPerM, priceCacheReadPerM } = getPricing()
-    const { cost } = priceUsage(c, priceInputPerM, priceOutputPerM, priceCacheReadPerM)
-    const spend = c.spend * (getPricing().unitsPerBase || 1)
     const percentile = fraction => {
       let remaining = Math.ceil(c.shown * fraction)
       for (const [ms, count] of Object.entries(c.displayLatency)) {
@@ -463,10 +416,8 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
     }
     const resolved = c.acceptedUnchanged + c.acceptedEdited + c.ignored
     const rate = (part, whole) => (whole > 0 ? part / whole : null)
-    const round = (v, digits) => (v == null ? null : Number(v.toFixed(digits)))
     const q = c.quality
     const timingSamples = q.onTime + q.late
-    const spendMeasured = q.spend * (getPricing().unitsPerBase || 1)
     const classified = q.local + q.model + q.filtered + q.empty + q.truncated
     return {
       quality: {
@@ -475,8 +426,6 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
         effectiveRate: rate(q.effective, q.resolved), rewriteRate: rate(q.rewritten, q.accepted),
         meanRetention: rate(q.retentionSum, q.accepted),
         onTime: q.onTime, late: q.late, timingSamples, onTimeRate: rate(q.onTime, timingSamples),
-        costPer1000Chars: q.calls && q.calls === q.priced && q.retainedChars && !q.unmeasured
-          ? round(spendMeasured * 1000 / q.retainedChars, 8) : null,
         predictions: q.predictions, classified,
         reasons: Object.fromEntries(['local', 'model', 'filtered', 'empty', 'truncated'].map(key => [key, q[key]])),
       },
@@ -484,10 +433,6 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
       callsPer1000Shown: c.shown ? Math.round(1000 * c.dispatched / c.shown) : null,
       displaySaved: c.displaySaved, shown: c.shown, tabs: c.tabs, unseen: c.unseen, dispatched: c.dispatched,
       displayP50: percentile(0.5), displayP95: percentile(0.95),
-      spend: spend > 0 ? round(spend, 6) : null,
-      pricedCalls: c.pricedCalls,
-      partialPricedCalls: c.partialPricedCalls,
-      costPer1000Shown: c.shown && spend > 0 ? round(spend * 1000 / c.shown, 6) : null,
       predictions: c.predictions,
       outcomes: { ...c.outcomes },
       modelCalls: c.modelCalls,
@@ -500,33 +445,20 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
       dropped: c.dropped,
       resolved,
       adoptionRate: rate(c.acceptedUnchanged + c.acceptedEdited, resolved),
-      costPerAdoption: c.dispatched && c.pricedCalls === c.dispatched && spend > 0 &&
-        c.acceptedUnchanged + c.acceptedEdited > 0
-        ? round(spend / (c.acceptedUnchanged + c.acceptedEdited), 8) : null,
       unchangedRate: rate(c.acceptedUnchanged, resolved),
       editedRate: rate(c.acceptedEdited, resolved),
       ignoredRate: rate(c.ignored, resolved),
       savedChars: c.savedChars,
       avgLatencyMs: c.predictions > 0 ? Math.round(c.latencyMsSum / c.predictions) : null,
       tokens: { input: c.inputTokens, output: c.outputTokens, cacheRead: c.cacheReadTokens, cacheWrite: c.cacheWriteTokens, callsWithUsage: c.callsWithUsage },
-      estimatedCost: cost > 0 ? round(cost, 6) : null,
-      costPer1000: cost > 0 && c.predictions > 0 ? round(cost / c.predictions * 1000, 6) : null,
     }
   }
 
-  // The summary is both the UI payload and a diagnostic API. Fields the
-  // settings page does not render (modelCalls, timeoutRate, errorRate,
-  // acceptedUnchanged, acceptedEdited, estimatedCost, updatedAt, top-level
-  // persistent) are covered by tests and kept for API compatibility.
   function summary() {
     const today = localDayKey()
-    const { priceInputPerM, priceOutputPerM, priceCacheReadPerM, currency,
-      dailyCalls = 0, dailyBudget = 0, unitsPerBase = 1 } = getPricing()
-    const priced = priceInputPerM > 0 || priceOutputPerM > 0 || priceCacheReadPerM > 0
     return {
       version: 1,
       updatedAt: data.updatedAt,
-      currency,
       promptVersion,
       persistent: Boolean(statsPath),
       storage: {
@@ -536,15 +468,6 @@ export function createStatsStore(cfg, { promptVersion, getPricing, getDefaultVar
         lastSaveError: readError || lastSaveError,
         loadedFromCorrupt: loadedCorrupt && Boolean(corruptBackup),
         corruptBackupCreated: Boolean(corruptBackup),
-      },
-      pricing: {
-        configured: priced,
-        inputPerM: priceInputPerM,
-        outputPerM: priceOutputPerM,
-        cacheReadPerM: priceCacheReadPerM > 0 ? priceCacheReadPerM : priceInputPerM,
-      },
-      dailyLimits: readError || configUnreadable?.() ? null : {
-        calls: dailyCalls, budget: dailyBudget, spend: dailySpend(data.days[today], unitsPerBase) || null,
       },
       today: { date: today, ...summarizeCounters(data.days[today] || emptyCounters()) },
       totals: summarizeCounters(data.totals),

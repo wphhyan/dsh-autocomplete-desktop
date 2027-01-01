@@ -8,7 +8,7 @@ import { createStatsStore, localDayKey } from '../src/stats.js'
 
 const variant = 'turns=3;memory=on;prompt=V2.7'
 const model = { provider: 'local', model: 'chosen' }
-const limits = { dailyCalls: 4, dailyBudget: 2 }
+const limits = { timeoutMs: 8000, maxCandidates: 2 }
 
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autocomplete-storage-'))
@@ -17,9 +17,8 @@ function fixture(t) {
   const statsFile = path.join(dir, 'stats.json')
   const warnings = []
   const warn = (...args) => warnings.push(args)
-  const pricing = { rates: {}, priceInputPerM: 10, priceOutputPerM: 20, priceCacheReadPerM: 0 }
   const config = () => createConfigStore({ configFile }, { warn })
-  const stats = () => createStatsStore({ statsFile }, { warn, isDisposed: () => false, getPricing: () => pricing })
+  const stats = () => createStatsStore({ statsFile }, { warn, isDisposed: () => false })
   function seed() {
     fs.writeFileSync(configFile, JSON.stringify({ ...model, ...limits }))
     const first = stats()
@@ -36,7 +35,7 @@ function fixture(t) {
     }
     try { return run() } finally { fs.readFileSync = read }
   }
-  return { dir, configFile, statsFile, config, stats, pricing, warnings, seed, fault }
+  return { dir, configFile, statsFile, config, stats, warnings, seed, fault }
 }
 
 test('missing files permit first writes and healthy stores ignore retries', t => {
@@ -55,7 +54,7 @@ test('missing files permit first writes and healthy stores ignore retries', t =>
 })
 
 for (const code of ['EACCES', 'EIO']) {
-  test(code + ' blocks writes and capped dispatch until the original files are recovered', t => {
+  test(code + ' blocks writes until the original files are recovered', t => {
     const f = fixture(t)
     f.seed()
     const original = [f.configFile, f.statsFile].map(file => fs.readFileSync(file))
@@ -72,10 +71,6 @@ for (const code of ['EACCES', 'EIO']) {
       assert.equal(result.error, 'CONFIG_READ_FAILED')
       assert.equal(result.persisted, false)
     }
-    for (const caps of [{ dailyCalls: 4, dailyBudget: 0 }, { dailyCalls: 0, dailyBudget: 2 }]) {
-      Object.assign(f.pricing, caps)
-      assert.equal(stats.reserve(variant, model).error, 'STATS_READ_FAILED')
-    }
     assert.equal(stats.summary().totals.dispatched, 0)
     assert.equal(stats.reset().error, 'STATS_READ_FAILED')
     assert.equal(stats.epoch, 0)
@@ -88,8 +83,6 @@ for (const code of ['EACCES', 'EIO']) {
     assert.equal(stats.readError, null)
     assert.equal(stats.summary().storage.lastSaveError, null)
     assert.equal(stats.summary().today.dispatched, 1)
-    f.pricing.dailyBudget = 0.01
-    assert.equal(stats.reserve(variant, model).error, 'DAILY_BUDGET')
     assert.equal(config.applyPatch({ timeoutMs: 5000 }).persisted, true)
     const resumed = f.config()
     for (const [key, value] of Object.entries({ ...model, ...limits, timeoutMs: 5000 })) {
@@ -98,7 +91,7 @@ for (const code of ['EACCES', 'EIO']) {
   })
 }
 
-test('uncapped calls stay in memory and merge once on retry, including in-flight usage', async t => {
+test('calls during a stats read outage stay in memory and merge once on retry', async t => {
   const f = fixture(t)
   f.seed()
   const original = fs.readFileSync(f.statsFile)
@@ -124,7 +117,6 @@ test('uncapped calls stay in memory and merge once on retry, including in-flight
     assert.equal(bucket.tokens.callsWithUsage, 2)
     assert.equal(bucket.outcomes.PREDICTED, 2)
     assert.equal(bucket.displayP95, 500)
-    assert.equal(bucket.spend, 0.017)
   }
 })
 
@@ -221,31 +213,30 @@ test('a failed quarantine must not later move or overwrite a repaired file on ex
   assert.equal(stats.summary().totals.dispatched, 3)
 })
 
-test('invalid prices, route rates and limits preserve the original configuration', t => {
+test('invalid runtime limits preserve the original configuration', t => {
   const f = fixture(t)
-  for (const value of [{ timeoutMs: -1 }, { maxCandidates: 9 }, { priceInputPerM: null },
-    { rates: { '["local","model"]': [1, -2, 0] } }, { rates: [] }, { currency: '' }]) {
+  for (const value of [{ timeoutMs: -1 }, { maxCandidates: 9 }, { strategy: 'bogus' }, { fallback: 'bogus' }]) {
     const raw = JSON.stringify(value)
     fs.writeFileSync(f.configFile, raw)
     const config = f.config()
     assert.equal(config.readError, 'CONFIG_READ_FAILED')
-    assert.equal(config.applyPatch({ dailyCalls: 4 }).status, 503)
+    assert.equal(config.applyPatch({ timeoutMs: 5000 }).status, 503)
     assert.equal(fs.readFileSync(f.configFile, 'utf8'), raw)
   }
 })
 
-test('malformed current daily usage blocks capped calls until recovery', t => {
+test('malformed current daily usage pauses stats persistence until recovery', t => {
   const f = fixture(t)
-  f.pricing.dailyCalls = 1
-  for (const row of [null, { dispatched: 'bad' }, { dispatched: -1 }, { spend: 'unknown' }, { spend: -1 }]) {
+  for (const row of [null, { dispatched: 'bad' }, { dispatched: -1 }]) {
     const raw = JSON.stringify({ days: { [localDayKey()]: row } })
     fs.writeFileSync(f.statsFile, raw)
     const stats = f.stats()
-    assert.equal(stats.reserve(variant, model).error, 'STATS_READ_FAILED')
+    assert.equal(stats.readError, 'STATS_READ_FAILED')
     assert.equal(stats.flush().ok, false)
     assert.equal(fs.readFileSync(f.statsFile, 'utf8'), raw)
     fs.writeFileSync(f.statsFile, JSON.stringify({ days: { [localDayKey()]: { dispatched: 1 } } }))
     assert.ok(stats.retryRead())
-    assert.equal(stats.reserve(variant, model).error, 'DAILY_CALL_LIMIT')
+    assert.equal(stats.readError, null)
+    assert.equal(stats.summary().today.dispatched, 1)
   }
 })

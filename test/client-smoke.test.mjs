@@ -82,7 +82,7 @@ assert.ok(locales.some((l) => l.ns === 'composer-autocomplete' && l.lang === 'zh
 assert.ok(locales.some((l) => l.ns === 'composer-autocomplete' && l.lang === 'en'))
 for (const { lang, dict } of locales) {
   for (const code of ['TIMEOUT', 'NO_MODEL', 'NO_RESULT', 'LLM_UNAVAILABLE', 'AUTH_FAILED', 'RATE_LIMITED',
-    'MODEL_UNAVAILABLE', 'PROVIDER_ERROR', 'ACCOUNT_QUOTA', 'DAILY_BUDGET', 'DAILY_CALL_LIMIT', 'PRICE_REQUIRED',
+    'MODEL_UNAVAILABLE', 'PROVIDER_ERROR', 'ACCOUNT_QUOTA',
     'NO_SESSION_MODEL', 'CONFIG_READ_FAILED', 'CONFIG_RECOVERY_FAILED', 'CONFIG_CONFLICT',
     'CONFIG_WRITE_FAILED', 'STATS_READ_FAILED', 'STATS_WRITE_FAILED']) {
     assert.ok(dict[code], lang + ' translation missing for ' + code)
@@ -453,20 +453,18 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   const baseFetch = fetchImpl
   const sampleToday = {
     quality: { reasons: {}, resolved: 0, accepted: 0, timingSamples: 0 },
-    date: '2026-12-23', predictions: 12, pricedCalls: 8, partialPricedCalls: 3, dispatched: 12,
+    date: '2026-12-23', predictions: 12, dispatched: 12,
     outcomes: { PREDICTED: 11, ABSTAIN: 1, TIMEOUT: 0, ERROR: 0 }, modelCalls: 12,
     abstainRate: 1 / 12, acceptedUnchanged: 2, acceptedEdited: 1, ignored: 1, resolved: 4,
     unchangedRate: 0.5, editedRate: 0.25, ignoredRate: 0.25, savedChars: 37, avgLatencyMs: 842.4,
-    tokens: { input: 1234, output: 234, cacheRead: 100, cacheWrite: 50, callsWithUsage: 12 }, estimatedCost: 0.004, costPer1000: 0.3333,
+    tokens: { input: 1234, output: 234, cacheRead: 100, cacheWrite: 50, callsWithUsage: 12 },
   }
   const sampleTotals = {
     ...sampleToday, predictions: 99, savedChars: 420,
   }
   const sampleStats = {
-    ok: true, currency: '¥', persistent: true, promptVersion: 'V2.2',
+    ok: true, persistent: true, promptVersion: 'V2.2',
     storage: { persistent: true, lastSavedAt: 123, lastSaveError: 'disk full /Users/private', loadedFromCorrupt: true },
-    pricing: { configured: true, inputPerM: 2, outputPerM: 8, cacheReadPerM: 2 },
-    dailyLimits: { calls: 12, budget: 2, spend: 0.32 },
     today: sampleToday, totals: sampleTotals,
     modelsAtCapacity: true,
     models: [{ ...sampleToday, key: 'abcdef0198765432', label: '#abcdef01' }],
@@ -496,10 +494,6 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   assert.ok(fetchLog.some((f) => f.url === '/composer-autocomplete/stats'), 'settings page reads /stats')
   view = render(settingsReg.component, {})
   const text = flatText(view.tree)
-  const usage = () => flatText(findNodes(view.tree, n => n.props?.className === 'dsh-ca-daily')[0])
-  assert.match(usage(), /12 \/ 12.*:limitReached/)
-  assert.ok(usage().includes('¥0.32 / ¥2.00'))
-  assert.ok(usage().includes('8 / 12') && usage().includes(':incompletePricing'))
   assert.ok(text.includes(':modelLimitHint') && text.includes(':modelAliasHint'))
   assert.ok(text.includes(':statsTitle'), 'stats panel title')
   assert.ok(text.includes(':statsPredictions') && text.includes('12'), 'today prediction count')
@@ -507,14 +501,11 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   assert.ok(text.includes('25.0%'), 'edited and ignored rates formatted as percent')
   assert.ok(text.includes('842 ms'), 'average latency rounded to ms')
   assert.ok(text.includes('37') && text.includes(':statsSavedUnit'), 'saved typed characters')
-  assert.ok(text.includes('¥0.3333'), 'cost per 1,000 predictions with configured currency')
   assert.ok(text.includes(':statsOutcomeAbstain') && text.includes(':statsTokensIn'), 'outcome breakdown and token counters')
   assert.ok(text.includes(':statsTokensIn') && text.includes('1384'), 'input token total includes uncached input + cache read + cache write')
   assert.ok(text.includes(':statsCacheRead') && text.includes(':statsCacheWrite'), 'cache read/write tokens are shown separately')
   assert.match(text, /:STATS_WRITE_FAILED/)
   assert.doesNotMatch(text, /disk full|private/)
-  assert.match(text, /:coverage8 \/ 12/)
-  assert.match(text, /:partialCoverage3/)
   assert.ok(text.includes(':statsCorruptRecovered'), 'recovery from a corrupt stats file is visible')
   assert.ok(text.includes(':variantTurns') && text.includes(':memoryOff') && text.includes(':memoryOn') && text.includes('V2.2'), 'variant buckets show rounds, memory flag and prompt version')
   assert.equal(findSwitches(view.tree).length, 6, 'stats panel adds no extra switches')
@@ -524,7 +515,6 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   totalsTab.props.onClick()
   view = render(settingsReg.component, {})
   const totalsText = flatText(view.tree)
-  assert.ok(usage().includes('12 / 12'), 'daily card ignores the statistics range selector')
   assert.ok(totalsText.includes(':statsTitleTotals') && totalsText.includes('99') && totalsText.includes('420'), 'switching scope displays all-time totals')
   const todayTab = findNodes(view.tree, (n) => n.type === 'button' && n.props?.className?.includes('dsh-ca-scope-today'))[0]
   todayTab.props.onClick()
@@ -583,16 +573,15 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   fetchImpl = baseFetch
 }
 
-// ---- v0.9.0: settings model selector & live pricing form ----
+// ---- settings model selector & runtime limits form ----
 {
   const baseFetch = fetchImpl
   let savedConfigPosts = []
   let modelsRefreshed = false
   let failFirstRead = true
-  let mockCfg = { provider: 'auto', model: 'auto', priceInputPerM: 0, priceOutputPerM: 0, priceCacheReadPerM: 0, currency: '¥' }
+  let mockCfg = { provider: 'auto', model: 'auto', timeoutMs: 25000, maxCandidates: 4 }
   fetchImpl = async (url, init = {}) => {
     const u = String(url)
-    if (u.endsWith('/fx')) return { ok: true, json: async () => ({ ok: true, rate: 7.2 }) }
     if (u.startsWith('/composer-autocomplete/models')) {
       if (u.includes('refresh=1')) modelsRefreshed = true
       return {
@@ -635,8 +624,8 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   const retry = findNodes(failedLoad, n => n.type === 'button' && flatText(n).includes(':retryConfig'))[0]
   const reading = retry.props.onClick()
   const pending = render(settingsReg.component, {}).tree
-  const pendingFields = findNodes(pending, n => n.type === 'select' || n.type === 'input' || n.props?.className?.includes('dsh-ca-pricing-save'))
-  assert.ok(pendingFields.length >= 7 && pendingFields.every(n => n.props.disabled))
+  const pendingFields = findNodes(pending, n => n.type === 'select' || n.type === 'input' || n.props?.className?.includes('dsh-ca-limits-save'))
+  assert.ok(pendingFields.length >= 6 && pendingFields.every(n => n.props.disabled))
   await reading
   view = render(settingsReg.component, {})
   const select = findNodes(view.tree, (n) => n.type === 'select' && n.props?.className?.includes('dsh-ca-model-select'))[0]
@@ -655,205 +644,33 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   refreshBtn.props.onClick()
   await new Promise((resolve) => setTimeout(resolve, 20))
   assert.equal(modelsRefreshed, true)
-  // Edit pricing fields and save
-  view = render(settingsReg.component, {})
-  const currencyButtons = (tree = view.tree) => findNodes(tree, (n) => n.type === 'button' && String(n.props?.className || '').includes('dsh-ca-currency-btn'))
-  const currencyState = (tree = view.tree) => Object.fromEntries(currencyButtons(tree).map(b => [flatText(b), b.props['aria-checked']]))
-  // Two icon radios, dollar on the left and yuan on the right; the selected one is highlighted.
-  assert.deepEqual(currencyButtons().map(b => flatText(b)), ['$', '¥'])
-  assert.deepEqual(currencyState(), { '¥': true, '$': false })
-  assert.match(flatText(view.tree), /:pricingLabel · ¥\/[^ ]*:pricingUnit/, 'billing unit shows the selected currency')
-  currencyButtons().find(b => flatText(b) === '$').props.onClick()
-  view = render(settingsReg.component, {})
-  assert.deepEqual(currencyState(), { '$': true, '¥': false })
-  assert.ok(currencyButtons().find(b => flatText(b) === '$').props.className.includes('dsh-ca-currency-active'), 'selected icon highlighted')
-  assert.match(flatText(view.tree), /:pricingLabel · \$\/[^ ]*:pricingUnit/, 'billing unit follows the selected currency')
-  currencyButtons().find(b => flatText(b) === '¥').props.onClick()
-  view = render(settingsReg.component, {})
-  assert.deepEqual(currencyState(), { '¥': true, '$': false })
-  assert.match(flatText(view.tree), /:pricingLabel · ¥\/[^ ]*:pricingUnit/)
-  currencyButtons().find(b => flatText(b) === '$').props.onClick()
-  view = render(settingsReg.component, {})
-  const inInput = findNodes(view.tree, (n) => n.type === 'input' && n.props?.className?.includes('dsh-ca-price-input'))[0]
-  const outInput = findNodes(view.tree, (n) => n.type === 'input' && n.props?.className?.includes('dsh-ca-price-output'))[0]
-  const cacheInput = findNodes(view.tree, (n) => n.type === 'input' && n.props?.className?.includes('dsh-ca-price-cache'))[0]
-  inInput.props.onChange({ target: { value: '1.5' } })
-  outInput.props.onChange({ target: { value: '6' } })
-  cacheInput.props.onChange({ target: { value: '0.15' } })
-  view = render(settingsReg.component, {})
-  const savePriceBtn = findNodes(view.tree, (n) => n.type === 'button' && n.props?.className?.includes('dsh-ca-pricing-save'))[0]
-  savePriceBtn.props.onClick()
-  await new Promise((resolve) => setTimeout(resolve, 25))
-  assert.deepEqual(savedConfigPosts[1], { currency: '$', usdCny: 7.2, priceInputPerM: 1.5, priceOutputPerM: 6, priceCacheReadPerM: 0.15 })
-  view = render(settingsReg.component, {})
-  assert.ok(flatText(view.tree).includes(':configSaved'), 'shows saved feedback after updating pricing')
+  // Edit runtime limits and save; invalid values disable save button.
   const field = key => findNodes(render(settingsReg.component, {}).tree,
     n => n.props?.className === 'dsh-ca-input dsh-ca-price-' + key)[0].props
   const limits = () => findNodes(render(settingsReg.component, {}).tree,
     n => n.type === 'button' && flatText(n).includes(':saveLimits'))[0].props
-  field('rateInput').onChange({ target: { value: '3.25' } })
-  field('dailyCalls').onChange({ target: { value: '20' } })
+  for (const invalid of ['', '50', '120001', '1.5']) {
+    field('timeoutMs').onChange({ target: { value: invalid } })
+    assert.equal(limits().disabled, true, 'invalid timeout disables save: ' + JSON.stringify(invalid))
+  }
+  field('timeoutMs').onChange({ target: { value: '8000' } })
+  assert.equal(limits().disabled, false)
+  field('maxCandidates').onChange({ target: { value: '2' } })
   const saved = limits().onClick()
-  field('dailyCalls').onChange({ target: { value: '30' } })
+  field('timeoutMs').onChange({ target: { value: '9000' } })
   await saved
-  assert.deepEqual(savedConfigPosts.at(-1), { dailyCalls: 20 })
-  assert.equal(field('rateInput').value, '3.25', 'saving limits preserves a model price draft')
-  assert.equal(field('dailyCalls').value, '30', 'edits made after submission are retained')
+  assert.deepEqual(savedConfigPosts.at(-1), { timeoutMs: 8000, maxCandidates: 2 })
+  assert.equal(field('timeoutMs').value, '9000', 'edits made after submission are retained')
+  assert.ok(flatText(render(settingsReg.component, {}).tree).includes(':configSaved'), 'shows saved feedback after updating limits')
   for (const error of ['CONFIG_WRITE_FAILED', 'write failed /Users/private']) {
     fetchImpl = async () => ({ ok: false, status: 500, json: async () => ({ ok: false, error }) })
     await limits().onClick()
     const text = flatText(render(settingsReg.component, {}).tree)
     assert.match(text, error === 'CONFIG_WRITE_FAILED' ? /:CONFIG_WRITE_FAILED/ : /:configSaveError/)
     assert.doesNotMatch(text, /private/)
-    assert.equal(field('rateInput').value, '3.25')
+    assert.equal(field('timeoutMs').value, '9000')
   }
   stopCfg()
-  fetchImpl = baseFetch
-}
-
-// Currency switching converts the price drafts at the live USD/CNY rate.
-{
-  const baseFetch = fetchImpl
-  let refreshCount = 0
-  let resolveRefresh
-  let savedPost = null
-  const mockCfg = {
-    provider: 'local', model: 'qwen-mini-fx', currency: '¥',
-    priceInputPerM: 7.2, priceOutputPerM: 14.4, priceCacheReadPerM: 0.72,
-    rates: { '["local","qwen-mini-fx"]': [7.2, 14.4, 0.72] },
-  }
-  fetchImpl = async (url, init = {}) => {
-    const u = String(url)
-    if (u === '/composer-autocomplete/config') {
-      if ((init.method || 'GET') === 'POST') { savedPost = JSON.parse(init.body); return { ok: true, json: async () => ({ ok: true, persisted: true, config: { ...mockCfg, ...savedPost } }) } }
-      return { ok: true, json: async () => ({ ok: true, persistent: true, config: mockCfg }) }
-    }
-    if (u === '/composer-autocomplete/fx?refresh=1') {
-      refreshCount++
-      return new Promise(resolve => { resolveRefresh = resolve })
-    }
-    if (u.startsWith('/composer-autocomplete/fx')) {
-      return { ok: true, json: async () => ({ ok: true, base: 'USD', quote: 'CNY', rate: 7.2, source: 'test', fetchedAt: 1700000000000, stale: false }) }
-    }
-    return baseFetch(url, init)
-  }
-  let view = render(settingsReg.component, {})
-  const stop = view.effects[0].fn()
-  effectCleanups.push(stop)
-  await new Promise(resolve => setTimeout(resolve, 25))
-  view = render(settingsReg.component, {})
-  const price = key => findNodes(view.tree, (n) => n.type === 'input' && n.props?.className === 'dsh-ca-input dsh-ca-price-' + key)[0].props.value
-  const currency = (symbol) => findNodes(view.tree, (n) => n.type === 'button' && String(n.props?.className || '').includes('dsh-ca-currency-btn') && flatText(n) === symbol)[0]
-  assert.match(flatText(view.tree), /:fxRateLabel: 1 USD = 7\.2 CNY/, 'rate info shown')
-  assert.equal(price('input'), '7.2')
-  assert.equal(price('output'), '14.4')
-  assert.equal(price('cache'), '0.72')
-  assert.equal(price('rateInput'), '7.2')
-  assert.equal(price('rateOutput'), '14.4')
-  assert.equal(price('rateCache'), '0.72')
-  const change = (key, value) => {
-    findNodes(view.tree, n => n.props?.className === 'dsh-ca-input dsh-ca-price-' + key)[0].props.onChange({ target: { value } })
-    view = render(settingsReg.component, {})
-  }
-  const saveButtons = () => findNodes(view.tree, n => n.type === 'button' && flatText(n).includes(':pricingSave'))
-  for (const [key, restored] of [['input', '7.2'], ['output', '14.4'], ['cache', '0.72']]) {
-    for (const invalid of ['', '  ', '-1', 'Infinity', '1000001']) {
-      change(key, invalid)
-      assert.equal(saveButtons()[0].props.disabled, true)
-      saveButtons()[0].props.onClick()
-      assert.equal(savedPost, null, 'invalid general prices must never save as zero')
-    }
-    change(key, '0')
-    assert.equal(saveButtons()[0].props.disabled, false, 'explicit zero is valid')
-    change(key, restored)
-  }
-  // A real edit blocks conversion, but returning to the saved amount
-  // (including an equivalent decimal) must not require a no-op save.
-  for (const [key, restored] of [['dailyBudget', '0.00'], ['rateInput', '7.20']]) {
-    change(key, '1')
-    currency('$').props.onClick()
-    view = render(settingsReg.component, {})
-    assert.equal(currency('¥').props['aria-checked'], true)
-    assert.match(flatText(view.tree), /:saveCurrencyFirst/)
-    change(key, '')
-    if (key === 'rateInput') assert.equal(saveButtons()[1].props.disabled, true)
-    assert.match(flatText(view.tree), /:saveCurrencyFirst/, 'blank is not a saved zero')
-    change(key, restored)
-    assert.doesNotMatch(flatText(view.tree), /:saveCurrencyFirst/)
-  }
-  // ¥ → $: divide by the rate (both general and selected-model drafts).
-  currency('$').props.onClick()
-  view = render(settingsReg.component, {})
-  assert.equal(currency('$').props['aria-checked'], true)
-  assert.equal(price('input'), '1')
-  assert.equal(price('output'), '2')
-  assert.equal(price('cache'), '0.1')
-  assert.equal(price('rateInput'), '1')
-  assert.equal(price('rateOutput'), '2')
-  assert.equal(price('rateCache'), '0.1')
-  assert.equal(saveButtons()[1].props.disabled, true, 'cannot post model prices in an unsaved currency')
-  change('input', '2')
-  change('input', '1.00')
-  assert.match(flatText(view.tree), /:pricingLabel · \$\/[^ ]*:pricingUnit/)
-  // $ → ¥: multiply back by the rate.
-  currency('¥').props.onClick()
-  view = render(settingsReg.component, {})
-  assert.equal(price('input'), '7.2')
-  assert.equal(price('output'), '14.4')
-  assert.equal(price('cache'), '0.72')
-  assert.equal(price('rateInput'), '7.2')
-  // Convert to dollars again and save: the posted prices are the converted drafts.
-  currency('$').props.onClick()
-  view = render(settingsReg.component, {})
-  const refresh = () => findNodes(render(settingsReg.component, {}).tree,
-    n => n.props?.className?.includes('dsh-ca-fx-refresh'))[0]
-  refresh().props.onClick()
-  assert.equal(refresh().props.disabled, true)
-  refresh().props.onClick()
-  assert.equal(refreshCount, 1)
-  resolveRefresh({ ok: true, json: async () => ({ ok: true, rate: 8, source: 'test', fetchedAt: 1700000000100 }) })
-  await new Promise(resolve => setImmediate(resolve))
-  view = render(settingsReg.component, {})
-  assert.equal(refresh().props.disabled, false)
-  assert.ok(flatText(view.tree).includes('1 USD = 8 CNY'))
-  assert.ok(flatText(view.tree).includes('1 USD = 7.2 CNY'))
-  assert.equal(price('input'), '1')
-  assert.equal(savedPost, null)
-  refresh().props.onClick()
-  resolveRefresh({ ok: false, json: async () => ({ ok: false }) })
-  await new Promise(resolve => setImmediate(resolve))
-  view = render(settingsReg.component, {})
-  assert.ok(flatText(view.tree).includes('1 USD = 8 CNY') && flatText(view.tree).includes(':fxStale'))
-  findNodes(view.tree, (n) => n.type === 'button' && n.props?.className?.includes('dsh-ca-pricing-save'))[0].props.onClick()
-  await new Promise(resolve => setTimeout(resolve, 25))
-  assert.deepEqual(savedPost, { currency: '$', usdCny: 7.2 })
-  stop()
-  fetchImpl = baseFetch
-}
-
-// When the rate refresh fails, the last known rate stays usable but is marked stale.
-{
-  const baseFetch = fetchImpl
-  const mockCfg = { provider: 'auto', model: 'auto', currency: '¥', priceInputPerM: 7.2, priceOutputPerM: 14.4, priceCacheReadPerM: 0.72 }
-  fetchImpl = async (url, init = {}) => {
-    const u = String(url)
-    if (u === '/composer-autocomplete/config') return { ok: true, json: async () => ({ ok: true, persistent: true, config: mockCfg }) }
-    if (u.startsWith('/composer-autocomplete/fx')) return { ok: false, status: 502, json: async () => ({ ok: false, error: 'FX_FETCH_FAILED', rate: null }) }
-    return baseFetch(url, init)
-  }
-  let view = render(settingsReg.component, {})
-  const stop = view.effects[0].fn()
-  effectCleanups.push(stop)
-  await new Promise(resolve => setTimeout(resolve, 25))
-  view = render(settingsReg.component, {})
-  const currency = (symbol) => findNodes(view.tree, (n) => n.type === 'button' && String(n.props?.className || '').includes('dsh-ca-currency-btn') && flatText(n) === symbol)[0]
-  assert.match(flatText(view.tree), /:fxStale/, 'stale cached rate is flagged')
-  currency('$').props.onClick()
-  await new Promise(resolve => setTimeout(resolve, 10))
-  view = render(settingsReg.component, {})
-  assert.equal(currency('$').props['aria-checked'], true)
-  assert.equal(findNodes(view.tree, (n) => n.props?.className === 'dsh-ca-input dsh-ca-price-input')[0].props.value, '0.9', 'last successful rate (8) still converts 7.2 after refresh failure')
-  stop()
   fetchImpl = baseFetch
 }
 
@@ -875,7 +692,7 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
       if (init.method === 'POST') requests.push('unexpected save')
       return reply({ ok: true, configRevision: 0, settingsEpoch: 'fresh',
         readError: unreadable ? 'CONFIG_READ_FAILED' : null,
-        config: unreadable ? {} : { dailyBudget: 2, provider: 'fixture', model: 'pinned' } })
+        config: unreadable ? {} : { maxCandidates: 2, provider: 'fixture', model: 'pinned' } })
     }
     if (url.endsWith('/stats')) return reply({ ok: true, today: { predictions: unreadable ? 0 : 71 },
       storage: { readError: unreadable ? 'STATS_READ_FAILED' : null } })
@@ -900,7 +717,7 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   assert.deepEqual(requests[1], { action: 'retry' })
   assert.doesNotMatch(flatText(page()), /:CONFIG_READ_FAILED|:STATS_READ_FAILED|:CONFIG_RECOVERY_FAILED/)
   assert.match(flatText(page()), /:statsPredictions71/)
-  assert.equal(findNodes(page(), n => n.props?.className?.includes('dsh-ca-price-dailyBudget'))[0].props.value, '2')
+  assert.equal(findNodes(page(), n => n.props?.className?.includes('dsh-ca-price-maxCandidates'))[0].props.value, '2')
   assert.equal(findNodes(page(), n => n.type === 'select')[0].props.value, 'fixture\u0000pinned')
   assert.equal(requests.length, 2)
   stop()
@@ -1160,82 +977,6 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
     Date.now = origNow
     if (origES === undefined) delete globalThis.EventSource
     else globalThis.EventSource = origES
-    fetchImpl = baseFetch
-  }
-}
-
-// ---- online reference price: load from /prices, fill into editable drafts, save ----
-{
-  const baseFetch = fetchImpl
-  const savedPosts = []
-  fetchImpl = async (url, init = {}) => {
-    const u = String(url)
-    if (u.endsWith('/fx')) return { ok: true, json: async () => ({ ok: true, rate: 7.2 }) }
-    if (u.includes('/prices/match')) {
-      return { ok: true, json: async () => ({
-        ok: true, source: 'openrouter', currency: 'USD', fetchedAt: 1700000000000, stale: false,
-        keywords: ['local', 'qwen', 'mini'],
-        candidates: [{ id: 'local/qwen-mini', name: 'Qwen Mini', prompt: 0.5, completion: 2, cacheRead: 0.1, score: 1 }],
-      }) }
-    }
-    if (u.endsWith('/prices') || u.includes('/prices?')) {
-      return { ok: true, json: async () => ({
-        ok: true, source: 'openrouter', currency: 'USD', fetchedAt: 1700000000000, stale: false,
-        models: [{ id: 'local/qwen-mini', name: 'Qwen Mini', prompt: 0.5, completion: 2, cacheRead: 0.1 }],
-      }) }
-    }
-    if (u.endsWith('/models')) {
-      return { ok: true, json: async () => ({ ok: true, models: [{ provider: 'local', id: 'qwen-mini', name: 'Qwen Mini' }] }) }
-    }
-    if (u.endsWith('/config')) {
-      if (init?.method === 'POST') {
-        savedPosts.push(JSON.parse(init.body))
-        const cfg = { provider: 'local', model: 'qwen-mini', currency: '¥', ...Object.fromEntries(Object.entries(JSON.parse(init.body)).filter(([k]) => k !== 'baseRevision' && k !== 'baseEpoch')) }
-        return { ok: true, json: async () => ({ ok: true, persisted: true, configRevision: 2, settingsEpoch: state.settingsEpoch, config: cfg }) }
-      }
-      return { ok: true, json: async () => ({ ok: true, configRevision: 1, settingsEpoch: state.settingsEpoch, config: { provider: 'local', model: 'qwen-mini', currency: '¥', redactSecrets: true, priceInputPerM: 0, priceOutputPerM: 0, priceCacheReadPerM: 0 } }) }
-    }
-    if (u.endsWith('/stats')) return { ok: true, json: async () => ({ ok: true, today: {}, totals: {} }) }
-    return baseFetch(url, init)
-  }
-  try {
-    const mountOut = render(settingsReg.component, {})
-    const cleanup = mountOut.effects[0].fn()
-    effectCleanups.push(cleanup)
-    for (let i = 0; i < 4; i++) await new Promise(r => setTimeout(r, 15))
-    const valueText = () => flatText(findNodes(render(settingsReg.component, {}).tree, n => n.props?.className?.includes('dsh-ca-ref-value'))[0])
-    assert.ok(valueText().includes('$0.5'), 'reference input price displayed: ' + valueText())
-    assert.ok(valueText().includes('$2'), 'reference output price displayed: ' + valueText())
-
-    const modelButton = findNodes(render(settingsReg.component, {}).tree, n => n.props?.className?.includes('dsh-ca-ref-apply-model'))[0]
-    modelButton.props.onClick()
-    const selectedInput = findNodes(render(settingsReg.component, {}).tree, n => n.props?.className === 'dsh-ca-input dsh-ca-price-rateInput')[0]
-    assert.equal(selectedInput.props.value, '3.6')
-    const saveModel = findNodes(render(settingsReg.component, {}).tree, n => n.type === 'button' && flatText(n).includes(':pricingSave')).at(-1)
-    await saveModel.props.onClick()
-    assert.deepEqual(savedPosts.at(-1).modelRate.prices, [3.6, 14.4, 0.72])
-
-    // Fill into general rate drafts in the active currency (¥ at fx=7.2: $0.5→3.6, $2→14.4),
-    // without hijacking the global currency toggle, then save.
-    const applyBtn = findNodes(render(settingsReg.component, {}).tree, n => n.props?.className?.includes('dsh-ca-ref-apply') && !n.props?.className?.includes('model'))[0]
-    applyBtn.props.onClick()
-    const fieldVal = key => findNodes(render(settingsReg.component, {}).tree, n => n.props?.className === 'dsh-ca-input dsh-ca-price-' + key)[0].props.value
-    assert.equal(fieldVal('input'), '3.6')
-    assert.equal(fieldVal('output'), '14.4')
-    const activeCurrency = () => findNodes(render(settingsReg.component, {}).tree,
-      n => n.type === 'button' && String(n.props?.className || '').includes('dsh-ca-currency-btn') && n.props['aria-checked'])[0]
-    assert.equal(flatText(activeCurrency()), '¥', 'reference fill keeps the active currency selected')
-    assert.match(flatText(render(settingsReg.component, {}).tree), /:pricingLabel · ¥\/[^ ]*:pricingUnit/, 'billing unit stays in the active currency')
-    // User edits manually after filling — manual edit wins.
-    findNodes(render(settingsReg.component, {}).tree, n => n.props?.className === 'dsh-ca-input dsh-ca-price-input')[0].props.onChange({ target: { value: '4.8' } })
-    findNodes(render(settingsReg.component, {}).tree, n => n.props?.className?.includes('dsh-ca-pricing-save'))[0].props.onClick()
-    await new Promise(r => setTimeout(r, 20))
-    assert.equal(savedPosts.at(-1).priceInputPerM, 4.8, 'user manual edit overrides reference value')
-    assert.equal(savedPosts.at(-1).priceOutputPerM, 14.4)
-
-    // Currency stayed at ¥ so the minimal POST patch omits currency (no global currency switch).
-    assert.equal(savedPosts.at(-1).currency, undefined)
-  } finally {
     fetchImpl = baseFetch
   }
 }

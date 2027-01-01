@@ -1,6 +1,6 @@
 # 架构与接口说明
 
-`index.js`（及 `src/{provenance,prompt,config,stats,models,events,contract}.js`）在 DSH 宿主内跟踪会话、调用 `ctx.llm` 和提供同源 HTTP / SSE 接口。`client.js` 通过 DSH 模块表使用 React，负责设置、占位文字和键盘交互。使用方法见 [README](../README.md)。
+`index.js`（及 `src/{predictor,sessions,provenance,prompt,config,stats,models,events,contract,http,catalog-routes,privacy,preferences,private-sessions}.js`）在 DSH 宿主内跟踪会话、调用 `ctx.llm` 和提供同源 HTTP / SSE 接口。`client.js` 由 `client/{main,ghost,settings,stats,transport,locale,styles}.js` 扁平构建而成，通过 DSH 模块表使用 React，负责设置、占位文字和键盘交互。使用方法见 [README](../README.md)。
 
 ## 触发和去重
 
@@ -46,19 +46,16 @@
 | `POST /shown` | `{sessionId, id, epoch}` | 可见占位挂载后的展示回执，由宿主按当前建议去重 |
 | `POST /provenance` | `{sessionId, kind:"accept", suggestionId, text, epoch, receipt}` 或同一标识下的 `kind:"undo"`（不传正文） | 每次插入独立编号。撤销回执只作用于对应插入，保留同一建议在其他窗口的采纳。兼容旧版无编号采纳。 |
 | `POST /dismiss` | `{sessionId, id, epoch}` 或 `{sessionId, errorId, epoch}` | 分别撤下匹配的建议或错误。缺少目标、过期或不匹配时返回 `ignored:true` |
-| `GET /prices` | 可选 `?refresh=1` | 返回在线查询的 OpenRouter 公开参考价格（美元/百万 tokens），24 小时缓存；源不可达时回退旧缓存并标 `stale:true`，无缓存返回 502 |
-| `GET /prices/match` | `?q=…`，可选 `&provider=…`、`&limit=…` | 对模型名做归一化与关键词模糊匹配（忽略路由前缀、供应商名与日期/构建后缀），返回 `keywords` 和按分值排序的 `candidates`（含完整 id、名称、三项单价、`score`、`matchedTokens`）；复用 24 小时价格缓存，离线时回退旧缓存并标 `stale:true`，无缓存返回 502；`q` 为空或超过 200 字返回 400 |
-| `GET /fx` | 可选 `?refresh=1` | 返回 USD→CNY 参考汇率（`rate`、`source`、`sourceUrl`、`fetchedAt`、`providerUpdatedAt`、`stale`），1 小时缓存；优先 open.er-api.com，失败回退 frankfurter.dev，再失败回退旧缓存并标 `stale:true`，无缓存返回 502 |
 | `GET /models` | 可选 `?refresh=1` | 返回过滤非文本模型并按轻量优先排序的候选模型目录与当前生效的 `provider`/`model` |
 | `GET / POST /config` | GET 返回配置、`settingsEpoch` 和 `configRevision`。POST 只提交修改项，携带对应的 `baseEpoch` 与 `baseRevision` | 响应同时附带宿主支持的 `reasoningEfforts` 列表，设置页据此渲染思考强度选项。不同字段可合并。同一字段或宿主代次冲突返回 409 和最新配置。旧客户端可省略两个版本字段。读失败时拒绝保存 |
 | `POST /storage/retry` | `{"action":"retry"}` 重读异常文件。`{"action":"backup-reset","target":"config"}` 仅适用于已确认损坏的配置 | 原配置可正常读取时拒绝复位。备份失败则保持锁定。配置或受限额约束的统计不可读时暂停预测，重读不直接触发请求 |
 | `GET /status` | 无 | 返回设置、`promptVersion`、`config`、`present` 及 `sessions`。包含会话标识、模型和错误诊断，避免对外公开 |
-| `GET /stats` | 无 | 按 `today`、`totals`、`variants` 展示计数和比率，含 `pricing`、`storage` 和持久化状态。`modelCalls`、`timeoutRate`、`errorRate`、`acceptedUnchanged`、`acceptedEdited`、`estimatedCost`、`updatedAt` 与顶层 `persistent` 设置页未直接展示，作为诊断接口字段保留并由测试覆盖 |
+| `GET /stats` | 无 | 按 `today`、`totals`、`variants`、`models` 展示预测质量、采纳率、延迟、Token 与持久化状态 |
 | `POST /stats/reset` | `{"action":"reset"}` | 清空全部统计，取消生成中的预测，保留已显示的建议和草稿。未开启持久化时 `persisted:false`，写盘失败返回 HTTP 500 |
 
 统计文件只存汇总（按日明细自动保留最近 90 天，`totals` 保留累计总数，定时写盘走异步队列）。清空时切换统计代次，不删除草稿，也不让旧预测的迟到结果、采纳、忽略或撤销重新计入。插件的宿主日志只记录事件名与脱敏结构化元数据（含 `provider`、`model`、`code` 等），避免写出建议、聊天原文或提供商错误正文。详见 [统计口径与实验](./EXPERIMENT.md)。
 
-设置页的 `$` / `¥` 图标切换会按 `/fx` 返回的 USD→CNY 汇率换算输入 / 输出 / 缓存读单价草稿（含所选模型单价），保存通用单价时提交 usdCny，宿主同步换算全部模型单价和每日预算，并持久化 unitsPerBase（每个原始记账单位对应的当前币种金额）。统计按派发时的系数折回原始单位，展示时使用当前系数；汇率不可得时保持原货币与价格不变，刷新失败但有旧缓存时继续使用旧汇率并标注离线缓存。
+旧版配置文件和统计文件中遗留的价格、币种、汇率或每日预算字段在读取时会被静默忽略，升级无需手动迁移；除模型预测请求外，插件不再向任何第三方价格或汇率接口发起外部网络请求。
 
 ## 开发验证
 
@@ -80,12 +77,17 @@ The generating and ready payloads carry a per-attempt timingId. POST /composer-a
 
 | 源文件 | 职责 |
 | --- | --- |
-| `client/main.js` | 注册 DSH 槽位、连接 React 状态与宿主、处理草稿及设置 |
-| `client/transport.js` | 管理每个输入框的 SSE、轮询回退、可见性、重连和卸载。异步返回后重新读取当前写入状态和设置代次 |
-| `client/stats.js` | 根据统计快照渲染质量与费用，切换范围及清空操作由入口回调处理 |
+| `index.js` | 宿主入口，组装配置、统计、隐私、会话、预测器并注册同源 HTTP / SSE 路由 |
+| `src/predictor.js` | 预测调度循环、候选模型回退、硬超时控制、后置过滤与错误码归一 |
+| `src/sessions.js` | 单会话上下文状态、历史回填、隐私/暂停标记、采纳归因与事件生命周期 |
+| `src/http.js` | 注册 HTTP 路由，统一检查方法、来源、请求体大小、条件 GET 与错误响应 |
+| `src/catalog-routes.js` | 处理 `GET /models` 模型目录查询 |
+| `client/main.js` | 客户端入口，管理本地偏好、跨窗同步、隐私/暂停状态、配置/统计存储与工具栏开关 |
+| `client/ghost.js` | 灰字占位槽位注册、Tab 采纳、Esc 忽略与撤销回执 |
+| `client/settings.js` | 设置页与插件详情页（个性化、模型与策略及运行参数） |
+| `client/stats.js` | 根据统计快照渲染质量、延迟、Token 与分组明细 |
+| `client/transport.js` | 管理每个输入框的 SSE、轮询回退、可见性、重连和卸载 |
 | `client/locale.js`、`client/styles.js` | 中英文文案和样式 |
-| `src/http.js` | 注册 HTTP 路由，统一检查方法、来源、请求体大小和错误响应 |
-| `src/catalog-routes.js` | 使用宿主注入的服务处理模型列表、参考价格、价格匹配和汇率查询 |
 
 在仓库根目录运行 `npm run build:client`。生成器只处理入口中单行、相对路径、无别名的具名导入，子模块使用顶层具名函数或常量导出，不再引入其他模块。构建不联网。源码与生成文件一起维护，`npm run check` 和 `npm test` 会检查两者是否一致。安装包仅包含生成后的客户端及宿主所需模块，无需运行构建脚本。
 

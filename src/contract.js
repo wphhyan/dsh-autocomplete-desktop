@@ -23,7 +23,7 @@ export function formatVariantKey(turns, memory, promptVersion) {
 // each code to a localized message and falls back to PROVIDER_ERROR for
 // anything outside this set.
 export const PREDICTION_ERROR_CODES = [
-  'DAILY_BUDGET', 'DAILY_CALL_LIMIT', 'PRICE_REQUIRED', 'TIMEOUT', 'NO_MODEL', 'NO_SESSION_MODEL',
+  'TIMEOUT', 'NO_MODEL', 'NO_SESSION_MODEL',
   'CONFIG_READ_FAILED', 'STATS_READ_FAILED',
   'NO_RESULT', 'LLM_UNAVAILABLE', 'AUTH_FAILED', 'RATE_LIMITED', 'ACCOUNT_QUOTA', 'MODEL_UNAVAILABLE', 'PROVIDER_ERROR',
 ]

@@ -1202,7 +1202,7 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
 {
   assert.equal(PROMPT_VERSION, 'V2.8')
   const c = makeCtx({ replies: ['先做备份，再改配置。', 'NO_PREDICTION', '第三个建议', '把风格改短一点。', '最后一轮预测'] })
-  const disposeC = apply(c.ctx, { provider: 'p', model: 'm', timeoutMs: 2000, priceInputPerM: 2, priceOutputPerM: 8, priceCacheReadPerM: 1, currency: '¥' })
+  const disposeC = apply(c.ctx, { provider: 'p', model: 'm', timeoutMs: 2000 })
   const callC = makeCaller(c.routes)
   await callC('/composer-autocomplete/state', { method: 'POST', body: { enabled: true, predictOnOpen: true, contextTurns: 1, memory: false } })
   await callC('/composer-autocomplete/suggestion', { query: { sessionId: 'stats', onOpen: '1', turns: '1', memory: '0' } })
@@ -1238,9 +1238,6 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   assert.equal(stats.today.tokens.input, 120)
   assert.equal(stats.today.tokens.output, 20)
   assert.equal(stats.today.tokens.callsWithUsage, 1)
-  assert.equal(stats.pricing.configured, true)
-  assert.equal(stats.today.estimatedCost, 0.0004, '(120*2 + 20*8) / 1e6')
-  assert.equal(stats.today.costPer1000, 0.4)
   assert.equal(typeof stats.today.avgLatencyMs, 'number')
   const variantKey = 'turns=1;memory=off;prompt=' + PROMPT_VERSION
   assert.ok(stats.variants.some((v) => v.key === variantKey && v.predictions === 1), 'stats are bucketed by experimental condition')
@@ -1297,7 +1294,6 @@ assert.equal(cleanSuggestion('abcdefghij', 4), 'abcd')
   close(stats.today.ignoredRate, 1 / 3)
   assert.equal(stats.today.savedChars, Array.from(sug1.text).length + 7)
   assert.ok(stats.today.tokens.input >= 120 * 5 && stats.today.tokens.callsWithUsage >= 5)
-  assert.equal(stats.today.estimatedCost, 0.002, 'five usage-bearing predictions × 0.0004 each')
 
   // 5) switching context rounds creates a separately comparable variant bucket
   await callC('/composer-autocomplete/state', { method: 'POST', body: { enabled: true, contextTurns: 3 } })
@@ -1720,8 +1716,7 @@ for (const stage of ['prepare', 'fallback', 'stream']) {
       yield { type: 'text-delta', text: 'Can you explain the second part?' }
     } }
   }
-  const dispose = apply(ctx, { provider: 'local', model: 'fast', fallback: 'same', dailyCalls: 1,
-    priceInputPerM: 2, priceOutputPerM: 5 })
+  const dispose = apply(ctx, { provider: 'local', model: 'fast', fallback: 'same' })
   try {
     const call = makeCaller(routes)
     await call('/composer-autocomplete/state', { method: 'POST', body: { enabled: true } })
@@ -1741,15 +1736,12 @@ for (const stage of ['prepare', 'fallback', 'stream']) {
     if (stage === 'stream') {
       assert.equal(totals.dispatched, 1)
       assert.equal(totals.modelCalls, 1)
-      assert.equal(totals.pricedCalls, 1)
       assert.equal(totals.tokens.callsWithUsage, 1)
       assert.equal(totals.tokens.input, 1000)
       assert.equal(totals.tokens.output, 100)
-      assert.equal(totals.spend, 0.0025)
     } else {
       assert.deepEqual(dispatched, stage === 'prepare' ? [] : ['fast'])
       assert.equal(totals.dispatched, 0)
-      assert.equal(totals.spend, null)
       assert.equal(totals.tokens.callsWithUsage, 0)
       assert.equal((await turn(call, handlers, session.id, 'new question', 'answer')).status, 'ready')
       assert.equal(dispatched.at(-1), 'fast')
@@ -1957,8 +1949,8 @@ for (const stage of ['prepare', 'fallback', 'stream']) {
 
     // Validation rejects invalid payloads
     assert.equal((await call1('/composer-autocomplete/config', { method: 'POST', body: {} })).code, 400)
-    assert.equal((await call1('/composer-autocomplete/config', { method: 'POST', body: { priceInputPerM: -1 } })).code, 400)
-    assert.equal((await call1('/composer-autocomplete/config', { method: 'POST', body: { currency: '' } })).code, 400)
+    assert.equal((await call1('/composer-autocomplete/config', { method: 'POST', body: { timeoutMs: 50 } })).code, 400)
+    assert.equal((await call1('/composer-autocomplete/config', { method: 'POST', body: { maxCandidates: 9 } })).code, 400)
 
     // First prediction uses initial cordis config
     await call1('/composer-autocomplete/state', { method: 'POST', body: { enabled: true, predictOnOpen: true } })
@@ -1968,25 +1960,17 @@ for (const stage of ['prepare', 'fallback', 'stream']) {
     assert.equal(c1.calls[0].provider, 'vendor')
     assert.equal(c1.calls[0].model, 'vendor-pro')
 
-    // Update model & pricing live via POST /config (no restart needed)
+    // Update model & runtime limits live via POST /config (no restart needed)
     r = await call1('/composer-autocomplete/config', {
       method: 'POST',
-      body: { provider: 'fast', model: 'fast-mini', priceInputPerM: 2, priceOutputPerM: 8, priceCacheReadPerM: 0.2, currency: '$', usdCny: 7.2 },
+      body: { provider: 'fast', model: 'fast-mini', timeoutMs: 6000, maxCandidates: 2 },
     })
     assert.equal(r.code, 200)
     assert.equal(r.json.persisted, true)
     assert.equal(r.json.config.provider, 'fast')
     assert.equal(r.json.config.model, 'fast-mini')
-    assert.equal(r.json.config.currency, '$')
-
-    // Stats immediately reflect updated pricing & currency
-    const stats = (await call1('/composer-autocomplete/stats')).json
-    assert.equal(stats.currency, '$')
-    assert.equal(stats.pricing.configured, true)
-    assert.equal(stats.pricing.inputPerM, 2)
-    assert.equal(stats.pricing.outputPerM, 8)
-    assert.equal(stats.pricing.cacheReadPerM, 0.2)
-    assert.ok(stats.today.costPer1000 > 0)
+    assert.equal(r.json.config.timeoutMs, 6000)
+    assert.equal(r.json.config.maxCandidates, 2)
 
     // Next prediction uses the newly pinned model immediately
     settled = await turn(call1, c1.handlers, 'cfg1', '第二问', '第二答')
@@ -2002,15 +1986,15 @@ for (const stage of ['prepare', 'fallback', 'stream']) {
     const loaded = (await call2('/composer-autocomplete/config')).json
     assert.equal(loaded.config.provider, 'fast')
     assert.equal(loaded.config.model, 'fast-mini')
-    assert.equal(loaded.config.currency, '$')
-    assert.equal(loaded.config.priceInputPerM, 2)
+    assert.equal(loaded.config.timeoutMs, 6000)
+    assert.equal(loaded.config.maxCandidates, 2)
 
     // Reset restores cordis defaults
     const reset = await call2('/composer-autocomplete/config', { method: 'POST', body: { reset: true } })
     assert.equal(reset.code, 200)
     assert.equal(reset.json.config.provider, 'vendor')
     assert.equal(reset.json.config.model, 'vendor-pro')
-    assert.equal(reset.json.config.priceInputPerM, 0)
+    assert.equal(reset.json.config.maxCandidates, 4)
     dispose2()
 
     // Unwritable config path rolls back in-memory state and returns 500
@@ -2119,10 +2103,10 @@ for (const fallback of [undefined, 'same', 'any']) {
     const { createConfigStore } = await import('../src/config.js')
     const open = model => createConfigStore({ statsFile: false, model }, { warn() {} })
     const first = open('old')
-    assert.equal(first.applyPatch({ priceInputPerM: 3 }).persisted, true)
+    assert.equal(first.applyPatch({ timeoutMs: 8000 }).persisted, true)
     const second = open('new')
     assert.equal(second.current.model, 'new')
-    assert.equal(second.current.priceInputPerM, 3)
+    assert.equal(second.current.timeoutMs, 8000)
     second.applyPatch({ model: 'chosen' })
     assert.equal(open('new').current.model, 'chosen')
     second.applyPatch({ reset: true })
@@ -2138,27 +2122,17 @@ for (const fallback of [undefined, 'same', 'any']) {
   const dispose = apply(c.ctx, { provider: 'local', model: 'fast' })
   const call = makeCaller(c.routes)
   const config = body => call('/composer-autocomplete/config', { method: 'POST', body })
-  for (const invalid of [{ timeoutMs: 99 }, { maxCandidates: 5 }, { dailyBudget: -1 }, { dailyCalls: 0.1 }]) {
+  for (const invalid of [{ timeoutMs: 99 }, { maxCandidates: 5 }, { timeoutMs: 120001 }, { maxCandidates: 0 }]) {
     assert.equal((await config(invalid)).code, 400)
   }
-  await config({ dailyBudget: 0.002, timeoutMs: 5000, maxCandidates: 1 })
+  assert.equal((await config({ timeoutMs: 5000, maxCandidates: 1 })).code, 200)
   await call('/composer-autocomplete/state', { method: 'POST', body: { enabled: true } })
   await call('/composer-autocomplete/suggestion', { query: { sessionId: 'limit' } })
   const send = text => turn(call, c.handlers, 'limit', text, 'answer')
-  assert.match((await send('first')).error, /PRICE_REQUIRED/)
-  await config({ modelRate: { provider: 'local', model: 'fast', prices: [2, 5, 1] } })
-  const original = Date.now
-  let now = new Date(2026, 11, 23, 12).getTime()
-  Date.now = () => now
   try {
-    assert.equal((await send('second')).status, 'ready')
-    assert.equal((await call('/composer-autocomplete/stats')).json.today.spend, 0.0025)
-    assert.match((await send('third')).error, /DAILY_BUDGET/)
-    assert.equal(c.calls.length, 1)
-    now += 86400000
-    assert.equal((await send('fourth')).status, 'ready')
-    assert.equal(c.calls.length, 2)
-  } finally { Date.now = original; dispose() }
+    assert.equal((await send('first')).status, 'ready')
+    assert.equal((await call('/composer-autocomplete/stats')).json.today.tokens.input, 1000)
+  } finally { dispose() }
 }
 
 // v1.1.4 — the route folded by a live session can exist without any new
@@ -2220,14 +2194,13 @@ for (const fallback of [undefined, 'same', 'any']) {
     const base = { baseRevision: initial.configRevision, baseEpoch: initial.settingsEpoch }
     assert.equal(base.baseRevision, 0)
     assert.ok(base.baseEpoch)
-    assert.equal((await post({ ...base, dailyCalls: 20, dailyBudget: 1 })).code, 200)
+    assert.equal((await post({ ...base, maxCandidates: 2 })).code, 200)
     const second = await post({ ...base, timeoutMs: 5000 })
     assert.equal(second.code, 200)
-    assert.equal(second.json.config.dailyCalls, 20)
-    assert.equal(second.json.config.dailyBudget, 1)
+    assert.equal(second.json.config.maxCandidates, 2)
     assert.equal(second.json.config.timeoutMs, 5000)
     for (const stale of [
-      { ...base, dailyCalls: 0 }, { ...base, reset: true },
+      { ...base, maxCandidates: 3 }, { ...base, reset: true },
       { ...base, timeoutMs: 6000, baseEpoch: 'previous' },
     ]) {
       const conflict = await post(stale)
@@ -2236,10 +2209,10 @@ for (const fallback of [undefined, 'same', 'any']) {
       assert.equal(conflict.json.configRevision, second.json.configRevision)
       assert.deepEqual(conflict.json.config, second.json.config)
     }
-    assert.equal((await post({ ...base, baseRevision: '0', dailyCalls: 0 })).code, 400)
-    assert.equal((await post({ ...base, baseRevision: second.json.configRevision, dailyCalls: 5 })).code, 200)
+    assert.equal((await post({ ...base, baseRevision: '0', maxCandidates: 3 })).code, 400)
+    assert.equal((await post({ ...base, baseRevision: second.json.configRevision, maxCandidates: 3 })).code, 200)
     const after = (await call(url)).json
-    assert.equal(after.config.dailyCalls, 5)
+    assert.equal(after.config.maxCandidates, 3)
     assert.equal((await post({ provider: 'a', model: 'b' })).code, 200)
     assert.equal((await post({ ...base, baseRevision: after.configRevision, model: 'c' })).code, 409)
   } finally { stop() }
@@ -2252,7 +2225,7 @@ for (const fallback of [undefined, 'same', 'any']) {
   const configFile = path.join(dir, 'config.json')
   const statsFile = path.join(dir, 'stats.json')
   const opts = { configFile, statsFile }
-  const config = JSON.stringify({ provider: 'chosen', model: 'private', dailyCalls: 2 })
+  const config = JSON.stringify({ provider: 'chosen', model: 'private', maxCandidates: 2 })
   fs.writeFileSync(configFile, config)
   fs.writeFileSync(statsFile, '{broken')
   const c = makeCtx({ providers: [{id:'other'}], models: {other:['fast']} })
@@ -2278,22 +2251,15 @@ for (const fallback of [undefined, 'same', 'any']) {
     assert.equal((await post('storage/retry', {action:'backup-reset',target:'config'})).code, 503)
     assert.equal(fs.readFileSync(configFile, 'utf8'), config)
     const partial = await retry()
-    assert.equal(partial.code, 503)
-    assert.equal(partial.json.error, 'STATS_READ_FAILED')
-    assert.equal((await post('stats/reset', {action:'reset'})).code, 503)
-    assert.equal((await send('受限额保护')).error, 'STATS_READ_FAILED')
+    assert.equal(partial.code, 200)
     assert.equal(c.prepareCalls.length, 0)
-    assert.equal(fs.readFileSync(statsFile,'utf8'), '{broken')
-    fs.writeFileSync(statsFile, JSON.stringify({ totals: { dispatched:1 } }))
-    assert.equal((await retry()).code, 200)
-    assert.equal(c.prepareCalls.length, 0)
-    assert.equal((await post('config', { baseRevision:locked.configRevision, baseEpoch:locked.settingsEpoch, dailyCalls:0 })).code, 409)
+    assert.equal((await post('config', { baseRevision:locked.configRevision, baseEpoch:locked.settingsEpoch, maxCandidates:3 })).code, 409)
     assert.equal((await send('重读后提问')).status, 'ready')
     assert.equal(c.calls[0].provider, 'chosen')
     assert.equal(c.calls[0].model, 'private')
-    assert.equal((await call('/composer-autocomplete/stats')).json.totals.dispatched, 2)
+    assert.equal((await call('/composer-autocomplete/stats')).json.totals.dispatched, 1)
     stop()
-    fs.writeFileSync(configFile, '{"dailyCalls":"damaged"}')
+    fs.writeFileSync(configFile, '{"timeoutMs":"damaged"}')
     stop = applyHost(c.ctx, opts)
     assert.equal((await retry()).code, 503)
     assert.equal((await post('storage/retry', {action:'backup-reset',target:'config'})).code, 200)

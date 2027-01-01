@@ -20,13 +20,6 @@ export function renderStats({
     h('span', { key: 'label', style: { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary, inherit)' } }, label),
     h('span', { key: 'value', style: { fontSize: '18px', lineHeight: '26px', fontWeight: 600, color: 'var(--dsw-alias-label-primary, inherit)', overflowWrap: 'anywhere' } }, value),
   )
-  const costText = (() => {
-    if (!activeBucket) return '—'
-    if (!liveStats.pricing || !liveStats.pricing.configured) return t('statsCostUnset')
-    const v = activeBucket.costPer1000
-    if (typeof v !== 'number' || !Number.isFinite(v)) return '—'
-    return String(liveStats.currency || '') + (v > 0 && v < 0.01 ? v.toFixed(6) : v.toFixed(4))
-  })()
   const mutedText = { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary, inherit)' }
   let statsContent
   if (!activeBucket) {
@@ -48,15 +41,13 @@ export function renderStats({
       const counts = [row.resolved, row.accepted, row.accepted, row.timingSamples]
       return rates.map((key, i) => pct(row[key]) + ' (' + counts[i] + ')')
     }
-    const charCost = row => row.costPer1000Chars == null ? '—' : liveStats.currency + row.costPer1000Chars
     const tableRow = (key, tag, cells) => h('tr', { key }, ...cells.map((value, i) =>
       h(tag, { key: i, style: { textAlign: i ? 'right' : 'left', padding: '4px 8px', whiteSpace: 'nowrap' } }, value)))
     statsContent = h(React.Fragment, null,
       q && h(React.Fragment, null,
         h('div', { className: 'dsh-ca-stats-grid', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(145px,1fr))', gap: 8 } },
           ...qualityValues(q).map((value, i) => statCell(rates[i], t(rates[i]), value)),
-          statCell('unknownQuality', t('unknownQuality'), String(q.unmeasured)),
-          statCell('charCost', t('charCost'), charCost(q))),
+          statCell('unknownQuality', t('unknownQuality'), String(q.unmeasured))),
         h('p', { style: mutedText }, t('qualityNote')),
         h('div', null, t('reasonTitle') + ' · ' + q.classified + ' / ' + q.predictions),
         h('p', { style: mutedText }, ['local', 'model', 'filtered', 'empty', 'truncated'].map((key, i) =>
@@ -67,9 +58,9 @@ export function renderStats({
           liveStats.modelsAtCapacity && h('p', { style: mutedText }, t('modelLimitHint')),
           h('div', { style: { overflowX: 'auto', fontSize: 12 } },
             h('table', null,
-              h('thead', null, tableRow('head', 'th', ['modelTitle', 'callCount', ...rates, 'statsLatency', 'charCost'].map(k => t(k)))),
+              h('thead', null, tableRow('head', 'th', ['modelTitle', 'callCount', ...rates, 'statsLatency'].map(k => t(k)))),
               h('tbody', null, ...liveStats.models.map(m => tableRow(m.key, 'td', [
-                m.label, m.dispatched, ...qualityValues(m.quality), fmtMs(m.avgLatencyMs), charCost(m.quality),
+                m.label, m.dispatched, ...qualityValues(m.quality), fmtMs(m.avgLatencyMs),
               ]))))))),
       h('details', { className: 'dsh-ca-usage' },
         h('summary', { style: { cursor: 'pointer', padding: '10px 0' } }, t('detailsTitle')),
@@ -81,13 +72,11 @@ export function renderStats({
           statCell('abstain', t('statsAbstain'), pct(activeBucket.abstainRate)),
           statCell('samples', t('samples'), activeBucket.resolved ?? '—'),
           statCell('adoption', t('adoption'), pct(activeBucket.adoptionRate)),
-          statCell('perAdoption', t('perAdoption'), activeBucket.costPerAdoption == null ? '—' : liveStats.currency + activeBucket.costPerAdoption),
           statCell('unchanged', t('statsUnchanged'), pct(activeBucket.unchangedRate)),
           statCell('edited', t('statsEdited'), pct(activeBucket.editedRate)),
           statCell('ignored', t('statsIgnored'), pct(activeBucket.ignoredRate)),
           statCell('latency', t('statsLatency'), fmtMs(activeBucket.avgLatencyMs)),
           statCell('saved', t('statsSaved'), (activeBucket.savedChars || 0) + t('statsSavedUnit')),
-          statCell('cost', t('statsCost'), costText),
           statCell('displayRate', t('displayRate'), pct(activeBucket.displayRate)),
           statCell('perThousand', t('perThousand'), String(activeBucket.callsPer1000Shown ?? '—')),
           statCell('shown', t('shown'), String(activeBucket.shown || 0)),
@@ -95,10 +84,6 @@ export function renderStats({
           statCell('unseen', t('unseen'), String(activeBucket.unseen || 0)),
           statCell('retained', t('retained'), activeBucket.shown ? (100 * activeBucket.displaySaved / activeBucket.shown).toFixed(1) : '—'),
           statCell('delay', t('displayDelay'), fmtMs(activeBucket.displayP50) + ' / ' + fmtMs(activeBucket.displayP95)),
-          statCell('coverage', t('coverage'), (activeBucket.pricedCalls || 0) + ' / ' + (activeBucket.dispatched || 0)),
-          statCell('partialCoverage', t('partialCoverage'), String(activeBucket.partialPricedCalls ?? '—')),
-          statCell('spend', t('spend'), activeBucket.spend == null ? '—' : liveStats.currency + activeBucket.spend),
-          statCell('displayCost', t('displayCost'), activeBucket.costPer1000Shown == null ? '—' : liveStats.currency + activeBucket.costPer1000Shown),
         ),
         h('div', { style: mutedText },
           t('statsOutcomeSuccess') + ' ' + (outcomes.PREDICTED || 0) + ' · ' +
@@ -124,7 +109,6 @@ export function renderStats({
             t('effectiveRate') + ' ' + pct(v.quality?.effectiveRate) + ' · ' +
             t('onTimeRate') + ' ' + pct(v.quality?.onTimeRate) + ' · ' +
             t('adoption') + ' ' + pct(v.adoptionRate) + ' · ' +
-            t('perAdoption') + ' ' + (v.costPerAdoption == null ? '—' : liveStats.currency + v.costPerAdoption) + ' · ' +
             t('statsPredictions') + ' ' + v.predictions + ' · ' +
             t('statsAbstain') + ' ' + pct(v.abstainRate) + ' · ' +
             t('statsUnchanged') + ' ' + pct(v.unchangedRate) + ' · ' +
@@ -137,7 +121,7 @@ export function renderStats({
       h('div', {
         style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap', borderTop: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.25))', marginTop: '12px', padding: '10px 0 12px' },
       },
-        h('span', { style: { ...mutedText, fontSize: '11px', lineHeight: '16px', flex: '1 1 240px', minWidth: 0 } }, t('statsCostHint')),
+        h('span', { style: { ...mutedText, fontSize: '11px', lineHeight: '16px', flex: '1 1 240px', minWidth: 0 } }, t('statsHint')),
         !liveStats?.storage?.readError && h('button', {
           type: 'button', className: 'dsh-ca-stats-reset',
           'data-armed': ui.resetArmed ? '1' : undefined,
@@ -175,6 +159,5 @@ export function renderStats({
     ),
     h('div', { className: 'dsh-ca-card dsh-ca-stats-card', style: SETTINGS_STYLE.card }, statsContent),
     ...(statsNotes.length ? [h('p', { key: 'stats-notes', className: 'dsh-ca-note', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-state-error-primary, #c0392b)' } }, statsNotes.join(' · '))] : []),
-    h('p', { className: 'dsh-ca-note', style: SETTINGS_STYLE.note }, t('statsHint')),
   )
 }

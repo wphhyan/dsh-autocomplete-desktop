@@ -262,17 +262,6 @@ test('language follows typed wording and intent survives language switches', asy
   assert.equal((await h.send("Don't delete this", 'OK', '直接删掉吧')).outcome, 'ABSTAIN')
 })
 
-test('daily dispatch cap is shared by concurrent sessions and includes attempts', async t => {
-  const h = await host(t)
-  await h.request('config', { dailyCalls: 1 })
-  await h.open('b')
-  await Promise.all(['a','b'].map(id => h.send('question', 'answer', 'Go on', id)))
-  assert.equal(h.inputs.length, 1)
-  const stats = (await h.request('stats')).today
-  assert.equal(stats.dispatched, 1)
-  assert.equal(stats.outcomes.ERROR, 1)
-})
-
 test('posted display receipts deduplicate, stale receipts do not count', async t => {
   const h = await host(t)
   const first = await h.send('问题', '答案')

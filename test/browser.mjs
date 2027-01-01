@@ -28,9 +28,7 @@ const dispose = apply({
       yield { type: 'finish', reason: { kind: 'stop' } }
     } }
   } },
-}, { provider: 'fixture', model: 'auto/fake', priceCacheFile: false, fxCacheFile: false,
-  priceSourceUrl: 'data:application/json,{"data":[]}',
-  fxSourceUrl: 'data:application/json,{"base":"USD","rates":{"CNY":7.2}}', configFile: false, statsFile: false, memory: false, contextTurns: 1 })
+}, { provider: 'fixture', model: 'auto/fake', configFile: false, statsFile: false, memory: false, contextTurns: 1 })
 const server = createServer((req, res) => {
   const handler = routes.get(req.url.split('?')[0])
   if (handler) return handler(req, res)
@@ -213,49 +211,28 @@ try {
     assert.equal(r.status(), status)
     return r.request().postDataJSON()
   }
-  const daily = a.locator('.dsh-ca-daily')
-  await daily.getByText('今日用量与已生效限额', { exact: false }).waitFor()
-  assert.ok((await daily.locator('.dsh-ca-dailyDispatched').innerText()).includes('不限'))
   // Native fetch must preserve explicit validators even with no-store.
   await a.waitForResponse(r => r.url().endsWith('/stats') && r.status() === 304)
-  const refreshed = a.waitForResponse('**/composer-autocomplete/fx?refresh=1')
-  await a.getByRole('button', { name: '刷新汇率' }).click()
-  assert.equal((await refreshed).status(), 200)
-  const price = a.locator('.dsh-ca-price-input')
-  const originalPrice = await price.inputValue()
-  await price.fill('')
-  assert.ok(await a.locator('.dsh-ca-pricing-save').isDisabled())
-  await price.fill(originalPrice)
-  const budget = a.locator('.dsh-ca-price-dailyBudget')
-  const originalBudget = await budget.inputValue()
-  const currencies = a.locator('.dsh-ca-currency-btn')
-  const from = await currencies.first().getAttribute('aria-checked') === 'true' ? 0 : 1
-  await budget.fill('1')
-  await currencies.nth(1 - from).click()
-  await a.locator('.dsh-ca-cfg-error').waitFor()
-  await budget.fill(originalBudget)
-  await currencies.nth(1 - from).click()
-  assert.equal(await currencies.nth(1 - from).getAttribute('aria-checked'), 'true')
-  await currencies.nth(from).click()
-  assert.equal(await price.inputValue(), originalPrice)
-  assert.equal(await budget.inputValue(), originalBudget)
+  const timeoutInput = a.locator('.dsh-ca-price-timeoutMs')
+  const originalTimeout = await timeoutInput.inputValue()
+  await timeoutInput.fill('')
+  assert.ok(await a.locator('.dsh-ca-limits-save').isDisabled())
+  await timeoutInput.fill(originalTimeout)
   await edit(b, 'timeoutMs', 5000)
-  await edit(a, 'dailyCalls', 20)
-  assert.ok((await daily.locator('.dsh-ca-dailyDispatched').innerText()).includes('不限'))
+  await edit(a, 'maxCandidates', 2)
   await save(a, '保存限制', 200)
-  await daily.locator('.dsh-ca-dailyDispatched').filter({ hasText: '/ 20' }).waitFor()
   const patch = await save(b, 'Save limits', 200)
   assert.equal(patch.timeoutMs, 5000)
-  assert.ok(!('dailyCalls' in patch))
-  assert.equal((await (await request('config')).json()).config.dailyCalls, 20)
-  await edit(b, 'dailyCalls', 40)
-  await edit(a, 'dailyCalls', 10)
+  assert.ok(!('maxCandidates' in patch))
+  assert.equal((await (await request('config')).json()).config.maxCandidates, 2)
+  await edit(b, 'maxCandidates', 3)
+  await edit(a, 'maxCandidates', 1)
   await save(a, '保存限制', 200)
   await save(b, 'Save limits', 409)
   await b.getByText('Another window changed', { exact: false }).waitFor()
-  assert.equal(await b.locator('.dsh-ca-price-dailyCalls').inputValue(), '40')
+  assert.equal(await b.locator('.dsh-ca-price-maxCandidates').inputValue(), '3')
   await save(b, 'Save limits', 200)
-  assert.equal((await (await request('config')).json()).config.dailyCalls, 40)
+  assert.equal((await (await request('config')).json()).config.maxCandidates, 3)
   assert.equal(calls, 3)
   console.log('Independent and conflicting settings edits passed.')
 
@@ -307,8 +284,8 @@ try {
   assert.equal((await stats()).quality.late, 1)
   await a.getByText('有效采纳率', { exact: true }).first().waitFor()
 
-  for (const group of ['general', 'model', 'billing', 'stats']) {
-    const index = ['general', 'model', 'billing', 'stats'].indexOf(group)
+  for (const group of ['general', 'model', 'stats']) {
+    const index = ['general', 'model', 'stats'].indexOf(group)
     await a.locator('.dsh-ca-page nav button').nth(index).click()
     assert.ok(await a.locator('.dsh-ca-' + group + '-group').evaluate(el => el === document.activeElement))
   }

@@ -1,9 +1,5 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
-import http from 'node:http'
 import { Readable } from 'node:stream'
 import { redactSecrets } from '../src/privacy.js'
 import { buildPredictionInput } from '../src/prompt.js'
@@ -14,7 +10,6 @@ import {
   STORED_EXCHANGE_CHARS,
   STORED_SESSION_CHARS,
 } from '../src/provenance.js'
-import { createPriceReference, matchReferencePrice, matchReferencePriceCandidates, modelNameTokens } from '../src/pricing.js'
 import { apply } from '../index.js'
 
 const S = {
@@ -42,7 +37,7 @@ function makeHost(overrides = {}, extraCfg = {}) {
     on(n, f) { handlers.set(n, f); return () => handlers.delete(n) },
     llm: overrides.llm || {},
   }
-  const dispose = apply(ctx, { configFile: false, statsFile: false, priceCacheFile: false, ...extraCfg })
+  const dispose = apply(ctx, { configFile: false, statsFile: false, ...extraCfg })
   async function call(route, { body, method = body !== undefined ? 'POST' : 'GET', headers = {} } = {}) {
     const req = Readable.from(body === undefined ? [] : [Buffer.from(typeof body === 'string' ? body : JSON.stringify(body))])
     req.method = method
@@ -55,7 +50,7 @@ function makeHost(overrides = {}, extraCfg = {}) {
   return { routes, handlers, calls, dispose, call }
 }
 
-test('redactSecrets masks API keys, tokens, JWTs, bearer and PEM blocks but keeps ordinary text', () => {
+test('redactSecrets masks API keys, tokens, JWTs, bearer, PEM blocks and URI passwords but keeps ordinary text', () => {
   const text = [
     '请帮我排查这个配置：api_key = "' + S.sk + '"',
     'token: ' + S.gh,
@@ -180,148 +175,6 @@ test('write routes reject cross-site origins and non-JSON content types; oversiz
   assert.equal((await host.call(p, { body: { enabled: true }, headers: { 'content-type': 'application/json; charset=utf-8', origin: 'http://127.0.0.1:1234' } })).code, 200)
   assert.equal((await host.call(p, { body: { enabled: true }, headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin', origin: 'http://localhost:1234' } })).code, 403)
   assert.equal((await host.call(p, { method: 'GET', headers: { origin: 'https://evil.example' } })).code, 405)
-})
-
-test('online reference pricing: fetch, cache, TTL refresh, offline fallback and match helper', async t => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ca-prices-'))
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const cacheFile = path.join(dir, 'prices.json')
-  let hits = 0
-  let failNext = false
-  const payload = {
-    data: [
-      { id: 'deepseek/deepseek-chat', name: 'DeepSeek: Chat', pricing: { prompt: '0.00000027', completion: '0.0000011', input_cache_read: '0.00000007' } },
-      { id: 'openai/gpt-4o-mini', name: 'OpenAI: GPT-4o-mini', pricing: { prompt: '0.00000015', completion: '0.0000006' } },
-      { id: 'broken/no-price', name: 'No price', pricing: {} },
-    ],
-  }
-  const server = http.createServer((req, res) => {
-    hits += 1
-    if (failNext) { res.writeHead(503); res.end('upstream down'); return }
-    res.writeHead(200, { 'content-type': 'application/json' })
-    res.end(JSON.stringify(payload))
-  })
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-  t.after(() => { server.close(); server.closeAllConnections?.() })
-  const sourceUrl = `http://127.0.0.1:${server.address().port}/models`
-
-  const ref = createPriceReference({ sourceUrl, cacheFile })
-  t.after(() => ref.dispose())
-  const r1 = await ref.getPrices()
-  assert.equal(r1.ok, true)
-  assert.equal(r1.stale, false)
-  assert.equal(r1.currency, 'USD')
-  assert.equal(r1.models.length, 2)
-  assert.equal(r1.models[0].prompt, 0.27)
-  assert.equal(r1.models[0].completion, 1.1)
-  assert.equal(r1.models[0].cacheRead, 0.07)
-  assert.equal(hits, 1)
-
-  await ref.getPrices()
-  assert.equal(hits, 1, 'fresh cache avoids network')
-  await ref.getPrices({ refresh: true })
-  assert.equal(hits, 2, 'refresh bypasses TTL')
-
-  failNext = true
-  const stale = await ref.getPrices({ refresh: true })
-  assert.equal(stale.ok, true)
-  assert.equal(stale.stale, true)
-  assert.equal(stale.error, 'PRICE_FETCH_FAILED')
-  assert.equal(stale.models.length, 2)
-  failNext = false
-
-  await ref.flush()
-  assert.ok(fs.existsSync(cacheFile), 'reference cache persisted')
-  assert.equal(fs.statSync(cacheFile).mode & 0o777, 0o600, 'cache file is 0600')
-  let networkUsed = false
-  const fromDisk = createPriceReference({ sourceUrl, cacheFile, fetchImpl: async () => { networkUsed = true; throw new Error('should not fetch') } })
-  t.after(() => fromDisk.dispose())
-  const r2 = await fromDisk.getPrices()
-  assert.equal(r2.models.length, 2)
-  assert.equal(networkUsed, false, 'fresh disk cache used without network')
-
-  const m = matchReferencePrice(r1.models, 'deepseek', 'deepseek-chat')
-  assert.equal(m.id, 'deepseek/deepseek-chat')
-  assert.equal(matchReferencePrice(r1.models, 'openai', 'gpt-4o-mini')?.completion, 0.6)
-  assert.equal(matchReferencePrice(r1.models, 'other', 'gpt-4o-mini')?.id, 'openai/gpt-4o-mini')
-  assert.equal(matchReferencePrice(r1.models, 'auto', 'auto'), null)
-  assert.equal(matchReferencePrice(r1.models, 'x', 'missing-model'), null)
-})
-
-test('reference price fuzzy matching tolerates routing prefixes, vendor names and date suffixes', () => {
-  const models = [
-    { id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek: DeepSeek V4.1 Flash', prompt: 0.3, completion: 0.6, cacheRead: 0.03 },
-    { id: 'deepseek/deepseek-v4.1', name: 'DeepSeek: DeepSeek V4.1', prompt: 0.4, completion: 0.8, cacheRead: 0.04 },
-    { id: 'openai/gpt-4o-mini', name: 'OpenAI: GPT-4o mini', prompt: 0.15, completion: 0.6, cacheRead: 0.075 },
-    { id: 'anthropic/claude-3.5-sonnet', name: 'Anthropic: Claude 3.5 Sonnet', prompt: 3, completion: 15, cacheRead: 0.3 },
-    { id: 'google/gemini-2.5-flash', name: 'Google: Gemini 2.5 Flash', prompt: 0.3, completion: 2.5, cacheRead: 0.075 },
-  ]
-  assert.deepEqual(modelNameTokens('magpie/auto/DeepSeek-V4.1-flash-1214'), ['magpie', 'deepseek', '4.1', 'flash'])
-  assert.deepEqual(modelNameTokens('auto DeepSeek-V4.1 flash'), ['deepseek', '4.1', 'flash'])
-  for (const query of [
-    'magpie/auto/deepseek-v4.1-flash',
-    'auto DeepSeek-V4.1 flash',
-    'DeepSeek-V4.1-flash-1214',
-    'openai/deepseek-v4.1-flash:free',
-  ]) {
-    const hits = matchReferencePriceCandidates(models, 'magpie', query)
-    assert.equal(hits[0]?.id, 'deepseek/deepseek-v4.1-flash', query + ' -> ' + hits.map(h => h.id).join(','))
-  }
-  const flash = matchReferencePriceCandidates(models, 'magpie', 'DeepSeek V4.1 flash 1214')
-  assert.deepEqual(flash.map(h => h.id).slice(0, 2), ['deepseek/deepseek-v4.1-flash', 'deepseek/deepseek-v4.1'])
-  assert.ok(flash[0].score > flash[1].score)
-  assert.equal(matchReferencePriceCandidates(models, 'magpie', 'deepseek v4.1 20250614')[0]?.id, 'deepseek/deepseek-v4.1')
-  assert.equal(matchReferencePriceCandidates(models, 'other', 'Claude 3-5 Sonnet')[0]?.id, 'anthropic/claude-3.5-sonnet')
-  const ambiguous = matchReferencePriceCandidates(models, 'auto', 'flash')
-  assert.ok(ambiguous.length >= 2)
-  assert.ok(ambiguous.every(h => h.id !== 'openai/gpt-4o-mini'))
-  assert.deepEqual(matchReferencePriceCandidates(models, 'auto', ''), [])
-  assert.deepEqual(matchReferencePriceCandidates(models, 'auto', '///'), [])
-  assert.deepEqual(modelNameTokens('深度求索 DeepSeek V4.1'), ['深度求索', 'deepseek', '4.1'])
-  assert.equal(matchReferencePriceCandidates(models, 'magpie', '深度求索 DeepSeek V4.1 flash')[0]?.id, 'deepseek/deepseek-v4.1-flash')
-})
-
-test('reference price matching reuses the cached catalog index without changing results', () => {
-  const models = [
-    { id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek: DeepSeek V4.1 Flash', prompt: 0.3, completion: 0.6 },
-    { id: 'deepseek/deepseek-v4.1', name: 'DeepSeek: DeepSeek V4.1', prompt: 0.4, completion: 0.8 },
-    { id: 'anthropic/claude-3.5-sonnet', name: 'Anthropic: Claude 3.5 Sonnet', prompt: 3, completion: 15 },
-  ]
-  const first = matchReferencePriceCandidates(models, 'magpie', 'DeepSeek V4.1 flash')
-  assert.deepEqual(matchReferencePriceCandidates(models, 'magpie', 'DeepSeek V4.1 flash'), first)
-  // A fresh array with the same content yields the same ranking (index is per array, no shared state).
-  const copy = models.map(m => ({ ...m }))
-  assert.deepEqual(matchReferencePriceCandidates(copy, 'magpie', 'DeepSeek V4.1 flash'), first)
-  // Provider bonus still applies when the cached index is reused for another query.
-  assert.equal(matchReferencePriceCandidates(models, 'anthropic', 'Claude 3.5 sonnet')[0]?.id, 'anthropic/claude-3.5-sonnet')
-  // Invalid entries stay ignored and do not poison the cached index.
-  const withJunk = [...models, null, {}, { id: '' }, { id: 'no-name' }]
-  assert.deepEqual(matchReferencePriceCandidates(withJunk, 'magpie', 'DeepSeek V4.1 flash').map(h => h.id), first.map(h => h.id))
-})
-
-test('/composer-autocomplete/prices route serves online reference prices with HTTP status', async t => {
-  const server = http.createServer((req, res) => {
-    res.writeHead(200, { 'content-type': 'application/json' })
-    res.end(JSON.stringify({ data: [{ id: 'x/y', name: 'X Y', pricing: { prompt: '0.000001', completion: '0.000002' } }] }))
-  })
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-  t.after(() => { server.close(); server.closeAllConnections?.() })
-  const sourceUrl = `http://127.0.0.1:${server.address().port}/models`
-  const host = makeHost({}, { priceSourceUrl: sourceUrl })
-  t.after(host.dispose)
-  const { code, json } = await host.call('/composer-autocomplete/prices')
-  assert.equal(code, 200)
-  assert.equal(json.ok, true)
-  assert.equal(json.sourceUrl, sourceUrl)
-  assert.equal(json.models[0].id, 'x/y')
-  assert.equal(json.models[0].prompt, 1)
-  const matched = await host.call('/composer-autocomplete/prices/match?q=' + encodeURIComponent('auto X-Y-1214') + '&provider=magpie')
-  assert.equal(matched.code, 200)
-  assert.equal(matched.json.ok, true)
-  assert.equal(matched.json.candidates[0].id, 'x/y')
-  assert.deepEqual(matched.json.keywords, ['x', 'y'])
-  assert.equal((await host.call('/composer-autocomplete/prices/match?q=')).code, 400)
-  assert.equal((await host.call('/composer-autocomplete/prices/match?q=' + 'a'.repeat(201))).code, 400)
 })
 
 test('redaction survives a credential split across accepted and typed spans in recent and older turns', () => {

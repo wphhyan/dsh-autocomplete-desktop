@@ -1,7 +1,6 @@
 // Real host routes with two independent client modules, synthetic editor and transport.
 // No browser, filesystem data, network or model required.
 import assert from 'node:assert/strict'
-import http from 'node:http'
 import { readFileSync } from 'node:fs'
 import { findNodes, flatText } from './helpers/tree.mjs'
 import { Readable } from 'node:stream'
@@ -14,25 +13,6 @@ const api = '/composer-autocomplete'
 const routes = new Map()
 const writes = []
 let calls = 0
-const priceCatalog = [
-  { id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek: DeepSeek V4.1 Flash', pricing: { prompt: '0.0000003', completion: '0.0000006', input_cache_read: '0.00000003' } },
-  { id: 'deepseek/deepseek-v4.1', name: 'DeepSeek: DeepSeek V4.1', pricing: { prompt: '0.0000004', completion: '0.0000008' } },
-  { id: 'openai/gpt-4o-mini', name: 'OpenAI: GPT-4o mini', pricing: { prompt: '0.00000015', completion: '0.0000006' } },
-]
-const priceServer = http.createServer((req, res) => {
-  res.writeHead(200, { 'content-type': 'application/json' })
-  res.end(JSON.stringify({ data: priceCatalog }))
-})
-await new Promise(resolve => priceServer.listen(0, '127.0.0.1', resolve))
-priceServer.unref()
-const priceSourceUrl = `http://127.0.0.1:${priceServer.address().port}/models`
-const fxServer = http.createServer((req, res) => {
-  res.writeHead(200, { 'content-type': 'application/json' })
-  res.end(JSON.stringify({ result: 'success', base_code: 'USD', rates: { CNY: 7.5 }, time_last_update_unix: 1700000000 }))
-})
-await new Promise(resolve => fxServer.listen(0, '127.0.0.1', resolve))
-fxServer.unref()
-const fxSourceUrl = `http://127.0.0.1:${fxServer.address().port}/latest/USD`
 function startHost() {
   return apply({
     logger: { info() {}, warn() {} },
@@ -55,7 +35,7 @@ function startHost() {
         } }
       },
     },
-  }, { provider: 'fake', model: 'test', configFile: false, statsFile: false, priceCacheFile: false, priceSourceUrl, fxCacheFile: false, fxSourceUrl })
+  }, { provider: 'fake', model: 'test', configFile: false, statsFile: false })
 }
 async function dispatch(url, init = {}) {
   const path = url.split('?')[0]
@@ -332,13 +312,6 @@ await settle()
 const healthy = stats.changes.at(-1)
 assert.ok(healthy.data.today)
 assert.equal(healthy.error, '')
-// Wait for initial mount-time loopback fetches (/fx, /prices/match, /models)
-// to finish before verifying that an unchanged refresh emits no config updates.
-for (let i = 0; i < 200; i++) {
-  const cfg = stats.config()
-  if (cfg.loaded && !cfg.modelsLoading && !cfg.fxLoading && !cfg.refSearching && cfg.fxFetchedAt > 0 && cfg.refFetchedAt > 0) break
-  await new Promise(resolve => setTimeout(resolve, 10))
-}
 const before = stats.configChanges()
 stats.validated.length = 0
 stats.refresh()
@@ -447,7 +420,7 @@ const enabledKey = 'dsh-composer-autocomplete:enabled'
   stopHost()
 }
 
-// Split edits from two open forms merge without resetting limits or prices.
+// Split edits from two open forms merge without resetting runtime limits.
 // A stale edit to the same field needs a second explicit save.
 {
   storage.clear()
@@ -462,43 +435,31 @@ const enabledKey = 'dsh-composer-autocomplete:enabled'
   const lastConfigPost = view => view.posts.filter(p => p.endpoint === '/config').at(-1).body
   await settle()
   const start = await route(api + '/config')
-  edit(left, 'dailyCalls', 20)
-  edit(left, 'dailyBudget', 1)
+  edit(left, 'maxCandidates', 2)
   await save(left)
   edit(right, 'timeoutMs', 5000)
   await save(right)
   assert.deepEqual(lastConfigPost(right), { timeoutMs: 5000, baseRevision: 0, baseEpoch: start.settingsEpoch })
   const merged = await route(api + '/config')
-  assert.equal(merged.config.dailyCalls, 20)
-  assert.equal(merged.config.dailyBudget, 1)
+  assert.equal(merged.config.maxCandidates, 2)
   assert.equal(merged.config.timeoutMs, 5000)
-  assert.equal(right.field('dailyCalls').value, '20')
-  assert.equal(right.field('dailyBudget').value, '1')
+  assert.equal(right.field('maxCandidates').value, '2')
   syncLeft.refresh()
   await settle()
   assert.equal(left.field('timeoutMs').value, '5000')
 
-  edit(right, 'input', 3)
-  edit(right, 'dailyCalls', 40)
-  edit(left, 'output', 8)
-  edit(left, 'dailyCalls', 10)
-  await save(left, 'pricingSave')
+  edit(right, 'maxCandidates', 3)
+  edit(left, 'maxCandidates', 1)
   await save(left)
   syncRight.refresh()
   await settle()
-  assert.equal(right.field('output').value, '8')
-  assert.equal(right.field('input').value, '3')
-  assert.equal(right.field('dailyCalls').value, '40')
-  await save(right, 'pricingSave')
-  const { baseEpoch, baseRevision, ...prices } = lastConfigPost(right)
-  assert.deepEqual(prices, { priceInputPerM: 3 })
-  assert.equal((await route(api + '/config')).config.priceOutputPerM, 8)
+  assert.equal(right.field('maxCandidates').value, '3')
   await save(right)
-  assert.equal((await route(api + '/config')).config.dailyCalls, 10)
-  assert.equal(right.field('dailyCalls').value, '40')
+  assert.equal((await route(api + '/config')).config.maxCandidates, 1)
+  assert.equal(right.field('maxCandidates').value, '3')
   assert.ok(right.hasText('CONFIG_CONFLICT'))
   await save(right)
-  assert.equal((await route(api + '/config')).config.dailyCalls, 40)
+  assert.equal((await route(api + '/config')).config.maxCandidates, 3)
   assert.ok(!right.hasText('CONFIG_CONFLICT'))
 
   // A GET started before a successful save must not roll it back on return.
@@ -538,68 +499,6 @@ const enabledKey = 'dsh-composer-autocomplete:enabled'
   view.select('dsh-ca-effort-select').onChange({ target: { value: 'low' } })
   await settle()
   assert.equal((await route(api + '/config')).config.reasoningEffort, 'low')
-  view.close()
-  stopHost()
-}
-
-// Online reference prices: free-text fuzzy search, candidate picking and manual fallback.
-{
-  storage.clear()
-  storage.set(enabledKey, '1')
-  stopHost = startHost()
-  const view = openWindow('a')
-  view.stats()
-  const waitFor = async (predicate) => {
-    for (let i = 0; i < 150; i++) {
-      if (predicate()) return true
-      await new Promise(resolve => setTimeout(resolve, 10))
-    }
-    return false
-  }
-  // The configured route (fake/test) has no public price: manual fallback text.
-  assert.ok(await waitFor(() => view.text('dsh-ca-ref-value').includes('refPriceNoMatch')), 'no-match hint shown: ' + view.text('dsh-ca-ref-value'))
-  assert.equal(view.byClass('dsh-ca-ref-query').value, 'fake/test')
-  // Free-text query with routing/date noise finds fuzzy candidates.
-  view.byClass('dsh-ca-ref-query').onChange({ target: { value: 'auto DeepSeek-V4.1 flash 1214' } })
-  assert.equal(view.candidates().length, 0, 'typing is debounced before issuing the search')
-  assert.equal(view.hasDebounce(), true)
-  view.debounce()
-  assert.ok(await waitFor(() => view.candidates().length >= 2), 'fuzzy candidates rendered')
-  const cands = view.candidates()
-  assert.equal(cands[0]['aria-checked'], true)
-  const firstText = view.text('dsh-ca-ref-value')
-  assert.ok(firstText.includes('deepseek/deepseek-v4.1-flash'), firstText)
-  assert.ok(firstText.includes('$0.3') && firstText.includes('$0.6'), firstText)
-  // Pick the second candidate explicitly.
-  cands[1].onClick()
-  assert.ok(view.text('dsh-ca-ref-value').includes('deepseek/deepseek-v4.1'))
-  assert.ok(view.text('dsh-ca-ref-value').includes('$0.4'))
-  // Apply the selected candidate into the editable general price drafts in the active currency (¥ at fx=7.5: 0.4*7.5=3, 0.8*7.5=6).
-  view.byClass('dsh-ca-ref-apply').onClick()
-  assert.equal(view.field('input').value, '3')
-  assert.equal(view.field('output').value, '6')
-  assert.equal(view.action('¥')['aria-checked'], true)
-  assert.equal(view.action('$')['aria-checked'], false)
-  // Switching to dollar converts the drafts at the live rate from /fx (3/7.5=0.4, 6/7.5=0.8).
-  view.action('$').onClick()
-  assert.ok(await waitFor(() => view.field('input').value === '0.4' && view.field('output').value === '0.8'), 'dollar conversion applied')
-  assert.equal(view.action('$')['aria-checked'], true)
-  assert.match(view.text('dsh-ca-fx-info'), /fxRateLabel: 1 USD = 7\.5 CNY/)
-  view.action('¥').onClick()
-  assert.ok(await waitFor(() => view.field('input').value === '3' && view.field('output').value === '6'), 'yuan conversion restored')
-  assert.equal(view.action('¥')['aria-checked'], true)
-  // No match keeps the price inputs editable and explains manual entry.
-  view.byClass('dsh-ca-ref-query').onChange({ target: { value: 'zzz-no-such-model' } })
-  view.debounce()
-  assert.ok(await waitFor(() => view.text('dsh-ca-ref-value').includes('refPriceNoMatch')), 'manual hint after no match')
-  assert.equal(view.candidates().length, 0)
-  assert.equal(view.field('input').value, '3')
-  // Enter searches immediately and cancels the pending debounce timer.
-  view.byClass('dsh-ca-ref-query').onChange({ target: { value: 'auto DeepSeek-V4.1 flash 1214' } })
-  assert.equal(view.hasDebounce(), true)
-  view.byClass('dsh-ca-ref-query').onKeyDown({ key: 'Enter', preventDefault() {} })
-  assert.equal(view.hasDebounce(), false, 'Enter cancels the pending debounce')
-  assert.ok(await waitFor(() => view.candidates().length >= 2), 'Enter searches immediately')
   view.close()
   stopHost()
 }

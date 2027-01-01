@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { ZH, EN } from '../client/locale.js'
 import {
   CONTEXT_TURNS_DEFAULT,
@@ -18,6 +20,7 @@ import { clampContextTurns, isValidContextTurns } from '../src/provenance.js'
 const read = name => fs.readFileSync(new URL('../' + name, import.meta.url), 'utf8')
 const client = read('client.js')
 const host = read('index.js')
+const predictor = read('src/predictor.js')
 const stats = read('src/stats.js')
 const config = read('src/config.js')
 
@@ -34,7 +37,7 @@ function intConst(source, name) {
 }
 
 test('settings navigation and disclosure labels exist in both locales', () => {
-  for (const key of ['settingsGroup', 'modelGroup', 'billingGroup', 'qualityNav', 'jumpNav', 'detailsTitle', 'statsVariants']) {
+  for (const key of ['settingsGroup', 'modelGroup', 'qualityNav', 'jumpNav', 'detailsTitle', 'statsVariants']) {
     assert.ok(ZH[key] && EN[key], key)
   }
 })
@@ -96,20 +99,19 @@ test('prediction error codes match between host producers, contract and client',
   for (const code of PREDICTION_ERROR_CODES) {
     assert.ok(ZH[code] && EN[code], 'missing locale strings for ' + code)
   }
-  // Literal codes passed to fail(...) in the host must be declared in the contract.
-  const failCodes = [...host.matchAll(/\bfail\(([^)]*)\)/g)]
+  // Literal codes passed to fail(...) in predictor must be declared in the contract.
+  const failCodes = [...predictor.matchAll(/\bfail\(([^)]*)\)/g)]
     .flatMap(m => [...m[1].matchAll(/'([A-Z_]+)'/g)].map(x => x[1]))
   assert.ok(failCodes.includes('TIMEOUT') && failCodes.includes('LLM_UNAVAILABLE') && failCodes.includes('NO_SESSION_MODEL'))
   assert.ok(failCodes.includes('NO_MODEL') && failCodes.includes('NO_RESULT'))
   for (const code of failCodes) assert.ok(PREDICTION_ERROR_CODES.includes(code), 'fail code not in contract: ' + code)
-  // Stats reserve codes and read-error codes come from the same set.
-  const statsCodes = [...stats.matchAll(/error: '([A-Z_]+)'/g)].map(m => m[1])
+  // Read-error codes come from the same set.
   const readCodes = [...(config + stats).matchAll(/readError = '([A-Z_]+)'/g)].map(m => m[1])
-  for (const code of [...statsCodes, ...readCodes]) {
+  for (const code of readCodes) {
     assert.ok(PREDICTION_ERROR_CODES.includes(code), 'producer code not in contract: ' + code)
   }
-  // Provider error categories mapped by the host.
-  const providerFn = host.slice(host.indexOf('function providerErrorCode'), host.indexOf('function errorFields'))
+  // Provider error categories mapped by the predictor.
+  const providerFn = predictor.slice(predictor.indexOf('export function providerErrorCode'), predictor.indexOf('export function errorFields'))
   const providerCodes = [...providerFn.matchAll(/return '([A-Z_]+)'/g)].map(m => m[1])
   assert.ok(providerCodes.length >= 5)
   for (const code of providerCodes) assert.ok(PREDICTION_ERROR_CODES.includes(code), 'provider code not in contract: ' + code)
@@ -126,26 +128,36 @@ test('market screenshot manifest lists existing assets and stays out of the npm 
   assert.ok(!pkg.files.some(pattern => /screenshot/i.test(pattern)), 'screenshots are repo/market assets, not npm payload')
 })
 
-test('daily estimates distinguish unknown, sub-cent, partial, over-budget and unavailable data', async () => {
-  const { renderDailyUsage } = await import('../client/billing.js')
-  const h = (_, props, ...children) => children.filter(x => typeof x !== 'boolean').join('')
-  const stats = {
-    today: { dispatched: 2, pricedCalls: 1, partialPricedCalls: 1, date: '2026-12-29' },
-    currency: '$', dailyLimits: { calls: 0, budget: 0.0000001, spend: 0.0000002 },
-    persistent: false,
-  }
-  for (const dict of [ZH, EN]) {
-    const view = (error = '') => renderDailyUsage(h, k => dict[k], stats, error, {})
-    const text = view()
-    for (const key of ['incompletePricing', 'noLimit', 'limitReached', 'dailyTemporary', 'partialCoverage']) {
-      assert.ok(dict[key] && text.includes(dict[key]), key)
-    }
-    assert.ok(text.includes('$0.0000002 / $0.0000001'))
-    assert.equal(view('statsRequestError'), dict.dailyUnavailable)
-    assert.equal(renderDailyUsage(h, k => dict[k], { ...stats, dailyLimits: null }, '', {}), dict.dailyUnavailable)
-    const unknown = { ...stats, dailyLimits: { calls: 2, budget: 0, spend: null } }
-    assert.ok(renderDailyUsage(h, k => dict[k], unknown, '', {}).includes('— / ' + dict.noLimit))
-  }
+test('legacy billing fields in saved config.json and stats.json are silently ignored on upgrade', async t => {
+  const { createConfigStore } = await import('../src/config.js')
+  const { createStatsStore } = await import('../src/stats.js')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-legacy-upgrade-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const configFile = path.join(dir, 'config.json')
+  const statsFile = path.join(dir, 'stats.json')
+  fs.writeFileSync(configFile, JSON.stringify({
+    version: 1, provider: 'deepseek', model: 'deepseek-chat', timeoutMs: 8000, maxCandidates: 2,
+    priceInputPerM: 2, priceOutputPerM: 8, priceCacheReadPerM: 0.5, currency: '¥', baseCurrency: '¥',
+    unitsPerBase: 1, rates: { '["deepseek","deepseek-chat"]': [2, 8, 0.5] }, dailyCalls: 100, dailyBudget: 5,
+  }))
+  fs.writeFileSync(statsFile, JSON.stringify({
+    version: 1, updatedAt: Date.now(),
+    totals: { predictions: 3, dispatched: 3, pricedCalls: 3, partialPricedCalls: 0, spend: 0.012, inputTokens: 1000 },
+    days: { '2026-12-31': { predictions: 3, dispatched: 3, spend: 0.012 } },
+    variants: {}, models: {},
+  }))
+  const cfg = createConfigStore({ configFile }, { warn() {} })
+  assert.equal(cfg.readError, null)
+  assert.equal(cfg.current.provider, 'deepseek')
+  assert.equal(cfg.current.model, 'deepseek-chat')
+  assert.equal(cfg.current.timeoutMs, 8000)
+  assert.equal(cfg.current.maxCandidates, 2)
+  assert.equal('currency' in cfg.current, false)
+  assert.equal('dailyBudget' in cfg.current, false)
+  const st = createStatsStore({ statsFile }, { isDisposed: () => false, warn() {} })
+  assert.equal(st.readError, null)
+  assert.equal(st.summary().totals.predictions, 3)
+  assert.equal(st.summary().totals.tokens.input, 1000)
 })
 
 test('view revision changes for every new statistic even within a clock tick', async t => {
@@ -154,9 +166,7 @@ test('view revision changes for every new statistic even within a clock tick', a
   let now = new Date(2026, 10, 18, 12).getTime()
   Date.now = () => now
   t.after(() => { Date.now = clock })
-  const store = createStatsStore({ statsFile: false }, {
-    getPricing: () => ({ rates: {} }), isDisposed: () => false, warn() {},
-  })
+  const store = createStatsStore({ statsFile: false }, { isDisposed: () => false, warn() {} })
   const key = () => JSON.stringify(store.snapshotKey())
   const before = key()
   const ticket = store.reserve('turns=1;memory=off;prompt=V2.7', { provider: 'p', model: 'm' })
