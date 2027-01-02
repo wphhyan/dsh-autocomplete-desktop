@@ -54,8 +54,9 @@ export function makeSettings({
 
     // A real, visible pill switch: track + thumb + state word, all as
     // elements with inline styles so nothing depends on CSS pseudo-elements.
-    const switchButton = (checked, label, onClick, disabled = false) => h('button', {
-      type: 'button', role: 'switch', 'aria-checked': checked, 'aria-label': label + '：' + (checked ? t('switchOn') : t('switchOff')),
+    const switchButton = (checked, label, onClick, disabled = false, stateText = null, busy = false) => h('button', {
+      type: 'button', role: 'switch', 'aria-checked': checked, 'aria-label': label + '：' + (stateText ?? (checked ? t('switchOn') : t('switchOff'))),
+      ...(busy ? { 'aria-busy': true } : null),
       className: 'dsh-ca-switch', onClick, disabled, style: SETTINGS_STYLE.switch,
     },
       h('span', {
@@ -76,7 +77,7 @@ export function makeSettings({
           },
         }),
       ),
-      h('span', { key: 'state', className: 'dsh-ca-switch-state', style: SETTINGS_STYLE.state }, checked ? t('switchOn') : t('switchOff')),
+      h('span', { key: 'state', className: 'dsh-ca-switch-state', style: SETTINGS_STYLE.state }, stateText ?? (checked ? t('switchOn') : t('switchOff'))),
     )
 
     const turnsControl = h('div', {
@@ -318,7 +319,9 @@ export function makeSettings({
           row(t('settingsOpenLabel'), t('settingsOpenDesc'), switchButton(current.openSession !== false, t('settingsOpenLabel'), () => setPref('openSession', !(getPrefs().openSession !== false))), false),
           row(t('settingsTurnsLabel'), t('settingsTurnsDesc'), turnsControl, false),
           row(t('settingsMemoryLabel'), t('settingsMemoryDesc'), switchButton(current.memory === true, t('settingsMemoryLabel'), () => setPref('memory', getPrefs().memory !== true)), false),
-          row(t('redactSecretsLabel'), t('redactSecretsDesc'), !cfgUi.loaded ? h('button', { role: 'switch', disabled: true, 'aria-label': t('redactionUnknown') }, t('redactionUnknown')) : switchButton(cfgUi.redactSecrets !== false, t('redactSecretsLabel'), () => saveRuntimeConfig({ redactSecrets: cfgUi.redactSecrets === false })), false),
+          row(t('redactSecretsLabel'), t('redactSecretsDesc'), !cfgUi.loaded
+            ? switchButton(false, t('redactSecretsLabel'), () => {}, true, t('redactionUnknown'), !cfgUi.error)
+            : switchButton(cfgUi.redactSecrets !== false, t('redactSecretsLabel'), () => saveRuntimeConfig({ redactSecrets: cfgUi.redactSecrets === false })), false),
           row(t('personalization'), t('personalizationHint'),
             switchButton(Boolean(cfgUi.personalization), t('personalization'),
               () => saveRuntimeConfig({ personalization: !getConfigUi().personalization }),

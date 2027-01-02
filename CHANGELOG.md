@@ -2,6 +2,23 @@
 
 本项目基于 [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)（`v0.8.3`，MITNC-1.0）维护演进。
 
+## [2.4.8]
+
+本版修复发布工作流与脱敏边界问题，补齐设置页无障碍细节，并新增真实浏览器回归断言。
+
+### 修复与安全
+
+- **脱敏补全环境变量式凭据与含 `@` 的 URI 口令**：严格键规则支持带 `_` / `-` 前缀的 `*_TOKEN`、`*_SECRET`，并补充 `SIGNING_KEY`、`ENCRYPTION_KEY`、`MASTER_KEY`；URI 口令允许包含 `@`，同时排除引号、括号、逗号、分号等边界，避免跨标点误吞邮箱或参数；裸 `token` / `secret` 保持 12 字符门槛，减少 `token: disabled` 这类短词误伤。
+- **修复发布工作流标签祖先校验**：移除会破坏完整历史的 `--depth=1` 浅抓取，改为显式更新 `origin/main` 后校验祖先关系，避免非 main 最新提交的标签发布失败。
+- **收紧手动发布与并发**：`workflow_dispatch` 仅允许从 `main` 或 `v*` 标签触发；发布并发组改为固定 `npm-publish`，避免跨标签并行发布。
+- **发布幂等与打包门禁**：已发布版本自动跳过 `npm publish` 以便重跑创建 Release；发布前执行 `npm run test:package` 并清理临时 `node_modules`；CI 顶层声明 `contents: read`；打包测试禁止生命周期钩子以及截图、`screenshots.json`、`.github/` 进入 npm 包。
+
+### 优化与无障碍
+
+- **设置页 reduced-motion 生效**：将开关与分段控件的 `transition` 从内联样式移入 CSS，使 `prefers-reduced-motion: reduce` 真正禁用动画。
+- **脱敏开关加载态**：配置读取中或读取失败时复用统一开关组件，保留 `role="switch"`、`aria-checked` 与样式；`aria-busy` 仅在真正加载中设置。
+- **真实浏览器回归**：`test/browser.mjs` 新增 900 / 600 / 380px 宽度下设置行控件右对齐与无横向溢出断言，以及 reduced-motion 下 `transitionDuration` 为 `0s` 的断言。
+
 ## [2.4.7]
 
 本版接入 GitHub Actions + npm OIDC Trusted Publishing 自动发包工作流，并补充项目发布说明文档。

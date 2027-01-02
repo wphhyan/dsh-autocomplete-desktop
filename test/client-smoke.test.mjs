@@ -235,7 +235,7 @@ assert.equal(typeof bundleOut.tree.type, 'function', 'bundle config renders the 
 const bundleInner = render(bundleOut.tree.type, bundleOut.tree.props || {})
 const bundleSwitches = findSwitches(bundleInner.tree)
 assert.equal(bundleSwitches.length, 6, 'bundle page exposes all six switches directly')
-assert.deepEqual(bundleSwitches.map((b) => b.props['aria-checked']), [true, true, true, true, undefined, false])
+assert.deepEqual(bundleSwitches.map((b) => b.props['aria-checked']), [true, true, true, true, false, false])
 assert.equal(findRadios(bundleInner.tree).length, 5, 'bundle page also exposes the 1–5 context-round selector')
 assert.ok(flatText(bundleInner.tree).includes('settingsTitle'))
 assert.ok(flatText(bundleInner.tree).includes('settingsOpenLabel'), 'third option labels the open-session prediction')
@@ -619,11 +619,13 @@ assert.equal(findNodes(errButton, (n) => n.props?.className === 'dsh-ca-toggle-i
   const failedLoad = render(settingsReg.component, {}).tree
   assert.match(flatText(failedLoad), /:configLoadError/)
   assert.ok(findSwitches(failedLoad)[4].props.disabled)
+  assert.equal(findSwitches(failedLoad)[4].props['aria-busy'], undefined, 'failed read is not announced as busy')
   assert.match(flatText(failedLoad), /:redactionUnknown/)
   assert.doesNotMatch(flatText(failedLoad), /PRIVATE_CONFIG_READ/)
   const retry = findNodes(failedLoad, n => n.type === 'button' && flatText(n).includes(':retryConfig'))[0]
   const reading = retry.props.onClick()
   const pending = render(settingsReg.component, {}).tree
+  assert.equal(findSwitches(pending)[4].props['aria-busy'], true, 'retrying config read announces busy')
   const pendingFields = findNodes(pending, n => n.type === 'select' || n.type === 'input' || n.props?.className?.includes('dsh-ca-limits-save'))
   assert.ok(pendingFields.length >= 6 && pendingFields.every(n => n.props.disabled))
   await reading

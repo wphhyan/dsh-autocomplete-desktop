@@ -12,7 +12,7 @@ on:
         default: ''
 
 concurrency:
-  group: npm-publish-${{ github.ref }}
+  group: npm-publish
   cancel-in-progress: false
 
 jobs:
@@ -51,16 +51,30 @@ jobs:
             echo "::error::Git tag (${GITHUB_REF_NAME}) does not match package.json version (${PKG_VERSION})"
             exit 1
           fi
-          git fetch --depth=1 origin main
+          git fetch origin +refs/heads/main:refs/remotes/origin/main --no-tags
           if ! git merge-base --is-ancestor HEAD origin/main; then
             echo "::error::Tagged commit is not on origin/main; refusing to publish"
             exit 1
           fi
 
+      - name: Verify manual publish ref
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          case "${GITHUB_REF}" in
+            refs/heads/main|refs/tags/v*) ;;
+            *) echo "::error::Manual publish must run from refs/heads/main or a v* tag; got ${GITHUB_REF}"; exit 1 ;;
+          esac
+
       - name: Run checks and tests
         run: |
           npm run check
           npm test
+
+      - name: Check npm tarball and DSH compatibility
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts semver@7.8.6 yaml@2.9.1
+          npm run test:package
+          rm -rf node_modules
 
       - name: Preview package contents
         run: npm pack --dry-run
@@ -69,6 +83,7 @@ jobs:
         env:
           INPUT_DIST_TAG: ${{ inputs.dist_tag }}
         run: |
+          PKG_NAME="$(node -p "JSON.parse(require('node:fs').readFileSync('package.json', 'utf8')).name")"
           PKG_VERSION="$(node -p "JSON.parse(require('node:fs').readFileSync('package.json', 'utf8')).version")"
           DIST_TAG="${INPUT_DIST_TAG}"
           if [ -z "${DIST_TAG}" ]; then
@@ -78,8 +93,12 @@ jobs:
               DIST_TAG="latest"
             fi
           fi
-          echo "Publishing version ${PKG_VERSION} with dist-tag '${DIST_TAG}'..."
-          npm publish --provenance --access public --tag "${DIST_TAG}"
+          if npm view "${PKG_NAME}@${PKG_VERSION}" version >/dev/null 2>&1; then
+            echo "${PKG_NAME}@${PKG_VERSION} is already published; skipping npm publish."
+          else
+            echo "Publishing version ${PKG_VERSION} with dist-tag '${DIST_TAG}'..."
+            npm publish --provenance --access public --tag "${DIST_TAG}"
+          fi
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')

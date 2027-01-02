@@ -104,6 +104,10 @@ async function checkPackage(dir) {
     assert.deepEqual(Object.keys(manifest[field] ?? {}), [], `unexpected runtime ${field}`)
   }
   assert.ok(!pack.files.some(({ path }) => /^(?:node_modules|test|scripts|client)\//.test(path)), 'bundled dependencies or tests')
+  for (const hook of ['preinstall', 'install', 'postinstall', 'prepare', 'prepack', 'postpack', 'prepublishOnly', 'publish', 'postpublish', 'preversion', 'version', 'postversion']) {
+    assert.equal(manifest.scripts?.[hook], undefined, `unexpected npm lifecycle hook ${hook}`)
+  }
+  assert.ok(!pack.files.some(({ path }) => path.startsWith('assets/screenshot-') || path === 'screenshots.json' || path.startsWith('.github/')), 'screenshots and workflow files stay out of the npm package')
   checkEngines(manifest.engines.dsh)
 
   // Exercise Node's export map from inside the extracted package, including

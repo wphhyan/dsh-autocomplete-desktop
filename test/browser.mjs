@@ -386,6 +386,38 @@ try {
   await exportBtn.filter({ hasText: '已导出统计 JSON' }).waitFor()
   console.log('Stats export button passed.')
 
+  // Settings controls stay right-aligned across widths, and reduced motion
+  // disables transitions even for the switch parts styled inline.
+  await a.evaluate(() => document.querySelectorAll('.dsh-ca-page details').forEach(d => { d.open = true }))
+  for (const width of [900, 600, 380]) {
+    await a.setViewportSize({ width, height: 1400 })
+    await a.waitForTimeout(50)
+    const layout = await a.evaluate(() => {
+      const rows = [...document.querySelectorAll('.dsh-ca-row')]
+      const bad = []
+      for (const row of rows) {
+        const ctrl = row.querySelector('.dsh-ca-row-control')
+        const rr = row.getBoundingClientRect()
+        const cr = ctrl?.getBoundingClientRect()
+        if (!cr || Math.abs(rr.right - cr.right) > 1 || cr.left < rr.left - 1) {
+          bad.push({ title: row.querySelector('.dsh-ca-row-title')?.textContent, rowRight: rr.right, ctrlRight: cr?.right, rowLeft: rr.left, ctrlLeft: cr?.left })
+        }
+      }
+      const page = document.querySelector('.dsh-ca-page')
+      return { rows: rows.length, bad, overflow: page.scrollWidth - page.clientWidth }
+    })
+    assert.equal(layout.bad.length, 0, 'width ' + width + ': ' + JSON.stringify(layout.bad))
+    assert.ok(layout.rows >= 10, 'settings rows rendered')
+    assert.equal(layout.overflow, 0, 'width ' + width + ' horizontal overflow')
+  }
+  await a.emulateMedia({ reducedMotion: 'reduce' })
+  const motion = await a.evaluate(() => ['.dsh-ca-switch-track', '.dsh-ca-switch-thumb', '.dsh-ca-seg-btn', '.dsh-ca-toggle']
+    .map(sel => [sel, getComputedStyle(document.querySelector(sel)).transitionDuration]))
+  for (const [sel, duration] of motion) assert.equal(duration, '0s', sel + ' reduced-motion transition')
+  await a.emulateMedia({ reducedMotion: 'no-preference' })
+  await a.setViewportSize({ width: 1280, height: 720 })
+  console.log('Settings alignment and reduced-motion passed.')
+
   // A lost disable request must be retried after an unrelated preference succeeds.
   let attempts = 0
   await a.route('**/composer-autocomplete/state', route => {

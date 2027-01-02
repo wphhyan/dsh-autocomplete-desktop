@@ -400,3 +400,35 @@ test('PGP blocks, ssh URI, quoted spaced/parenthesized secrets and Chinese passw
   assert.ok(out.includes('密码：请使用强密码并妥善保管。'))
   assert.ok(!redactSecrets(pgpOpen).includes(pgpBody + '_OPEN'))
 })
+
+test('redaction masks prefixed env token/secret/key names and URI passwords containing @', () => {
+  const envValue = 'env_plain_value_123456'
+  const atPass = 'p@ssword_987654'
+  const sample = [
+    'NPM_TOKEN=' + envValue,
+    'JWT_SECRET=' + envValue,
+    'WEBHOOK_SECRET=' + envValue,
+    'SIGNING_KEY=' + envValue,
+    'ENCRYPTION_KEY=' + envValue,
+    'GITHUB_TOKEN="' + envValue + '"',
+    'MY_SECRET_TOKEN: ' + envValue,
+    'postgres://admin:' + atPass + '@db.internal:5432/prod',
+  ].join('\n')
+  const out = redactSecrets(sample)
+  assert.ok(!out.includes(envValue), 'prefixed token/secret/key values must be masked')
+  assert.ok(!out.includes(atPass), 'URI password containing @ must be masked')
+  for (const key of ['NPM_TOKEN', 'JWT_SECRET', 'WEBHOOK_SECRET', 'SIGNING_KEY', 'ENCRYPTION_KEY']) {
+    assert.ok(out.includes(key + '=[REDACTED]'), key + ' masked in place')
+  }
+  assert.ok(out.includes('GITHUB_TOKEN="[REDACTED]"'))
+  assert.ok(out.includes('MY_SECRET_TOKEN: [REDACTED]'))
+  assert.ok(out.includes('postgres://admin:[REDACTED]@db.internal:5432/prod'))
+  assert.ok(!out.includes('[REDACTED][REDACTED]'))
+
+  const benign = ['token: disabled', 'secret: required', 'token: shortval'].join('\n')
+  assert.equal(redactSecrets(benign), benign, 'short bare token/secret values stay untouched')
+  const uriNoise = 'http://localhost:8080,email=' + atPass + '@bar.com'
+  assert.equal(redactSecrets(uriNoise), uriNoise, 'URI password matching stops at punctuation')
+  const validUri = 'http://localhost:' + atPass + '@bar.com'
+  assert.equal(redactSecrets(validUri), 'http://localhost:[REDACTED]@bar.com', 'real URI password still masked')
+})

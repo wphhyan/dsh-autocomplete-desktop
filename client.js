@@ -390,6 +390,9 @@ const CSS = `
 .dsh-ca-stats-reset[data-armed="1"]{border-color:var(--dsw-alias-state-error-primary,#c0392b)!important;color:var(--dsw-alias-state-error-primary,#c0392b)!important;font-weight:600}
 .dsh-ca-input:focus-visible,.dsh-ca-select:focus-visible,.dsh-ca-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4d6bfe);outline-offset:1px}
 .dsh-ca-btn:hover{filter:brightness(1.08)}
+.dsh-ca-switch-track{transition:background-color .15s ease}
+.dsh-ca-switch-thumb{transition:transform .15s ease,background-color .15s ease}
+.dsh-ca-seg-btn{transition:background-color .12s ease,color .12s ease}
 @media (prefers-reduced-motion:reduce){.dsh-ca-toggle[data-busy="1"] svg{animation:none}.dsh-ca-toggle,.dsh-ca-switch-track,.dsh-ca-switch-thumb,.dsh-ca-seg-btn{transition:none}}
 `
 
@@ -422,8 +425,8 @@ const SETTINGS_STYLE = {
     border: 0, background: 'transparent', color: 'var(--dsw-alias-label-secondary, inherit)',
     font: 'inherit', fontSize: '12px', lineHeight: '16px', cursor: 'pointer',
   },
-  track: { position: 'relative', display: 'inline-block', flex: 'none', width: '42px', height: '24px', borderRadius: '999px', transition: 'background-color .15s ease' },
-  thumb: { position: 'absolute', top: '3px', left: '3px', width: '18px', height: '18px', borderRadius: '50%', boxShadow: '0 1px 2px rgba(0,0,0,.3)', transition: 'transform .15s ease, background-color .15s ease' },
+  track: { position: 'relative', display: 'inline-block', flex: 'none', width: '42px', height: '24px', borderRadius: '999px' },
+  thumb: { position: 'absolute', top: '3px', left: '3px', width: '18px', height: '18px', borderRadius: '50%', boxShadow: '0 1px 2px rgba(0,0,0,.3)' },
   state: { minWidth: '3em', textAlign: 'left' },
   segments: {
     display: 'inline-flex', alignItems: 'center', gap: '4px', flex: 'none', padding: '3px', borderRadius: '10px',
@@ -434,7 +437,6 @@ const SETTINGS_STYLE = {
     minWidth: '34px', height: '26px', padding: '0 7px', border: 0, borderRadius: '7px',
     background: 'transparent', color: 'var(--dsw-alias-label-secondary, inherit)',
     font: 'inherit', fontSize: '12px', lineHeight: '26px', textAlign: 'center', cursor: 'pointer',
-    transition: 'background-color .12s ease, color .12s ease',
   },
   segmentActive: {
     background: 'var(--dsw-alias-brand-primary, #111827)',
@@ -1411,8 +1413,9 @@ function makeSettings({
 
     // A real, visible pill switch: track + thumb + state word, all as
     // elements with inline styles so nothing depends on CSS pseudo-elements.
-    const switchButton = (checked, label, onClick, disabled = false) => h('button', {
-      type: 'button', role: 'switch', 'aria-checked': checked, 'aria-label': label + '：' + (checked ? t('switchOn') : t('switchOff')),
+    const switchButton = (checked, label, onClick, disabled = false, stateText = null, busy = false) => h('button', {
+      type: 'button', role: 'switch', 'aria-checked': checked, 'aria-label': label + '：' + (stateText ?? (checked ? t('switchOn') : t('switchOff'))),
+      ...(busy ? { 'aria-busy': true } : null),
       className: 'dsh-ca-switch', onClick, disabled, style: SETTINGS_STYLE.switch,
     },
       h('span', {
@@ -1433,7 +1436,7 @@ function makeSettings({
           },
         }),
       ),
-      h('span', { key: 'state', className: 'dsh-ca-switch-state', style: SETTINGS_STYLE.state }, checked ? t('switchOn') : t('switchOff')),
+      h('span', { key: 'state', className: 'dsh-ca-switch-state', style: SETTINGS_STYLE.state }, stateText ?? (checked ? t('switchOn') : t('switchOff'))),
     )
 
     const turnsControl = h('div', {
@@ -1675,7 +1678,9 @@ function makeSettings({
           row(t('settingsOpenLabel'), t('settingsOpenDesc'), switchButton(current.openSession !== false, t('settingsOpenLabel'), () => setPref('openSession', !(getPrefs().openSession !== false))), false),
           row(t('settingsTurnsLabel'), t('settingsTurnsDesc'), turnsControl, false),
           row(t('settingsMemoryLabel'), t('settingsMemoryDesc'), switchButton(current.memory === true, t('settingsMemoryLabel'), () => setPref('memory', getPrefs().memory !== true)), false),
-          row(t('redactSecretsLabel'), t('redactSecretsDesc'), !cfgUi.loaded ? h('button', { role: 'switch', disabled: true, 'aria-label': t('redactionUnknown') }, t('redactionUnknown')) : switchButton(cfgUi.redactSecrets !== false, t('redactSecretsLabel'), () => saveRuntimeConfig({ redactSecrets: cfgUi.redactSecrets === false })), false),
+          row(t('redactSecretsLabel'), t('redactSecretsDesc'), !cfgUi.loaded
+            ? switchButton(false, t('redactSecretsLabel'), () => {}, true, t('redactionUnknown'), !cfgUi.error)
+            : switchButton(cfgUi.redactSecrets !== false, t('redactSecretsLabel'), () => saveRuntimeConfig({ redactSecrets: cfgUi.redactSecrets === false })), false),
           row(t('personalization'), t('personalizationHint'),
             switchButton(Boolean(cfgUi.personalization), t('personalization'),
               () => saveRuntimeConfig({ personalization: !getConfigUi().personalization }),
