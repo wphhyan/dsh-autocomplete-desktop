@@ -2,6 +2,16 @@
 
 本项目基于 [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)（`v0.8.3`，MITNC-1.0）维护演进。
 
+## [2.4.9]
+
+本版修复多 Cookie 与含括号凭据的脱敏遗漏，并修复仅指定模型且启用同供应商降级时的候选过滤问题。
+
+### 修复与安全
+
+- **多 Cookie 请求头逐项脱敏**：`Cookie:` 与 `Set-Cookie:` 请求头改为先匹配整行再逐项替换所有敏感 Cookie（`session`、`token`、`auth`、`sid`、`jwt`），不再只脱敏行内第一个敏感项。
+- **含括号凭据与 URI 口令脱敏**：允许 URI 凭据口令包含 `(` 与 `)`；不带引号的键值规则收窄为仅排除箭头函数与典型代码函数调用（如 `getSessionToken()`、`loadKey(env)`），使 `password=MyP@ss(2026)!`、`API_KEY=secret(12345678)`、`密码: MyP@ss(2026)!` 等真实凭据可正常脱敏且不误伤代码表达式。
+- **修复同供应商模型降级过滤**：当配置 `provider: 'auto'`、显式指定 `model` 且 `fallback: 'same'` 时，`loadFallbackCandidates` 不再因 `autoP` 为真而过滤掉当前会话供应商下的可用回退模型。
+
 ## [2.4.8]
 
 本版修复发布工作流与脱敏边界问题，补齐设置页无障碍细节，并新增真实浏览器回归断言。
