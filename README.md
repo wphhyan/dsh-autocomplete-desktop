@@ -289,7 +289,7 @@ npm run test:package
 本仓库通过 [.github/workflows/publish.yml](./.github/workflows/publish.yml) 使用 **npm OIDC Trusted Publishing** 自动发包并创建 GitHub Release，**不要在本地直接运行 `npm publish`**。发版步骤：
 
 1. 更新 `package.json` 版本号与 `CHANGELOG.md`，提交并推送到 `main`。
-2. 推送与版本号一致的标签（如 `git tag v2.4.7 && git push origin v2.4.7`），GitHub Actions 会自动校验版本、运行检查与测试并发布到 npm。
+2. 推送与版本号一致的标签（如 `git tag vX.Y.Z && git push origin vX.Y.Z`），GitHub Actions 会自动校验版本、运行检查与测试并发布到 npm。
 
 📚 延伸阅读：[🏗️ 架构与接口](./docs/ARCHITECTURE.md) · [🧪 对照实验](./docs/EXPERIMENT.md) · [📥 安装指南](./docs/INSTALL.md) · [🐛 提交 Issue](https://github.com/wphhyan/dsh-autocomplete-desktop/issues)
 
