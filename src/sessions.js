@@ -72,21 +72,32 @@ export function createSessionManager({
       if (states.size >= 256) {
         let victimKey = null
         let victimAt = Infinity
-        let fallbackKey = null
-        let fallbackAt = Infinity
+        let pausedVictimKey = null
+        let pausedVictimAt = Infinity
+        let sseVictimKey = null
+        let sseVictimAt = Infinity
+        let genVictimKey = null
+        let genVictimAt = Infinity
         for (const [key, old] of states) {
-          if (key === sid || old.status === 'generating') continue
+          if (key === sid) continue
           const at = Number(old.lastEventAt) || 0
-          if (!eventHub.has(key)) {
-            if (at < victimAt) { victimAt = at; victimKey = key }
-          } else if (at < fallbackAt) {
-            fallbackAt = at; fallbackKey = key
+          if (old.status === 'generating') {
+            if (at < genVictimAt) { genVictimAt = at; genVictimKey = key }
+          } else if (!eventHub.has(key)) {
+            if (!pausedSessions.has(key)) {
+              if (at < victimAt) { victimAt = at; victimKey = key }
+            } else if (at < pausedVictimAt) {
+              pausedVictimAt = at; pausedVictimKey = key
+            }
+          } else if (at < sseVictimAt) {
+            sseVictimAt = at; sseVictimKey = key
           }
         }
-        const evictKey = victimKey ?? fallbackKey
+        const evictKey = victimKey ?? pausedVictimKey ?? sseVictimKey ?? genVictimKey
         if (evictKey !== null) {
+          const evicted = states.get(evictKey)
+          if (evicted?.status === 'generating') cancelPending(evicted)
           states.delete(evictKey)
-          pausedSessions.delete(evictKey)
           presence.delete(evictKey)
           if (!isPrivate(evictKey)) privacyRevisions.delete(evictKey)
         }
@@ -106,6 +117,11 @@ export function createSessionManager({
     const now = Date.now()
     if (presence.size >= 256) {
       for (const [key, at] of presence) if (now - at >= presenceTtlMs) presence.delete(key)
+      while (presence.size >= 256 && !presence.has(sid)) {
+        const oldest = presence.keys().next().value
+        if (oldest === undefined) break
+        presence.delete(oldest)
+      }
     }
     presence.set(sid, now)
   }
@@ -209,14 +225,25 @@ export function createSessionManager({
     return null
   }
 
+  const HISTORY_TIMEOUT_MS = 10000
+
   function ensureHistory(sid, st) {
     if (st.initialized || st.historyLoading || isDisposed() || privacy.excludesHistory(sid)) return
     st.historyLoading = true
     const epoch = st.epoch
+    let timer = null
     Promise.resolve()
       .then(() => {
         if (!isDisposed() && getEnabled() && getPredictOnOpen() && states.get(sid) === st &&
-            st.epoch === epoch && !isPrivate(sid)) return readSessionEvents(sid)
+            st.epoch === epoch && !isPrivate(sid)) {
+          return Promise.race([
+            readSessionEvents(sid),
+            new Promise((_resolve, reject) => {
+              timer = setTimeout(() => reject(new Error('HISTORY_TIMEOUT')), HISTORY_TIMEOUT_MS)
+              if (typeof timer.unref === 'function') timer.unref()
+            }),
+          ])
+        }
       })
       .then((history) => {
         if (isDisposed() || st.epoch !== epoch || states.get(sid) !== st || !getEnabled() || !getPredictOnOpen()) return
@@ -244,7 +271,10 @@ export function createSessionManager({
         st.initialized = true
         warn('history read failed', { code: 'READ_FAILED' })
       })
-      .finally(() => { st.historyLoading = false })
+      .finally(() => {
+        if (timer) clearTimeout(timer)
+        st.historyLoading = false
+      })
   }
 
   function syncSession(sid) {

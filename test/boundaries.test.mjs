@@ -174,3 +174,31 @@ test('old ideas stay out until sent, corrections take precedence, ambiguous appr
   assert.ok(prompt(calls.length-1).includes('下午三点'))
   assert.ok(calls.every(c=>c.provider==='fixture'&&c.model==='one'))
 })
+
+test('cleanSuggestion preserves unmatched quotes, detectPrimaryLanguage resists short English suffix, and handsFloorToPredictor avoids negation false positives', async () => {
+  const { cleanSuggestion, detectPrimaryLanguage, handsFloorToPredictor } = await import('../src/prompt.js')
+  assert.equal(cleanSuggestion('echo "hello"'), 'echo "hello"')
+  assert.equal(cleanSuggestion('git commit -m "fix"'), 'git commit -m "fix"')
+  assert.equal(cleanSuggestion('他说「好」'), '他说「好」')
+  assert.equal(cleanSuggestion('"./run.sh" --flag'), '"./run.sh" --flag')
+  assert.equal(cleanSuggestion('"./run.sh" --flag "arg"'), '"./run.sh" --flag "arg"')
+  assert.equal(cleanSuggestion('“继续测试”'), '继续测试')
+  assert.equal(cleanSuggestion('「继续」'), '继续')
+
+  assert.equal(detectPrimaryLanguage([{
+    user: '帮我检查一下今天的构建日志 ok',
+    assistant: '好的，我来看一下。',
+    provenance: 'edited',
+    provenanceDetail: {
+      segments: [
+        { source: 'predicted', text: '帮我检查一下今天的构建日志 ' },
+        { source: 'typed', text: 'ok' },
+      ],
+    },
+  }]), 'zh')
+
+  assert.equal(handsFloorToPredictor('补全模型没有发言'), false)
+  assert.equal(handsFloorToPredictor('预测器不参与投票'), false)
+  assert.equal(handsFloorToPredictor('预测器的建议代表模型输出'), false)
+  assert.equal(handsFloorToPredictor('只剩补全模型尚未发言。'), true)
+})

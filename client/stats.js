@@ -57,7 +57,9 @@ export function renderStats({
   const formatVariant = (key) => {
     const m = VARIANT_KEY_RE.exec(String(key || ''))
     if (!m) return String(key || '')
-    return t(m[4] || 'balanced') + ' · ' + t('variantTurns') + ' ' + m[1] + ' · ' + (m[2] === 'on' ? t('memoryOn') : t('memoryOff')) + ' · ' + m[3]
+    const styled = m[3].endsWith('.style')
+    const promptVer = styled ? m[3].slice(0, -6) : m[3]
+    return t(m[4] || 'balanced') + ' · ' + t('variantTurns') + ' ' + m[1] + ' · ' + (m[2] === 'on' ? t('memoryOn') : t('memoryOff')) + ' · ' + promptVer + (styled ? ' · ' + t('styleTag') : '')
   }
   const activeBucket = liveStats
     ? (ui.scope === 'totals' ? (liveStats.totals || liveStats.today || null) : (liveStats.today || null))

@@ -16,7 +16,9 @@ const ZH = {
   personalizationHint: '开启后，插件在非隐私会话中跨会话统计手打消息特征与建议反馈。偏好文件只保存汇总数字。样本充足时向预测模型发送简短的风格提示。关闭后停止学习与使用，保留已有数据。',
   profileLanguage: 'zh',
   styleThreshold: '目前不附加风格提示。至少积累 8 条手打样本，且某项特征占比达到 75% 后才会使用。',
-  preferencesSummary: '查看与清除偏好', preferencesSamples: '条手打样本',
+  stylePaused: '本地表达偏好已关闭，当前不会向预测模型附加风格提示。',
+  preferencesSummary: '查看与清除偏好', preferencesSamples: '条手打样本', preferencesSample: '条手打样本',
+  styleTag: '风格偏好',
   meanLength: '平均字数', shortRate: '短句占比（≤12 字）', questionRate: '问号结尾', punctuationRate: '句末标点',
   lengthFeedback: '按建议长度统计 · 已判定 / 有效采纳 / 完全重写',
   length_short: '短（≤12 字）', length_medium: '中（13–40 字）', length_long: '长（>40 字）',
@@ -25,7 +27,7 @@ const ZH = {
   preferencesResetFailed: '清除未确认，请重试', preferencesTemporary: '偏好仅保留到本次运行结束。',
   preferencesUnreadable: '无法读取偏好，暂停学习和使用。可在下方清除受损数据。',
   preferencesWriteFailed: '偏好未能保存，重启后可能丢失。',
-  toggleOffTitle: '自动补全：关（点击开启；每轮回复结束会额外进行一次预测，失败时最多尝试 4 个候选模型；还可选在打开会话时预测）',
+  toggleOffTitle: '自动补全：关（点击开启；每轮回复结束会额外进行一次预测，默认仅用首选模型，开启回退时最多尝试 4 个候选；还可选在打开会话时预测）',
   toggleOnTitle: '自动补全：开（空输入框里的灰色字就是建议；每个会话各自保留自己的建议；Tab 采纳，Esc 忽略；草稿删空会重现，发送或新一轮后才作废；点击关闭）',
   toggleBusySuffix: '（预测中…）',
   settingsNav: '自动补全',
@@ -33,7 +35,7 @@ const ZH = {
   settingsGroup: '个性化',
   jumpNav: '快速定位', qualityNav: '预测质量', detailsTitle: '调用与用量明细',
   settingsEnableLabel: '启用自动补全',
-  settingsEnableDesc: '这是全局开关。开启后，气泡按钮只暂停或恢复当前会话，暂停期间的问答仍可用于后续预测。开启后，每轮助手回复结束时会额外进行一次预测，失败时最多尝试 4 个候选模型（“打开会话时预测”由下方单独控制）。',
+  settingsEnableDesc: '这是全局开关。开启后，气泡按钮只暂停或恢复当前会话，暂停期间的问答仍可用于后续预测。开启后，每轮助手回复结束时会额外进行一次预测，默认仅用首选模型，开启回退时最多尝试 4 个候选（“打开会话时预测”由下方单独控制）。',
   settingsEscLabel: '按 Esc 忽略建议',
   settingsEscDesc: '开启：灰字显示时按 Esc 立即销毁本轮建议，下一轮才重新预测。关闭：Esc 不处理自动补全，建议只在本轮发送消息或关闭开关时失效（更接近 Codex 的行为）。',
   settingsOpenLabel: '打开会话时自动补全',
@@ -111,7 +113,7 @@ const ZH = {
   statsCorruptRecovered: '统计文件曾损坏：旧文件已备份，统计已重新开始。',
   modelGroup: '模型与策略',
   modelSelectLabel: '预测模型',
-  modelSelectDesc: '自动模式优先使用当前会话模型。无法确认服务商时，只有选择「允许跨服务商」才会从模型列表中自动选择。也可固定指定模型，保存后立即生效。',
+  modelSelectDesc: '自动模式优先使用当前会话模型。无法确认服务商时，只有选择「允许跨服务商」才会从模型列表中自动选择。也可固定指定模型，保存后立即生效。「测试连接」会发送一次最小探测请求。',
   modelAutoOption: '自动（优先当前会话模型）',
   deepAuto: '自动（优先中档）', strategy: '预测策略', fast: '极速', balanced: '均衡', deep: '深度',
   fastHint: '最多 1–2 轮、1600 字符、6 秒。暂不使用短记忆，仅尝试首个候选。',
@@ -176,7 +178,7 @@ const ZH = {
   filterRule_structural: '格式超限',
   statsRedactions: '密钥脱敏拦截',
   statsExport: '导出统计 JSON',
-  statsExportTitle: '导出脱敏后的纯数字统计摘要（不含任何对话或提示词内容）',
+  statsExportTitle: '导出汇总统计摘要 JSON（含模型/分组标识，不含任何提示词、建议原文或聊天内容）',
   statsExported: '已导出统计 JSON',
 }
 
@@ -193,7 +195,9 @@ const EN = {
   personalizationHint: 'Learn from typed messages and suggestion feedback across non-private sessions. The preference file stores only aggregate numbers. Once enough samples exist, brief style hints go to the prediction model. Turning this off stops learning and use but keeps existing data.',
   profileLanguage: 'en',
   styleThreshold: 'No style hint yet. At least 8 typed samples and 75% agreement on a trait are needed.',
-  preferencesSummary: 'View and clear preferences', preferencesSamples: 'typed samples',
+  stylePaused: 'Local writing preferences are off; no style hint is sent to the prediction model.',
+  preferencesSummary: 'View and clear preferences', preferencesSamples: 'typed samples', preferencesSample: 'typed sample',
+  styleTag: 'style',
   meanLength: 'Mean characters', shortRate: 'Short (≤12 chars)', questionRate: 'Ends in ?', punctuationRate: 'Final punctuation',
   lengthFeedback: 'By suggestion length · resolved / effective / fully rewritten',
   length_short: 'Short (≤12 chars)', length_medium: 'Medium (13–40 chars)', length_long: 'Long (>40 chars)',
@@ -202,7 +206,7 @@ const EN = {
   preferencesResetFailed: 'Could not confirm reset. Retry.', preferencesTemporary: 'Preferences are held in memory until restart.',
   preferencesUnreadable: 'Cannot read preferences. Learning and use paused. Clear the damaged data below.',
   preferencesWriteFailed: 'Could not save preferences. Changes may be lost on restart.',
-  toggleOffTitle: 'Autocomplete: off (click to enable; each finished reply triggers one prediction, with up to 4 candidate models tried on failure; optionally also when opening a session)',
+  toggleOffTitle: 'Autocomplete: off (click to enable; each finished reply triggers one prediction using the first model by default, or up to 4 candidates when fallback is enabled; optionally also when opening a session)',
   toggleOnTitle: 'Autocomplete: on (grey text in the empty composer is the suggestion; each session keeps its own suggestion; Tab accepts, Esc dismisses; clearing the draft brings it back; it ends on send/next turn; click to turn off)',
   toggleBusySuffix: ' (predicting…)',
   settingsNav: 'Autocomplete',
@@ -210,7 +214,7 @@ const EN = {
   settingsGroup: 'Personalization',
   jumpNav: 'Jump to section', qualityNav: 'Quality', detailsTitle: 'Calls and usage',
   settingsEnableLabel: 'Enable autocomplete',
-  settingsEnableDesc: 'Global switch. Once enabled, the bubble pauses or resumes only this session. Paused turns remain available for future predictions. When on, each finished assistant reply triggers one prediction, with up to 4 candidate models tried on failure (predicting on session open is controlled separately below).',
+  settingsEnableDesc: 'Global switch. Once enabled, the bubble pauses or resumes only this session. Paused turns remain available for future predictions. When on, each finished assistant reply triggers one prediction using the first model by default, or up to 4 candidates when fallback is enabled (predicting on session open is controlled separately below).',
   settingsEscLabel: 'Esc dismisses the suggestion',
   settingsEscDesc: 'On: pressing Esc while the ghost suggestion is visible immediately discards it for this round. Off: Esc is left alone; the suggestion only ends when this turn is sent or the toggle is turned off (closer to Codex).',
   settingsOpenLabel: 'Predict when opening a session',
@@ -288,7 +292,7 @@ const EN = {
   statsCorruptRecovered: 'The stats file was corrupt: it was backed up and statistics restarted.',
   modelGroup: 'Model & strategy',
   modelSelectLabel: 'Prediction model',
-  modelSelectDesc: 'Auto follows the current session model. If its provider is unknown, Auto can choose from the catalog only with “Allow other providers”. You can also pin a model here. Changes take effect immediately.',
+  modelSelectDesc: 'Auto follows the current session model. If its provider is unknown, Auto can choose from the catalog only with “Allow other providers”. You can also pin a model here. Changes take effect immediately. Test model sends one minimal probe request.',
   modelAutoOption: 'Auto (follow current session model)',
   deepAuto: 'Auto (prefer medium)', strategy: 'Prediction strategy', fast: 'Fast', balanced: 'Balanced', deep: 'Deep',
   fastHint: 'Up to 1–2 turns, 1,600 characters and 6 seconds. No short memory. First candidate only.',
@@ -353,7 +357,7 @@ const EN = {
   filterRule_structural: 'Format/length',
   statsRedactions: 'Secrets redacted',
   statsExport: 'Export JSON',
-  statsExportTitle: 'Download numeric-only statistics summary (no prompts or chat text)',
+  statsExportTitle: 'Download aggregate statistics summary JSON (includes model/group labels, no prompts, suggestions, or chat text)',
   statsExported: 'Stats JSON exported',
 }
 return { ZH, EN }
@@ -386,6 +390,7 @@ const CSS = `
 .dsh-ca-stats-reset[data-armed="1"]{border-color:var(--dsw-alias-state-error-primary,#c0392b)!important;color:var(--dsw-alias-state-error-primary,#c0392b)!important;font-weight:600}
 .dsh-ca-input:focus-visible,.dsh-ca-select:focus-visible,.dsh-ca-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4d6bfe);outline-offset:1px}
 .dsh-ca-btn:hover{filter:brightness(1.08)}
+@media (prefers-reduced-motion:reduce){.dsh-ca-toggle[data-busy="1"] svg{animation:none}.dsh-ca-toggle,.dsh-ca-switch-track,.dsh-ca-switch-thumb,.dsh-ca-seg-btn{transition:none}}
 `
 
 // Critical layout and switch visuals are inline so the switches stay
@@ -402,7 +407,7 @@ const SETTINGS_STYLE = {
     borderRadius: 'var(--dsw-radius-xl, 12px)',
     background: 'var(--dsw-alias-settings-card-fill, transparent)',
   },
-  row: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '24px', padding: '14px 0' },
+  row: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', rowGap: '10px', columnGap: '24px', padding: '14px 0' },
   rowText: { display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0, flex: '1 1 auto' },
   rowTitle: { fontSize: '13px', lineHeight: '20px', fontWeight: 500, color: 'var(--dsw-alias-label-primary, inherit)' },
   rowDesc: { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary, inherit)' },
@@ -581,7 +586,6 @@ function subscribeSession({
     if (!active()) return
     if (isHidden()) {
       owner.pause()
-      interrupted()
       clear()
     } else {
       sseBackoffMs = 5000
@@ -676,7 +680,9 @@ function renderStats({
   const formatVariant = (key) => {
     const m = VARIANT_KEY_RE.exec(String(key || ''))
     if (!m) return String(key || '')
-    return t(m[4] || 'balanced') + ' · ' + t('variantTurns') + ' ' + m[1] + ' · ' + (m[2] === 'on' ? t('memoryOn') : t('memoryOff')) + ' · ' + m[3]
+    const styled = m[3].endsWith('.style')
+    const promptVer = styled ? m[3].slice(0, -6) : m[3]
+    return t(m[4] || 'balanced') + ' · ' + t('variantTurns') + ' ' + m[1] + ' · ' + (m[2] === 'on' ? t('memoryOn') : t('memoryOff')) + ' · ' + promptVer + (styled ? ' · ' + t('styleTag') : '')
   }
   const activeBucket = liveStats
     ? (ui.scope === 'totals' ? (liveStats.totals || liveStats.today || null) : (liveStats.today || null))
@@ -1350,7 +1356,7 @@ function makeSettings({
   getEnabled, getPrefs, getConfigUi, getStatsUi,
   setEnabled, setPref, setContextTurns,
   loadStatsView, loadConfigView, loadModelsView, saveRuntimeConfig, editField,
-  testModelConnection, formatPredictionError,
+  testModelConnection, abortModelTest, formatPredictionError,
   recoverStorage, resetPreferences, retrySettings,
   setStatsScope, armStatsReset, disarmStatsReset, requestStatsReset, exportStatsJson,
   patchConfigUi, clearPreferenceResetTimer,
@@ -1393,6 +1399,7 @@ function makeSettings({
         document.removeEventListener?.('visibilitychange', visibility)
         clearInterval(timer)
         clearPreferenceResetTimer()
+        abortModelTest?.()
         patchConfigUi({ confirmPreferences: false, resetNotice: '', testResult: null })
       }
     }, [])
@@ -1558,19 +1565,21 @@ function makeSettings({
       style: { padding: '10px 0 14px', borderTop: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.25))' },
     },
       h('summary', { style: { cursor: 'pointer', fontSize: '12px', fontWeight: 500 } },
-        t('preferencesSummary') + ' · ' + profile.samples + ' ' + t('preferencesSamples')),
+        t('preferencesSummary') + ' · ' + profile.samples + ' ' + t(profile.samples === 1 && t('profileLanguage') === 'en' ? 'preferencesSample' : 'preferencesSamples')),
       h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '10px', fontSize: '12px' } },
         h('div', { style: SETTINGS_STYLE.rowDesc }, [
-          t('meanLength') + ' ' + (profile.meanChars ?? '—'),
+          t('meanLength') + ' ' + (profile.meanLength != null ? Number(profile.meanLength).toFixed(1) : '—'),
           t('shortRate') + ' ' + pctText(profile.shortRate),
           t('questionRate') + ' ' + pctText(profile.questionRate),
           t('punctuationRate') + ' ' + pctText(profile.punctuationRate),
         ].join(' · ')),
         h('div', { style: SETTINGS_STYLE.rowDesc },
-          profile.hints?.[t('profileLanguage')] || t('styleThreshold')),
+          cfgUi.personalization && !profile.readError && !profile.lastSaveError
+            ? (profile.hints?.[t('profileLanguage')] || t('styleThreshold'))
+            : t('stylePaused')),
         h('div', { style: SETTINGS_STYLE.rowDesc },
           t('lengthFeedback') + ': ' + ['short', 'medium', 'long'].map(k => {
-            const b = profile.lengths?.[k] || { resolved: 0, effective: 0, rewritten: 0 }
+            const b = profile.byLength?.[k] || { resolved: 0, effective: 0, rewritten: 0 }
             return t('length_' + k) + ' ' + b.resolved + ' / ' + b.effective + ' / ' + b.rewritten
           }).join(' · ')),
         h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' } },
@@ -1844,6 +1853,7 @@ window.__ModuleLoader__.load({
     let configRequest = 0
     let modelsRequest = 0
     let testRequest = 0
+    let testCtrl = null
     const runtime = { ctx: null, t: null }
 
     function subscribeEnabled(fn) { enabledListeners.add(fn); return () => enabledListeners.delete(fn) }
@@ -1967,7 +1977,10 @@ window.__ModuleLoader__.load({
     }
     function reflectPause(sid, payload) {
       reflectPrivacy(sid, payload)
-      if (payload.paused === pausedSessions.has(sid)) return
+      if (typeof payload.paused !== 'boolean') return
+      const clearedError = pauseErrors.delete(sid)
+      const changed = payload.paused !== pausedSessions.has(sid)
+      if (!clearedError && !changed) return
       if (payload.paused) pausedSessions.add(sid)
       else pausedSessions.delete(sid)
       if (payload.paused) ghost.updateSuggestion(sid, null)
@@ -2052,13 +2065,24 @@ window.__ModuleLoader__.load({
       }
       const reasoningEfforts = Array.isArray(j.reasoningEfforts) && j.reasoningEfforts.length
         ? j.reasoningEfforts : configUi.reasoningEfforts
+      const nextProvider = c.provider || 'auto'
+      const nextModel = c.model || 'auto'
+      const nextFallback = c.fallback || 'strict'
+      const nextStrategy = ['fast', 'deep'].includes(c.strategy) ? c.strategy : 'balanced'
+      const nextEffort = reasoningEfforts.includes(c.reasoningEffort) ? c.reasoningEffort : 'auto'
+      const modelChanged = configUi.loaded && (
+        nextProvider !== configUi.provider || nextModel !== configUi.model ||
+        nextFallback !== configUi.fallback || nextStrategy !== configUi.strategy ||
+        nextEffort !== configUi.reasoningEffort
+      )
       patchConfigUi({
         ...(!j.readError ? { confirmReset: null } : {}),
+        ...(modelChanged ? { testResult: null } : null),
         ...view, readError: Boolean(j.readError), loaded: !j.readError,
-        provider: c.provider || 'auto', model: c.model || 'auto', fallback: c.fallback || 'strict',
-        strategy: ['fast', 'deep'].includes(c.strategy) ? c.strategy : 'balanced',
+        provider: nextProvider, model: nextModel, fallback: nextFallback,
+        strategy: nextStrategy,
         reasoningEfforts,
-        reasoningEffort: reasoningEfforts.includes(c.reasoningEffort) ? c.reasoningEffort : 'auto',
+        reasoningEffort: nextEffort,
         redactSecrets: c.redactSecrets !== false,
         personalization: c.personalization === true, preferences: j.preferences ?? null,
       })
@@ -2083,7 +2107,7 @@ window.__ModuleLoader__.load({
         syncConfig(j)
         configTag = res.headers?.get?.('ETag') || ''
         if (!background || configUi.error === 'configLoadError') {
-          patchConfigUi({ error: j.lastSaveError ? 'CONFIG_WRITE_FAILED' : '' })
+          patchConfigUi({ error: j.lastSaveError ? 'CONFIG_WRITE_FAILED' : '', editingPreferences: false })
         }
       } catch {
         if (request === configRequest) patchConfigUi({ loaded: false, error: 'configLoadError' })
@@ -2115,11 +2139,22 @@ window.__ModuleLoader__.load({
         patchConfigUi({ models: j.models })
       } catch { /* catalog unavailable */ }
     }
+    function abortModelTest() {
+      testRequest += 1
+      if (testCtrl) {
+        try { testCtrl.abort() } catch { /* ignore */ }
+        testCtrl = null
+      }
+      if (configUi.testing || configUi.testResult !== null) {
+        patchConfigUi({ testing: false, testResult: null })
+      }
+    }
     async function testModelConnection() {
       if (!configUi.loaded || configUi.saving || configUi.recovering || configUi.testing) return
       const request = ++testRequest
+      if (testCtrl) { try { testCtrl.abort() } catch { /* ignore */ } }
       patchConfigUi({ testing: true, testResult: null })
-      const ctrl = new AbortController()
+      const ctrl = testCtrl = new AbortController()
       const timer = setTimeout(() => ctrl.abort(), 16000)
       try {
         const res = await fetch(API + '/test', {
@@ -2151,6 +2186,7 @@ window.__ModuleLoader__.load({
         patchConfigUi({ testing: false, testResult: { ok: false, error: 'modelTestFailed' } })
       } finally {
         clearTimeout(timer)
+        if (testCtrl === ctrl) testCtrl = null
       }
     }
     async function saveRuntimeConfig(fields) {
@@ -2182,6 +2218,23 @@ window.__ModuleLoader__.load({
             const draft = drafts.get(id)
             if (draft) draft.base = configBase
           }
+          const immediateKeys = ['provider', 'model', 'fallback', 'redactSecrets', 'personalization', 'strategy', 'reasoningEffort']
+          const hasDraftDiff = [...submitted.keys()].some(id => drafts.has(id))
+          const hasImmediateDiff = immediateKeys.some(k => Object.prototype.hasOwnProperty.call(patch, k) && patch[k] !== j.config[k])
+          if (!hasDraftDiff && !hasImmediateDiff) {
+            const tr = runtime.t
+            patchConfigUi({
+              saving: false,
+              editingPreferences: false,
+              error: '',
+              savedMessage: tr ? tr(j.persisted === false ? 'configTemporary' : 'configSaved') : 'Saved',
+            })
+            configSavedTimer = setTimeout(() => {
+              configSavedTimer = null
+              if (configUi.savedMessage) patchConfigUi({ savedMessage: '' })
+            }, 2500)
+            return
+          }
           patchConfigUi({ saving: false, error: 'CONFIG_CONFLICT' })
           return
         }
@@ -2201,6 +2254,7 @@ window.__ModuleLoader__.load({
         const modelChanged = patch.strategy !== undefined || patch.provider !== undefined || patch.model !== undefined || patch.fallback !== undefined || patch.reasoningEffort !== undefined
         patchConfigUi({
           saving: false,
+          editingPreferences: false,
           ...(modelChanged ? { testResult: null } : null),
           savedMessage: tr ? tr(j.persisted === false ? 'configTemporary' : 'configSaved') : 'Saved',
           error: '',
@@ -2268,6 +2322,7 @@ window.__ModuleLoader__.load({
       if (!payload) return
       const json = JSON.stringify(payload, null, 2)
       const date = payload.today?.date || new Date().toISOString().slice(0, 10)
+      let ok = true
       try {
         if (typeof Blob === 'function' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && typeof document !== 'undefined' && typeof document.createElement === 'function') {
           const blob = new Blob([json], { type: 'application/json' })
@@ -2280,7 +2335,8 @@ window.__ModuleLoader__.load({
           a.remove?.()
           setTimeout(() => { try { URL.revokeObjectURL(url) } catch { /* ignore */ } }, 1000)
         }
-      } catch { /* ignore download errors in restricted environments */ }
+      } catch { ok = false }
+      if (!ok) return
       if (exportNoticeTimer) clearTimeout(exportNoticeTimer)
       statsUi = { ...statsUi, exported: true }
       notifyStatsUi()
@@ -2604,7 +2660,7 @@ window.__ModuleLoader__.load({
           let ctrl
           const refresh = () => {
             ctrl?.abort()
-            if (document.hidden) { forgetPrivacy(sid, true); return }
+            if (document.hidden) return
             if (changingPrivacy.has(sid)) return
             const request = ctrl = new AbortController()
             const timer = setTimeout(() => {
@@ -2662,6 +2718,7 @@ window.__ModuleLoader__.load({
             'aria-label': privacyLabel + ' · ' + privacyHint, title: privacyHint,
             'aria-pressed': locked && !failedPrivacy,
             disabled: pendingPrivacy || changingPause.has(sid) || Boolean(mode?.readError) ||
+              (!mode && !failedPrivacy) ||
               (locked && !mode.error && !Number.isSafeInteger(mode.privacyRevision)),
             'data-warning': mode?.error || failedPrivacy ? '1' : undefined,
             onClick: () => changePrivacy(sid, !locked || failedPrivacy || Boolean(mode?.error), mode),
@@ -2721,8 +2778,7 @@ window.__ModuleLoader__.load({
             configBase = {}
             statsTag = ''
             configTag = ''
-            testRequest += 1
-            patchConfigUi({ testing: false, testResult: null })
+            abortModelTest()
             ghost.resetState()
             runtime.ctx = null
             runtime.t = null
@@ -2755,7 +2811,7 @@ window.__ModuleLoader__.load({
           getStatsUi: () => statsUi,
           setEnabled, setPref, setContextTurns,
           loadStatsView, loadConfigView, loadModelsView, saveRuntimeConfig, editField,
-          testModelConnection, formatPredictionError: (payload) => predictionMessage(t, payload),
+          testModelConnection, abortModelTest, formatPredictionError: (payload) => predictionMessage(t, payload),
           recoverStorage, resetPreferences, retrySettings,
           setStatsScope, armStatsReset, disarmStatsReset, requestStatsReset, exportStatsJson,
           patchConfigUi, clearPreferenceResetTimer,

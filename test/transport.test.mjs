@@ -104,3 +104,45 @@ test('online event resets SSE backoff, reconnects immediately, and cleans up lis
   stop()
   assert.equal(windowListeners.has('online'), false, 'online listener removed on dispose')
 })
+
+test('hiding document pauses transport without calling interrupted()', async (t) => {
+  const origEventSource = globalThis.EventSource
+  const origFetch = globalThis.fetch
+  const origDocument = globalThis.document
+  const origWindow = globalThis.window
+  t.after(() => {
+    globalThis.EventSource = origEventSource
+    globalThis.fetch = origFetch
+    globalThis.document = origDocument
+    globalThis.window = origWindow
+  })
+  const docListeners = new Map()
+  const doc = {
+    hidden: false,
+    addEventListener(type, fn) { docListeners.set(type, fn) },
+    removeEventListener(type, fn) { if (docListeners.get(type) === fn) docListeners.delete(type) },
+  }
+  globalThis.document = doc
+  globalThis.window = { addEventListener() {}, removeEventListener() {} }
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ ok: true, status: 'idle' }) })
+  globalThis.EventSource = class FakeEventSource {
+    constructor() {}
+    addEventListener() {}
+    close() {}
+  }
+  let interruptions = 0
+  let clears = 0
+  const stop = subscribeSession({
+    sid: 's-vis', eligible: true, pollOwners: new Map(), API: '/composer-autocomplete',
+    MAX_AGE_MS: 5000, POLL_MS: 10000,
+    clear: () => { clears += 1 },
+    applyPayload: () => 10000,
+    interrupted: () => { interruptions += 1 },
+    state: { enabled: true, generation: 1, writing: null },
+  })
+  t.after(stop)
+  doc.hidden = true
+  docListeners.get('visibilitychange')()
+  assert.equal(interruptions, 0, 'visibility hide must not trigger interrupted()')
+  assert.ok(clears >= 1)
+})

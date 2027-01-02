@@ -1797,7 +1797,7 @@ for (const stage of ['prepare', 'fallback', 'stream']) {
     const badStats = (await call2('/composer-autocomplete/stats')).json
     assert.equal(badStats.storage.persistent, true)
     assert.equal(badStats.storage.lastSaveError, 'STATS_WRITE_FAILED')
-    assert.equal(badStats.totals.predictions, 0, 'the in-memory reset still happened')
+    assert.equal(badStats.totals.predictions, 1, 'failed reset persist preserves in-memory stats')
     dispose2()
 
     // tampered variant keys (__proto__, unknown keys) are not loaded or echoed

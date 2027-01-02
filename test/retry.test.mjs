@@ -266,9 +266,9 @@ function createFakeEnv() {
     const interruptedBeforeHide = interruptedCount
     const clearBeforeHide = clearCount
 
-    // Hide document -> pauses timers and cleans up
+    // Hide document -> pauses timers and cleans up without marking interrupted
     await env.setHidden(true)
-    assert.equal(interruptedCount, interruptedBeforeHide + 1)
+    assert.equal(interruptedCount, interruptedBeforeHide)
     assert.equal(clearCount, clearBeforeHide + 1)
     assert.equal(env.timers.size, 0)
 

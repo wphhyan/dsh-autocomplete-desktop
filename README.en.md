@@ -24,7 +24,7 @@ Undoing a Tab insertion back to an empty composer or deleting the entire draft r
 
 </div>
 
-Use the shortcuts in Settings to jump to Personalization, Model & Strategy, or Quality. Expand usage and comparison sections for details, or download a numeric-only JSON stats snapshot.
+Use the shortcuts in Settings to jump to Personalization, Model & Strategy, or Quality. Expand usage and comparison sections for details, or download a sanitized aggregate JSON stats snapshot.
 
 Settings show effective adoption, full rewrites, whether predictions appeared before typing, filter rule breakdowns, and secret redaction hit counts. New metrics start with v1.7.
 
@@ -65,7 +65,7 @@ Adoption counts unchanged and edited sends among resolved suggestions (including
 - 🧠 **Recent Turns + Local Short-Term Memory**: Sends the last **3** full exchanges plus local excerpts of up to **6** earlier rounds (extracted locally with zero extra model calls).
 - ✍️ **Prioritizes Your Own Words**: Tracks whether previous prompts were typed, accepted unchanged, or edited (`⟦…⟧`), discouraging repetition and avoiding inferred consent from assistant proposals.
 - 🤫 **Abstains When Unsure**: Outputs `NO_PREDICTION` silently when a thread is finished, ambiguous, or multi-directional — no filler text, no error spam.
-- 📊 **Built-In Quality & Privacy Stats**: View daily/all-time predictions, abstain rate, unchanged/edited acceptance rate, latency, token usage, filter rule breakdown, and secret redaction hit counts right in Settings — plus one-click numeric-only JSON export.
+- 📊 **Built-In Quality & Privacy Stats**: View daily/all-time predictions, abstain rate, unchanged/edited acceptance rate, latency, token usage, filter rule breakdown, and secret redaction hit counts right in Settings — plus one-click aggregate JSON export (no prompts, suggestions, or chat text).
 - 🪶 **Zero Dependencies, Cross-Platform & Real-Time SSE**: Modular ESM host built solely on Node.js built-ins with same-origin SSE push (automatic fallback to adaptive polling). Works on **macOS, Windows, and Linux** DSH Desktop.
 
 ---
@@ -180,7 +180,7 @@ Adjust live in **Settings → Autocomplete** (streamlined into **Personalization
 | 🧠 **Reasoning effort (live)** | Auto (medium preferred in Deep, lowest cost otherwise) | Reasoning effort for predictions: `auto` / `none` / `low` / `medium` / `high`, saved to `~/.dsh/composer-autocomplete-config.json`; falls back to the lowest supported tier when unavailable |
 | ⏱️ **Runtime limits (live)** | `25000 ms` / `4` candidates | Tune per-prediction timeout (`100–120000 ms`) and max fallback candidates (`1–4`) right inside **Model & strategy** |
 | 🛡️ **Redact secrets before sending** | On | Replaces common API keys/tokens with `[REDACTED]` locally and records a numeric-only **Secrets redacted** hit count |
-| 📤 **Filter breakdown & JSON export** | — | Inspect declarative filter rule counts (speaker prefix, intent conflict, echo repeat, etc.) and export a sanitized numeric-only JSON stats snapshot |
+| 📤 **Filter breakdown & JSON export** | — | Inspect declarative filter rule counts (speaker prefix, intent conflict, echo repeat, etc.) and export an aggregate JSON stats snapshot (model/group labels included, no chat text) |
 
 ---
 
@@ -269,7 +269,7 @@ Open **Settings → Autocomplete → Model & strategy**, pick a lighter model (o
 <details>
 <summary><b>5. Will upgrading to <code>2.4.0+</code> lose my old settings or stats?</b></summary>
 
-No. Legacy pricing, FX, currency, and daily budget fields in saved files are silently ignored on load while your model selection, preferences, and historical stats stay intact. You can also export a numeric-only snapshot anytime with **Export JSON**.
+No. Legacy pricing, FX, currency, and daily budget fields in saved files are silently ignored on load while your model selection, preferences, and historical stats stay intact. You can also export an aggregate stats snapshot anytime with **Export JSON**.
 
 </details>
 

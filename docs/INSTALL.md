@@ -81,7 +81,7 @@ dsh plugin --profile desktop add dsh-autocomplete-desktop
 
 初次使用总开关默认关闭。升级保留已保存的偏好，只有缺失项才采用新默认值。请说明实际版本和已验证的范围，再询问是否需要改变设置。可以参考下面这段话。
 
-> 打开对话气泡按钮后，每轮正常回复结束时，插件会额外请求模型猜下一句。最多尝试 4 个候选，失败回退、超时和留空也可能计费。只在空输入框显示灰字。Tab 只填草稿，发送前可以改。Esc 默认忽略。
+> 打开对话气泡按钮后，每轮正常回复结束时，插件会额外请求模型猜下一句。默认仅用首选模型；开启回退时最多尝试 4 个候选，失败回退、超时和留空也可能计费。只在空输入框显示灰字。Tab 只填草稿，发送前可以改。Esc 默认忽略。
 >
 > 首次打开有已完成问答的会话也会尝试预测，这项默认开启。关掉后只等新回复。默认使用本会话最近 3 轮，可选 1–5 轮，合计最多 3600 个字符。短记忆默认开，再往前最多取 6 轮，共 600 个字符以内，可以单独关掉。摘要由插件在本地摘录，更多预测输入可能增加费用。
 >
@@ -127,7 +127,7 @@ dsh plugin --profile desktop add dsh-autocomplete-desktop
    - 同源接口 `GET /composer-autocomplete/status` 的 `sessions[].error` 是错误码。`errorModel` 标识对应的候选，`resolved` 是实际成功的模型及来源（`config` / `session` / `catalog`），`sessionModel` 是当前会话记录的模型。
    - `NO_MODEL` 或 `MODEL_UNAVAILABLE` 时核对模型和服务商 ID，`AUTH_FAILED` 时检查登录状态与密钥，`ACCOUNT_QUOTA` 时检查服务商余额，`RATE_LIMITED` 时稍后重试。`ABSTAIN` 表示主动留空。
    - 对于第三方/本地模型：确保用户 DSH 本身能正常对话调用它；有些推理模型会先消耗很多 token 思考，如果总是没有文字建议，把 `maxOutputTokens` 调到 `1024` 左右再重启。
-   - 想看预测质量：打开设置页或插件详情页下方的「预测质量（今日）」；接口 `GET /composer-autocomplete/stats`，支持查看规则过滤明细、密钥脱敏拦截次数并一键导出纯数字 JSON。短记忆对照测试方法见 [EXPERIMENT.md](./EXPERIMENT.md)。
+   - 想看预测质量：打开设置页或插件详情页下方的「预测质量（今日）」；接口 `GET /composer-autocomplete/stats`，支持查看规则过滤明细、密钥脱敏拦截次数并一键导出汇总统计 JSON（不含对话原文）。短记忆对照测试方法见 [EXPERIMENT.md](./EXPERIMENT.md)。
 
 ## 5. 常见问题
 

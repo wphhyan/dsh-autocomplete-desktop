@@ -69,7 +69,14 @@ export function detectPrimaryLanguage(exchanges) {
   if (!latest) return 'zh'
   const u = String(latest.user || '')
   const a = String(latest.assistant || '')
-  const typed = latest.provenanceDetail?.segments?.filter(s => s.source === 'typed').map(s => s.text).join(' ') || u
+  const segTyped = latest.provenanceDetail?.segments?.filter(s => s.source === 'typed').map(s => s.text).join(' ')
+  let typed = segTyped || u
+  if (segTyped) {
+    const core = segTyped.replace(/[\s\p{P}\p{S}]/gu, '')
+    if (Array.from(core).length < 6 && !/[\u3400-\u9fff\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(core)) {
+      typed = u
+    }
+  }
   const plain = stripNonProse(typed)
   const prose = plain.replace(/「[^」]*」|『[^』]*』/gu, ' ')
   const countKana = s => s.match(/[\p{Script=Hiragana}\p{Script=Katakana}]/gu)?.length || 0
@@ -123,6 +130,45 @@ export function predictionPrompt(input, lang = 'zh', firstTurn = false) {
 
 const suggestionPrefix = /^(?:建议|下一句|预测|可能的下一句|回复建议|予測|提案|次の一文|次のメッセージ|예측|제안|다음\s*(?:문장|메시지)|suggestion|prediction|next(?:\s+(?:prompt|message))?)\s*[:：]\s*/iu
 
+const QUOTE_PAIRS = [['"', '"'], ["'", "'"], ['“', '”'], ['‘', '’'], ['「', '」'], ['『', '』']]
+
+function stripMatchingQuotes(value) {
+  let s = value.trim()
+  while (s.length >= 2) {
+    let stripped = false
+    for (const [open, close] of QUOTE_PAIRS) {
+      if (!s.startsWith(open) || !s.endsWith(close)) continue
+      if (open === close) {
+        if (s.indexOf(open, 1) === s.length - 1) {
+          s = s.slice(1, -1).trim()
+          stripped = true
+          break
+        }
+      } else {
+        let depth = 0
+        let matchesEnd = false
+        for (let i = 0; i < s.length; i += 1) {
+          if (s[i] === open) depth += 1
+          else if (s[i] === close) {
+            depth -= 1
+            if (depth === 0) {
+              matchesEnd = i === s.length - 1
+              break
+            }
+          }
+        }
+        if (matchesEnd) {
+          s = s.slice(1, -1).trim()
+          stripped = true
+          break
+        }
+      }
+    }
+    if (!stripped) break
+  }
+  return s
+}
+
 /** Normalize the helper model's output into one plain suggestion line. */
 export function cleanSuggestion(raw, maxChars = 120) {
   let s = String(raw ?? '').replace(/\r/g, '').trim()
@@ -139,9 +185,9 @@ export function cleanSuggestion(raw, maxChars = 120) {
   }
   const lines = s.split('\n').map((line) => line.trim()).filter(Boolean)
   s = lines[0] || ''
-  s = s.replace(/^["'“”‘’「」『』]+/, '').replace(/["'“”‘’「」『』]+$/, '').trim()
+  s = stripMatchingQuotes(s)
   s = s.replace(suggestionPrefix, '')
-  s = s.replace(/^["'“”‘’「」『』]+/, '').replace(/["'“”‘’「」『』]+$/, '').trim()
+  s = stripMatchingQuotes(s)
   s = s.replace(/^\*\*([^*\n]+)\*\*$/, '$1').replace(/^__([^_\n]+)__$/, '$1').trim()
   if (/^(?:空|空字符串|无|没有|none|null|n\/a|（空）|\(空\))$/i.test(s)) return ''
   const chars = Array.from(s)
@@ -243,7 +289,10 @@ export function matchContextFilter(candidate, exchanges, contextTurns = 3) {
 
 export function handsFloorToPredictor(reply) {
   const actor = '(?:预测模型|预测器|补全模型|自动补全|灰字|predictor|autocomplete)'
-  const floor = '(?:同事|代表|发表.{0,5}意见|发言|投票|表决|提案|修正案|辩护|cast a vote|take the floor|have a say)'
+  if (new RegExp(actor + '.{0,10}(?:不|不会|并不|从未|无法|不能|无权|没有)(?:参与|投票|表决|发言|发表|代表)', 'iu').test(reply)) {
+    return false
+  }
+  const floor = '(?:同事|代表(?:大家|我们|用户|人类|一方|团队|委员会|发言|投票)|发表.{0,5}意见|发言|投票|表决|提案|修正案|辩护|cast a vote|take the floor|have a say)'
   return new RegExp(actor + '.{0,18}' + floor + '|' + floor + '.{0,18}' + actor, 'iu').test(reply)
 }
 
@@ -348,8 +397,8 @@ function questionShares(rounds, available) {
   return shares
 }
 
-function buildMemoryBlock(older, { memoryEnabled, memoryChars, memoryRounds, lang = 'zh' }) {
-  if (!memoryEnabled || !older.length) return ''
+function buildMemoryBlock(older, { memoryEnabled, memoryChars, memoryRounds, lang = 'zh', redactEnabled = true }) {
+  if (!memoryEnabled || !older.length) return { text: '', redactions: 0 }
   const isEn = lang !== 'zh'
   const header = isEn
     ? '[Earlier short-term memory (this session only, user words first)]'
@@ -358,21 +407,25 @@ function buildMemoryBlock(older, { memoryEnabled, memoryChars, memoryRounds, lan
   const budget = memoryChars - 1
   const headerLen = countChars(header)
   let usable = budget - headerLen - window.length
-  if (usable < 60) return ''
+  if (usable < 60) return { text: '', redactions: 0 }
   while (window.length > 1 && Math.floor(usable / window.length) < 24) {
     window.shift()
     usable = budget - headerLen - window.length
   }
   const share = Math.floor(usable / window.length)
-  if (share < 24) return ''
+  if (share < 24) return { text: '', redactions: 0 }
   const entriesNewestFirst = []
+  let memoryRedactions = 0
   for (let i = window.length - 1; i >= 0; i -= 1) {
-    const ex = window[i]
+    const rawEx = window[i]
+    const redacted = redactExchange(rawEx, redactEnabled)
+    const ex = redacted.exchange
     const prefix = isEn
       ? `- User[${provenanceLabel(ex.provenance, 'en')}]: `
       : `- 用户[${provenanceLabel(ex.provenance, 'zh')}]：`
     const room = share - countChars(prefix)
     if (room < 8) continue
+    memoryRedactions += redacted.redactions
     const gistPrefix = isEn ? '; Assistant: ' : '；助手摘要：'
     const gistBudget = room >= 36 && ex.assistant && ex.provenance !== 'reaction'
       ? Math.floor(room / 4) : 0
@@ -390,8 +443,8 @@ function buildMemoryBlock(older, { memoryEnabled, memoryChars, memoryRounds, lan
     }
     entriesNewestFirst.push(entry)
   }
-  if (!entriesNewestFirst.length) return ''
-  return header + '\n' + entriesNewestFirst.reverse().join('\n')
+  if (!entriesNewestFirst.length) return { text: '', redactions: 0 }
+  return { text: header + '\n' + entriesNewestFirst.reverse().join('\n'), redactions: memoryRedactions }
 }
 
 function redactExchange(ex, enabled) {
@@ -421,14 +474,15 @@ function redactExchange(ex, enabled) {
 
 export function buildPredictionInput(exchanges, { contextTurns, maxInputChars, memoryEnabled, memoryChars, memoryRounds, redactSecrets: redactEnabled = true }) {
   const rawAll = Array.isArray(exchanges) ? exchanges : []
-  const needed = memoryEnabled ? rawAll : rawAll.slice(-contextTurns)
+  if (!rawAll.length) return { input: '', lang: 'zh', redactions: 0 }
+  const recentRaw = rawAll.slice(-contextTurns)
+  const olderRaw = memoryEnabled ? rawAll.slice(0, -contextTurns).slice(-memoryRounds) : []
   let redactions = 0
-  const all = redactEnabled ? needed.map(ex => {
+  const picked = redactEnabled ? recentRaw.map(ex => {
     const res = redactExchange(ex, true)
     redactions += res.redactions
     return res.exchange
-  }) : needed
-  const picked = all.slice(-contextTurns)
+  }) : recentRaw
   if (!picked.length) return { input: '', lang: 'zh', redactions: 0 }
   const lang = detectPrimaryLanguage(picked)
   const isEn = lang !== 'zh'
@@ -463,6 +517,7 @@ export function buildPredictionInput(exchanges, { contextTurns, maxInputChars, m
     return excerpt(ex.assistant, Math.floor(left * weight / (picked.length + 1)))
   })
   const recent = render(questions, answers)
-  const memory = buildMemoryBlock(all.slice(0, -contextTurns), { memoryEnabled, memoryChars, memoryRounds, lang })
-  return { input: memory ? memory + '\n' + recent : recent, lang, redactions }
+  const memory = buildMemoryBlock(olderRaw, { memoryEnabled, memoryChars, memoryRounds, lang, redactEnabled })
+  redactions += memory.redactions
+  return { input: memory.text ? memory.text + '\n' + recent : recent, lang, redactions }
 }

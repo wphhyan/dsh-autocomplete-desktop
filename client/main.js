@@ -167,6 +167,7 @@ window.__ModuleLoader__.load({
     let configRequest = 0
     let modelsRequest = 0
     let testRequest = 0
+    let testCtrl = null
     const runtime = { ctx: null, t: null }
 
     function subscribeEnabled(fn) { enabledListeners.add(fn); return () => enabledListeners.delete(fn) }
@@ -290,7 +291,10 @@ window.__ModuleLoader__.load({
     }
     function reflectPause(sid, payload) {
       reflectPrivacy(sid, payload)
-      if (payload.paused === pausedSessions.has(sid)) return
+      if (typeof payload.paused !== 'boolean') return
+      const clearedError = pauseErrors.delete(sid)
+      const changed = payload.paused !== pausedSessions.has(sid)
+      if (!clearedError && !changed) return
       if (payload.paused) pausedSessions.add(sid)
       else pausedSessions.delete(sid)
       if (payload.paused) ghost.updateSuggestion(sid, null)
@@ -375,13 +379,24 @@ window.__ModuleLoader__.load({
       }
       const reasoningEfforts = Array.isArray(j.reasoningEfforts) && j.reasoningEfforts.length
         ? j.reasoningEfforts : configUi.reasoningEfforts
+      const nextProvider = c.provider || 'auto'
+      const nextModel = c.model || 'auto'
+      const nextFallback = c.fallback || 'strict'
+      const nextStrategy = ['fast', 'deep'].includes(c.strategy) ? c.strategy : 'balanced'
+      const nextEffort = reasoningEfforts.includes(c.reasoningEffort) ? c.reasoningEffort : 'auto'
+      const modelChanged = configUi.loaded && (
+        nextProvider !== configUi.provider || nextModel !== configUi.model ||
+        nextFallback !== configUi.fallback || nextStrategy !== configUi.strategy ||
+        nextEffort !== configUi.reasoningEffort
+      )
       patchConfigUi({
         ...(!j.readError ? { confirmReset: null } : {}),
+        ...(modelChanged ? { testResult: null } : null),
         ...view, readError: Boolean(j.readError), loaded: !j.readError,
-        provider: c.provider || 'auto', model: c.model || 'auto', fallback: c.fallback || 'strict',
-        strategy: ['fast', 'deep'].includes(c.strategy) ? c.strategy : 'balanced',
+        provider: nextProvider, model: nextModel, fallback: nextFallback,
+        strategy: nextStrategy,
         reasoningEfforts,
-        reasoningEffort: reasoningEfforts.includes(c.reasoningEffort) ? c.reasoningEffort : 'auto',
+        reasoningEffort: nextEffort,
         redactSecrets: c.redactSecrets !== false,
         personalization: c.personalization === true, preferences: j.preferences ?? null,
       })
@@ -406,7 +421,7 @@ window.__ModuleLoader__.load({
         syncConfig(j)
         configTag = res.headers?.get?.('ETag') || ''
         if (!background || configUi.error === 'configLoadError') {
-          patchConfigUi({ error: j.lastSaveError ? 'CONFIG_WRITE_FAILED' : '' })
+          patchConfigUi({ error: j.lastSaveError ? 'CONFIG_WRITE_FAILED' : '', editingPreferences: false })
         }
       } catch {
         if (request === configRequest) patchConfigUi({ loaded: false, error: 'configLoadError' })
@@ -438,11 +453,22 @@ window.__ModuleLoader__.load({
         patchConfigUi({ models: j.models })
       } catch { /* catalog unavailable */ }
     }
+    function abortModelTest() {
+      testRequest += 1
+      if (testCtrl) {
+        try { testCtrl.abort() } catch { /* ignore */ }
+        testCtrl = null
+      }
+      if (configUi.testing || configUi.testResult !== null) {
+        patchConfigUi({ testing: false, testResult: null })
+      }
+    }
     async function testModelConnection() {
       if (!configUi.loaded || configUi.saving || configUi.recovering || configUi.testing) return
       const request = ++testRequest
+      if (testCtrl) { try { testCtrl.abort() } catch { /* ignore */ } }
       patchConfigUi({ testing: true, testResult: null })
-      const ctrl = new AbortController()
+      const ctrl = testCtrl = new AbortController()
       const timer = setTimeout(() => ctrl.abort(), 16000)
       try {
         const res = await fetch(API + '/test', {
@@ -474,6 +500,7 @@ window.__ModuleLoader__.load({
         patchConfigUi({ testing: false, testResult: { ok: false, error: 'modelTestFailed' } })
       } finally {
         clearTimeout(timer)
+        if (testCtrl === ctrl) testCtrl = null
       }
     }
     async function saveRuntimeConfig(fields) {
@@ -505,6 +532,23 @@ window.__ModuleLoader__.load({
             const draft = drafts.get(id)
             if (draft) draft.base = configBase
           }
+          const immediateKeys = ['provider', 'model', 'fallback', 'redactSecrets', 'personalization', 'strategy', 'reasoningEffort']
+          const hasDraftDiff = [...submitted.keys()].some(id => drafts.has(id))
+          const hasImmediateDiff = immediateKeys.some(k => Object.prototype.hasOwnProperty.call(patch, k) && patch[k] !== j.config[k])
+          if (!hasDraftDiff && !hasImmediateDiff) {
+            const tr = runtime.t
+            patchConfigUi({
+              saving: false,
+              editingPreferences: false,
+              error: '',
+              savedMessage: tr ? tr(j.persisted === false ? 'configTemporary' : 'configSaved') : 'Saved',
+            })
+            configSavedTimer = setTimeout(() => {
+              configSavedTimer = null
+              if (configUi.savedMessage) patchConfigUi({ savedMessage: '' })
+            }, 2500)
+            return
+          }
           patchConfigUi({ saving: false, error: 'CONFIG_CONFLICT' })
           return
         }
@@ -524,6 +568,7 @@ window.__ModuleLoader__.load({
         const modelChanged = patch.strategy !== undefined || patch.provider !== undefined || patch.model !== undefined || patch.fallback !== undefined || patch.reasoningEffort !== undefined
         patchConfigUi({
           saving: false,
+          editingPreferences: false,
           ...(modelChanged ? { testResult: null } : null),
           savedMessage: tr ? tr(j.persisted === false ? 'configTemporary' : 'configSaved') : 'Saved',
           error: '',
@@ -591,6 +636,7 @@ window.__ModuleLoader__.load({
       if (!payload) return
       const json = JSON.stringify(payload, null, 2)
       const date = payload.today?.date || new Date().toISOString().slice(0, 10)
+      let ok = true
       try {
         if (typeof Blob === 'function' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && typeof document !== 'undefined' && typeof document.createElement === 'function') {
           const blob = new Blob([json], { type: 'application/json' })
@@ -603,7 +649,8 @@ window.__ModuleLoader__.load({
           a.remove?.()
           setTimeout(() => { try { URL.revokeObjectURL(url) } catch { /* ignore */ } }, 1000)
         }
-      } catch { /* ignore download errors in restricted environments */ }
+      } catch { ok = false }
+      if (!ok) return
       if (exportNoticeTimer) clearTimeout(exportNoticeTimer)
       statsUi = { ...statsUi, exported: true }
       notifyStatsUi()
@@ -927,7 +974,7 @@ window.__ModuleLoader__.load({
           let ctrl
           const refresh = () => {
             ctrl?.abort()
-            if (document.hidden) { forgetPrivacy(sid, true); return }
+            if (document.hidden) return
             if (changingPrivacy.has(sid)) return
             const request = ctrl = new AbortController()
             const timer = setTimeout(() => {
@@ -985,6 +1032,7 @@ window.__ModuleLoader__.load({
             'aria-label': privacyLabel + ' · ' + privacyHint, title: privacyHint,
             'aria-pressed': locked && !failedPrivacy,
             disabled: pendingPrivacy || changingPause.has(sid) || Boolean(mode?.readError) ||
+              (!mode && !failedPrivacy) ||
               (locked && !mode.error && !Number.isSafeInteger(mode.privacyRevision)),
             'data-warning': mode?.error || failedPrivacy ? '1' : undefined,
             onClick: () => changePrivacy(sid, !locked || failedPrivacy || Boolean(mode?.error), mode),
@@ -1044,8 +1092,7 @@ window.__ModuleLoader__.load({
             configBase = {}
             statsTag = ''
             configTag = ''
-            testRequest += 1
-            patchConfigUi({ testing: false, testResult: null })
+            abortModelTest()
             ghost.resetState()
             runtime.ctx = null
             runtime.t = null
@@ -1078,7 +1125,7 @@ window.__ModuleLoader__.load({
           getStatsUi: () => statsUi,
           setEnabled, setPref, setContextTurns,
           loadStatsView, loadConfigView, loadModelsView, saveRuntimeConfig, editField,
-          testModelConnection, formatPredictionError: (payload) => predictionMessage(t, payload),
+          testModelConnection, abortModelTest, formatPredictionError: (payload) => predictionMessage(t, payload),
           recoverStorage, resetPreferences, retrySettings,
           setStatsScope, armStatsReset, disarmStatsReset, requestStatsReset, exportStatsJson,
           patchConfigUi, clearPreferenceResetTimer,

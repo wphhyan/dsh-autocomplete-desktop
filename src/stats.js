@@ -10,6 +10,7 @@ import path from 'node:path'
 import { VARIANT_KEY_RE } from './contract.js'
 
 const MAX_STATS_DAYS = 90
+const MAX_STATS_BYTES = 8 * 1024 * 1024
 
 export function localDayKey(at = Date.now()) {
   const d = new Date(at)
@@ -116,12 +117,10 @@ export function createStatsStore(cfg, { promptVersion, getDefaultVariant, isDisp
   let warned = false
   let lastSaveError = null
   let lastSavedAt = 0
-  let version = 0
   // Separate from the disk write sequence: updates can share a millisecond
   // or a pending save, and memory-only stores never queue a write.
   let revision = 0
   let saveSeq = 0
-  let saveQueue = Promise.resolve()
 
   function pruneOldDays(days, keepDays = MAX_STATS_DAYS) {
     const cutoff = localDayKey(Date.now() - keepDays * 86400000)
@@ -155,6 +154,12 @@ export function createStatsStore(cfg, { promptVersion, getDefaultVariant, isDisp
     loadedCorrupt = false
     let raw
     try {
+      const info = fs.statSync(statsPath)
+      if (!info.isFile() || info.size > MAX_STATS_BYTES) {
+        readError = 'STATS_READ_FAILED'
+        warn('stats file too large or invalid; writes paused until recovery', { code: readError })
+        return fresh
+      }
       raw = fs.readFileSync(statsPath, 'utf8')
     } catch (err) {
       if (err.code === 'ENOENT') return fresh
@@ -232,20 +237,17 @@ export function createStatsStore(cfg, { promptVersion, getDefaultVariant, isDisp
     return true
   }
 
-  function saveNow() {
+  function saveNow(targetData = data) {
     if (!statsPath) return { ok: true, persistent: false }
     if (readError) return { ok: false, persistent: true, error: readError }
-    const writeVersion = ++version
     const tmp = statsPath + '.tmp-' + process.pid + '-' + (++saveSeq)
     try {
       fs.mkdirSync(path.dirname(statsPath), { recursive: true })
-      fs.writeFileSync(tmp, JSON.stringify(data), { mode: 0o600, flag: 'wx' })
+      fs.writeFileSync(tmp, JSON.stringify(targetData), { mode: 0o600, flag: 'wx' })
       fs.renameSync(tmp, statsPath)
-      if (writeVersion === version) {
-        lastSavedAt = Date.now()
-        lastSaveError = null
-        warned = false
-      }
+      lastSavedAt = Date.now()
+      lastSaveError = null
+      warned = false
       return { ok: true, persistent: true, savedAt: lastSavedAt }
     } catch {
       try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp) } catch { /* ignore */ }
@@ -258,42 +260,13 @@ export function createStatsStore(cfg, { promptVersion, getDefaultVariant, isDisp
     }
   }
 
-  function saveAsync() {
-    if (!statsPath || readError || isDisposed()) return
-    const expectedVersion = ++version
-    const payload = JSON.stringify(data)
-    const tmp = statsPath + '.tmp-' + process.pid + '-' + (++saveSeq)
-    saveQueue = saveQueue.then(async () => {
-      if (isDisposed() || expectedVersion !== version) return
-      try {
-        await fs.promises.mkdir(path.dirname(statsPath), { recursive: true })
-        await fs.promises.writeFile(tmp, payload, { mode: 0o600, flag: 'wx' })
-        if (isDisposed() || expectedVersion !== version) {
-          try { await fs.promises.unlink(tmp) } catch { /* ignore */ }
-          return
-        }
-        await fs.promises.rename(tmp, statsPath)
-        lastSavedAt = Date.now()
-        lastSaveError = null
-        warned = false
-      } catch {
-        try { await fs.promises.unlink(tmp) } catch { /* ignore */ }
-        lastSaveError = 'STATS_WRITE_FAILED'
-        if (!warned) {
-          warned = true
-          warn('stats save failed; statistics stay in memory', { code: lastSaveError })
-        }
-      }
-    })
-  }
-
   function touch() {
     revision++
     data.updatedAt = Date.now()
     if (!statsPath || readError || saveTimer) return
     saveTimer = setTimeout(() => {
       saveTimer = null
-      saveAsync()
+      if (!isDisposed()) saveNow()
     }, 150)
     if (typeof saveTimer.unref === 'function') saveTimer.unref()
   }
@@ -496,15 +469,15 @@ export function createStatsStore(cfg, { promptVersion, getDefaultVariant, isDisp
 
   function reset() {
     if (readError) return { ok: false, persistent: true, error: readError }
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
+    const next = { ...emptyStats(), updatedAt: Date.now() }
+    const saved = statsPath ? saveNow(next) : { ok: true, persistent: false }
+    if (statsPath && !saved.ok) return saved
     epoch += 1
     revision++
-    data.totals = emptyCounters()
-    data.days = {}
-    data.variants = {}
-    data.models = {}
+    data = next
     labels.clear()
-    data.updatedAt = Date.now()
-    return flush()
+    return saved
   }
 
   return {

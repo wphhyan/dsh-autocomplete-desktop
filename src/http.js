@@ -11,7 +11,7 @@ export function conditionalJson(epoch, resource) {
     }
     const etag = 'W/"' + epoch + '-' + resource + '-' + revision + '"'
     if (req.headers?.['if-none-match'] === etag) {
-      res.writeHead(304, { ETag: etag, 'Cache-Control': 'no-store' })
+      res.writeHead(304, { ETag: etag, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
       return res.end()
     }
     sendJson(res, 200, build(), etag)
@@ -24,6 +24,7 @@ export function sendJson(res, code, payload, etag) {
     ...(etag ? { ETag: etag } : {}),
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
   })
   res.end(body)
 }

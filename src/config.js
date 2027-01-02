@@ -10,6 +10,7 @@ import { CONTEXT_TURNS_DEFAULT, REASONING_EFFORTS } from './contract.js'
 export { REASONING_EFFORTS } from './contract.js'
 
 const strategies = ['fast', 'balanced', 'deep']
+const MAX_CONFIG_BYTES = 2 * 1024 * 1024
 
 // Derive request-only limits. Switching profiles never rewrites the user's caps.
 export function predictionPlan(config, latest, contextTurns, maxInputChars, memoryEnabled) {
@@ -120,6 +121,12 @@ export function createConfigStore(cfg, { warn }) {
     lastSaveError = null
     let parsed
     try {
+      const info = fs.statSync(configPath)
+      if (!info.isFile() || info.size > MAX_CONFIG_BYTES) {
+        readError = 'CONFIG_READ_FAILED'
+        warn('user config too large or invalid; changes paused until recovery', { code: readError })
+        return
+      }
       parsed = parseConfig(fs.readFileSync(configPath, 'utf8'))
     } catch (err) {
       if (err.code === 'ENOENT') return

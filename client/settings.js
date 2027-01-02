@@ -4,7 +4,7 @@ export function makeSettings({
   getEnabled, getPrefs, getConfigUi, getStatsUi,
   setEnabled, setPref, setContextTurns,
   loadStatsView, loadConfigView, loadModelsView, saveRuntimeConfig, editField,
-  testModelConnection, formatPredictionError,
+  testModelConnection, abortModelTest, formatPredictionError,
   recoverStorage, resetPreferences, retrySettings,
   setStatsScope, armStatsReset, disarmStatsReset, requestStatsReset, exportStatsJson,
   patchConfigUi, clearPreferenceResetTimer,
@@ -47,6 +47,7 @@ export function makeSettings({
         document.removeEventListener?.('visibilitychange', visibility)
         clearInterval(timer)
         clearPreferenceResetTimer()
+        abortModelTest?.()
         patchConfigUi({ confirmPreferences: false, resetNotice: '', testResult: null })
       }
     }, [])
@@ -212,19 +213,21 @@ export function makeSettings({
       style: { padding: '10px 0 14px', borderTop: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.25))' },
     },
       h('summary', { style: { cursor: 'pointer', fontSize: '12px', fontWeight: 500 } },
-        t('preferencesSummary') + ' · ' + profile.samples + ' ' + t('preferencesSamples')),
+        t('preferencesSummary') + ' · ' + profile.samples + ' ' + t(profile.samples === 1 && t('profileLanguage') === 'en' ? 'preferencesSample' : 'preferencesSamples')),
       h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '10px', fontSize: '12px' } },
         h('div', { style: SETTINGS_STYLE.rowDesc }, [
-          t('meanLength') + ' ' + (profile.meanChars ?? '—'),
+          t('meanLength') + ' ' + (profile.meanLength != null ? Number(profile.meanLength).toFixed(1) : '—'),
           t('shortRate') + ' ' + pctText(profile.shortRate),
           t('questionRate') + ' ' + pctText(profile.questionRate),
           t('punctuationRate') + ' ' + pctText(profile.punctuationRate),
         ].join(' · ')),
         h('div', { style: SETTINGS_STYLE.rowDesc },
-          profile.hints?.[t('profileLanguage')] || t('styleThreshold')),
+          cfgUi.personalization && !profile.readError && !profile.lastSaveError
+            ? (profile.hints?.[t('profileLanguage')] || t('styleThreshold'))
+            : t('stylePaused')),
         h('div', { style: SETTINGS_STYLE.rowDesc },
           t('lengthFeedback') + ': ' + ['short', 'medium', 'long'].map(k => {
-            const b = profile.lengths?.[k] || { resolved: 0, effective: 0, rewritten: 0 }
+            const b = profile.byLength?.[k] || { resolved: 0, effective: 0, rewritten: 0 }
             return t('length_' + k) + ' ' + b.resolved + ' / ' + b.effective + ' / ' + b.rewritten
           }).join(' · ')),
         h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' } },

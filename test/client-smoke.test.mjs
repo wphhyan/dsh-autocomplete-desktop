@@ -1009,7 +1009,23 @@ assert.ok(fetchLog.filter(f => f.url.includes('/suggestion?')).every(f => !f.url
       return { ok: true, json: async () => ({ ok: false, error: 'AUTH_FAILED', errorModel: { provider: 'p', model: 'm' }, latencyMs: 45 }) }
     }
     if (u === '/composer-autocomplete/config') {
-      return { ok: true, json: async () => ({ ok: true, persistent: true, configRevision: 1, settingsEpoch: state.settingsEpoch, config: { provider: 'p', model: 'm', timeoutMs: 25000, maxCandidates: 4, redactSecrets: true } }) }
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true, persistent: true, configRevision: 1, settingsEpoch: state.settingsEpoch,
+          config: { provider: 'p', model: 'm', timeoutMs: 25000, maxCandidates: 4, redactSecrets: true, personalization: false },
+          preferences: {
+            samples: 1, meanLength: 14.5, shortRate: 0, questionRate: 1, punctuationRate: 1,
+            hints: { zh: '措辞简短', en: 'brief phrasing' },
+            byLength: {
+              short: { resolved: 3, effective: 2, rewritten: 1 },
+              medium: { resolved: 0, effective: 0, rewritten: 0 },
+              long: { resolved: 0, effective: 0, rewritten: 0 },
+            },
+            persistent: true, readError: null, lastSaveError: null,
+          },
+        }),
+      }
     }
     if (u === '/composer-autocomplete/stats') {
       const today = {
@@ -1025,7 +1041,7 @@ assert.ok(fetchLog.filter(f => f.url.includes('/suggestion?')).every(f => !f.url
         },
         tokens: { input: 100, output: 20, cacheRead: 0, cacheWrite: 0, callsWithUsage: 1 },
       }
-      return { ok: true, json: async () => ({ ok: true, persistent: true, promptVersion: 'V2.8', today, totals: today, models: [], variants: [], storage: { internalSecret: 'drop-me' } }) }
+      return { ok: true, json: async () => ({ ok: true, persistent: true, promptVersion: 'V2.8', today, totals: today, models: [], variants: [{ key: 'turns=3;memory=on;prompt=V2.8.style', ...today }], storage: { internalSecret: 'drop-me' } }) }
     }
     return baseFetch(url, init)
   }
@@ -1103,6 +1119,15 @@ assert.ok(fetchLog.filter(f => f.url.includes('/suggestion?')).every(f => !f.url
     stopSettings = mountSettings.effects[0].fn() || (() => {})
     await new Promise(r => setTimeout(r, 30))
     const tree1 = render(settingsReg.component, {}).tree
+    const prefDetails = findNodes(tree1, n => n.props?.className === 'dsh-ca-preferences')[0]
+    assert.ok(prefDetails, 'preferences panel rendered')
+    const prefText = flatText(prefDetails)
+    assert.ok(prefText.includes('14.5'), 'renders meanLength rounded to 1 decimal')
+    assert.ok(prefText.includes('3 / 2 / 1'), 'renders byLength feedback counts')
+    assert.ok(prefText.includes(':stylePaused'), 'shows paused hint when personalization is off')
+    const variantRow = findNodes(tree1, n => n.props?.className === 'dsh-ca-stats-variant')[0]
+    assert.ok(variantRow && flatText(variantRow).includes('V2.8') && flatText(variantRow).includes(':styleTag') && !flatText(variantRow).includes('V2.8.style'))
+
     const filterLine = findNodes(tree1, n => n.props?.className === 'dsh-ca-filter-rules')[0]
     assert.ok(filterLine, 'filterRules breakdown rendered when filtered > 0')
     assert.match(flatText(filterLine), /:filterRuleTitle.*:filterRule_speaker_prefix 1.*:filterRule_intent_conflict 1/)

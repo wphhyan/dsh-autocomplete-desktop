@@ -209,18 +209,19 @@ export const apply = (ctx, rawConfig = {}) => {
       return
     }
     const route = createRouter(webServer, disposers)
+    const validSessionId = (sid) => typeof sid === 'string' && sid.trim().length > 0 && sid.length <= 4096 && !/[\u0000-\u001f\u007f]/.test(sid)
 
     // Reading toolbar state must never count as an active composer.
     route('GET', '/composer-autocomplete/session-state', async (req, res) => {
       const sid = new URL(req.url || '/', 'http://localhost').searchParams.get('sessionId')
-      if (!sid) return sendJson(res, 400, { ok: false, error: 'sessionId is required' })
+      if (!validSessionId(sid)) return sendJson(res, 400, { ok: false, error: 'sessionId is required' })
       sendJson(res, 200, { ok: true, ...settings(), ...sessions.sessionFlags(sid) })
     })
 
     route('GET', '/composer-autocomplete/suggestion', async (req, res) => {
       const url = new URL(req.url || '/', 'http://localhost')
       const sid = url.searchParams.get('sessionId') || ''
-      if (!sid) { sendJson(res, 400, { ok: false, error: 'sessionId is required' }); return }
+      if (!validSessionId(sid)) { sendJson(res, 400, { ok: false, error: 'sessionId is required' }); return }
       sessions.touchPresence(sid)
       sessions.syncSession(sid)
       sendJson(res, 200, sessions.suggestionPayloadFor(sid))
@@ -229,7 +230,7 @@ export const apply = (ctx, rawConfig = {}) => {
     route('GET', '/composer-autocomplete/events', async (req, res) => {
       const url = new URL(req.url || '/', 'http://localhost')
       const sid = url.searchParams.get('sessionId') || ''
-      if (!sid) { sendJson(res, 400, { ok: false, error: 'sessionId is required' }); return }
+      if (!validSessionId(sid)) { sendJson(res, 400, { ok: false, error: 'sessionId is required' }); return }
       eventHub.subscribe(sid, req, res, sessions.suggestionPayloadFor(sid))
       sessions.syncSession(sid)
     })
@@ -309,7 +310,7 @@ export const apply = (ctx, rawConfig = {}) => {
     route('POST', '/composer-autocomplete/provenance', async (req, res) => {
       const body = await readJsonBody(req)
       const sid = typeof body?.sessionId === 'string' ? body.sessionId : ''
-      if (!sid) { sendJson(res, 400, { ok: false, error: 'sessionId is required' }); return }
+      if (!validSessionId(sid)) { sendJson(res, 400, { ok: false, error: 'sessionId is required' }); return }
       const undo = body.kind === 'undo'
       const receipt = body.receipt
       const scoped = typeof receipt === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(receipt)
@@ -418,7 +419,7 @@ export const apply = (ctx, rawConfig = {}) => {
     route('POST', '/composer-autocomplete/pause', async (req, res) => {
       const body = await readJsonBody(req)
       const sid = body?.sessionId
-      if (!sid || typeof sid !== 'string' || typeof body.paused !== 'boolean') {
+      if (!validSessionId(sid) || typeof body.paused !== 'boolean') {
         return sendJson(res, 400, { ok: false, error: 'INVALID_PAUSE' })
       }
       if (!enabled || body.epoch !== settingsEpoch) {
@@ -459,7 +460,7 @@ export const apply = (ctx, rawConfig = {}) => {
     route('POST', '/composer-autocomplete/dismiss', async (req, res) => {
       const body = await readJsonBody(req)
       const sid = typeof body?.sessionId === 'string' ? body.sessionId : ''
-      if (!sid) { sendJson(res, 400, { ok: false, error: 'sessionId is required' }); return }
+      if (!validSessionId(sid)) { sendJson(res, 400, { ok: false, error: 'sessionId is required' }); return }
       const st = sessions.states.get(sid)
       let changed = false
       // Older clients sent only an id for suggestions. An unscoped Esc on an
@@ -528,16 +529,16 @@ export const apply = (ctx, rawConfig = {}) => {
         return sendJson(res, 503, { ok: false, error: statsStore.readError, persisted: false, ...statsStore.summary() })
       }
       const saved = statsStore.reset()
+      if (statsStore.persistent && (!saved || !saved.ok)) {
+        sendJson(res, 500, { ok: false, error: 'STATS_WRITE_FAILED', persisted: false, ...statsStore.summary() })
+        return
+      }
       // Do not let an outstanding prepareCall or fallback reserve a fresh
       // allowance on behalf of a prediction from before the reset.
       for (const [sid, st] of sessions.states) {
         if (st.status !== 'generating') continue
         sessions.cancelPending(st)
         notifySession(sid)
-      }
-      if (statsStore.persistent && (!saved || !saved.ok)) {
-        sendJson(res, 500, { ok: false, error: 'STATS_WRITE_FAILED', persisted: false, ...statsStore.summary() })
-        return
       }
       sendJson(res, 200, { ok: true, persisted: Boolean(saved?.persistent), ...statsStore.summary() })
     })
@@ -595,11 +596,9 @@ export const apply = (ctx, rawConfig = {}) => {
       }
       recordConfigWrite(body)
       if (enablingRedaction && result.config.redactSecrets) {
-        for (const [sid, st] of sessions.states) {
-          if (st.status !== 'generating') continue
-          sessions.cancelPending(st)
-          notifySession(sid)
-        }
+        sessions.clearAll()
+        settingsRevision += 1
+        notifyAllSessions()
       }
       if (wasLearning !== result.config.personalization) invalidateLearning()
       if (result.modelChanged) {
@@ -624,6 +623,7 @@ export const apply = (ctx, rawConfig = {}) => {
       for (const [sid, at] of sessions.presence) if (!eventHub.has(sid) && now - at < presenceTtlMs && !sessions.isPrivate(sid)) present.push(sid)
       const list = []
       for (const [sid, st] of sessions.states) {
+        if (sessions.isPrivate(sid)) continue
         list.push({
           sessionId: sid, status: st.status, hasSuggestion: Boolean(st.suggestion),
           suggestionChars: st.suggestion ? Array.from(st.suggestion.text).length : 0,

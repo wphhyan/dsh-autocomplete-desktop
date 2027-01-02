@@ -240,3 +240,41 @@ test('malformed current daily usage pauses stats persistence until recovery', t 
     assert.equal(stats.summary().today.dispatched, 1)
   }
 })
+
+test('failed stats reset preserves in-memory counters and epoch; oversized files are rejected', t => {
+  const f = fixture(t)
+  const stats = f.stats()
+  stats.reserve(variant, model)
+  assert.ok(stats.flush().ok)
+  const beforeEpoch = stats.epoch
+  const rename = fs.renameSync
+  fs.renameSync = () => { throw new Error('disk full') }
+  try {
+    const res = stats.reset()
+    assert.equal(res.ok, false)
+    assert.equal(res.error, 'STATS_WRITE_FAILED')
+  } finally {
+    fs.renameSync = rename
+  }
+  assert.equal(stats.epoch, beforeEpoch)
+  assert.equal(stats.summary().totals.dispatched, 1)
+
+  const bigCfg = path.join(f.dir, 'big-config.json')
+  fs.writeFileSync(bigCfg, ' '.repeat(2 * 1024 * 1024 + 10))
+  const cfgStore = createConfigStore({ configFile: bigCfg }, { warn() {} })
+  assert.equal(cfgStore.readError, 'CONFIG_READ_FAILED')
+
+  const bigStats = path.join(f.dir, 'big-stats.json')
+  fs.writeFileSync(bigStats, ' '.repeat(8 * 1024 * 1024 + 10))
+  const bigStatsStore = createStatsStore({ statsFile: bigStats }, { warn() {}, isDisposed: () => false })
+  assert.equal(bigStatsStore.readError, 'STATS_READ_FAILED')
+})
+
+test('sync stats reset cancels pending debounced save without stale overwrite', async t => {
+  const f = fixture(t)
+  const stats = f.stats()
+  stats.reserve(variant, model)
+  assert.equal(stats.reset().ok, true)
+  await new Promise(r => setTimeout(r, 220))
+  assert.equal(f.stats().summary().totals.dispatched, 0)
+})

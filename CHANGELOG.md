@@ -2,6 +2,19 @@
 
 本项目基于 [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)（`v0.8.3`，MITNC-1.0）维护演进。
 
+## [2.4.4]
+
+本版全面修复代码审查发现的安全脱敏、统计持久化、引号清洗、偏好面板字段错位、隐私可见性、目录回退诊断、会话淘汰与配置冲突等问题，并完善文案与样式细节。
+
+### 修复与安全加固
+
+- **脱敏规则与窗口口径**：补全环境变量式密钥（如 `OPENAI_API_KEY`、`AWS_SECRET_ACCESS_KEY`）、Stripe 密钥（`sk_live_` / `pk_live_` / `rk_live_`）、`Authorization: Basic`、敏感 Cookie、中文凭据键名与短 URI 密码脱敏；未闭合/被截断的 PEM 私钥改为整段屏蔽；改为仅对实际进入发送窗口的历史消息脱敏并计数，防止计数虚高；开启「发送前脱敏」时同步撤回已就绪的旧建议。
+- **统计写盘与重置可靠性**：统计存储改为统一同步原子写入，消除异步写盘覆盖清零结果的竞态；重置写盘失败时不再清空内存计数与 epoch，仅在落盘成功后提交并取消在途预测；为配置和统计文件读取补充大小上限（2 MiB / 8 MiB）。
+- **建议文本清洗与语言检测**：`cleanSuggestion` 仅在首尾由同一对匹配引号包裹整串时剥离外层，避免破坏 `echo "hello"`、`git commit -m "fix"`、`他说「好」` 等含不成对引号的命令与引语；中文长建议后补 2 字符英文尾缀（如 `ok`）不再翻转检测语言；收紧 `handsFloorToPredictor` 避免误伤否定句与技术讨论。
+- **偏好面板回归与 UI 状态机**：修复偏好面板读取 `meanChars`/`lengths` 导致均值恒 `—`、长度分布恒 `0/0/0` 的 2.4.0 回归，改用宿主返回的 `meanLength`/`byLength` 并按开启状态展示风格提示；页面隐藏切走标签页时改为静默暂停而不再误报「隐私未确认」；修复配置 409 同值冲突后错误横幅永久残留、`editingPreferences` 不复位、导出 JSON 抛错仍提示成功以及 `pauseErrors` 不随权威态清除的问题；修复 `.style` 实验变体显示名与英文单数 `typed sample`。
+- **预测回退、超时与会话淘汰**：目录回退异常或超时不再掩盖已记录的首选模型失败（如 `AUTH_FAILED`）；`fallback: 'any'` 模式下遇到 `AUTH_FAILED` 自动跳过同服务商其他模型；为 `generate`、`testPrediction` 与 `ensureHistory` 补充超时保护，防止 provider 忽略 abort 或历史读取挂起卡死；LRU 淘汰会话时不再静默清除 `pausedSessions`，并在全活跃场景下严格守住 256 状态上限；离开设置页或模型配置变更时中止/清理「测试连接」状态。
+- **HTTP 与文档收口**：所有 JSON/304 响应补充 `X-Content-Type-Options: nosniff`；主要路由统一校验 `sessionId` 合法性；`/status` 过滤隐私会话；设置行增加 `flex-wrap` 并支持 `prefers-reduced-motion`；同步对齐默认首选模型与导出摘要文案，移除过期本地文件 `HANDOFF.md`。
+
 ## [2.4.3]
 
 本版修复跨服务商模型目录回退与客户端轮询态刷新边界，并优化推理模型自动排序和网络恢复重连。

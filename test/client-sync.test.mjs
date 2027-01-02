@@ -462,6 +462,14 @@ const enabledKey = 'dsh-composer-autocomplete:enabled'
   assert.equal((await route(api + '/config')).config.maxCandidates, 3)
   assert.ok(!right.hasText('CONFIG_CONFLICT'))
 
+  // Same-value 409 conflict auto-clears CONFIG_CONFLICT without getting stuck.
+  edit(right, 'maxCandidates', 2)
+  edit(left, 'maxCandidates', 2)
+  await save(left)
+  await save(right)
+  assert.equal((await route(api + '/config')).config.maxCandidates, 2)
+  assert.ok(!right.hasText('CONFIG_CONFLICT'), 'same-value 409 clears conflict banner')
+
   // A GET started before a successful save must not roll it back on return.
   const release = right.pause('/config')
   syncRight.refresh()

@@ -23,6 +23,7 @@ export const CSS = `
 .dsh-ca-stats-reset[data-armed="1"]{border-color:var(--dsw-alias-state-error-primary,#c0392b)!important;color:var(--dsw-alias-state-error-primary,#c0392b)!important;font-weight:600}
 .dsh-ca-input:focus-visible,.dsh-ca-select:focus-visible,.dsh-ca-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4d6bfe);outline-offset:1px}
 .dsh-ca-btn:hover{filter:brightness(1.08)}
+@media (prefers-reduced-motion:reduce){.dsh-ca-toggle[data-busy="1"] svg{animation:none}.dsh-ca-toggle,.dsh-ca-switch-track,.dsh-ca-switch-thumb,.dsh-ca-seg-btn{transition:none}}
 `
 
 // Critical layout and switch visuals are inline so the switches stay
@@ -39,7 +40,7 @@ export const SETTINGS_STYLE = {
     borderRadius: 'var(--dsw-radius-xl, 12px)',
     background: 'var(--dsw-alias-settings-card-fill, transparent)',
   },
-  row: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '24px', padding: '14px 0' },
+  row: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', rowGap: '10px', columnGap: '24px', padding: '14px 0' },
   rowText: { display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0, flex: '1 1 auto' },
   rowTitle: { fontSize: '13px', lineHeight: '20px', fontWeight: 500, color: 'var(--dsw-alias-label-primary, inherit)' },
   rowDesc: { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary, inherit)' },

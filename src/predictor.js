@@ -69,11 +69,38 @@ export function createPredictor({
   const activeTests = new Set()
   let inFlightTest = null
 
+  function raceTimeout(promise, ms, signal, onTimeout) {
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(Object.assign(new Error('aborted'), { code: 'ABORTED' }))
+        return
+      }
+      let settled = false
+      const done = (fn, value) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        if (signal) signal.removeEventListener('abort', onAbort)
+        fn(value)
+      }
+      const onAbort = () => done(reject, Object.assign(new Error('aborted'), { code: 'ABORTED' }))
+      const timer = setTimeout(() => {
+        try { onTimeout?.() } catch { /* ignore */ }
+        done(reject, Object.assign(new Error('timeout'), { code: 'TIMEOUT' }))
+      }, Math.max(0, ms))
+      if (typeof timer.unref === 'function') timer.unref()
+      if (signal) signal.addEventListener('abort', onAbort, { once: true })
+      Promise.resolve(promise).then(v => done(resolve, v), e => done(reject, e))
+    })
+  }
+
   async function runCandidateChain({
     sessionModel, plan, timeoutMs, maxCandidates, deadline, signal,
-    input, system, isActive, onCandidate, onFallbackSkip, beforeStream, onUsage, onAttempt, onFailure,
+    input, system, isActive, onCandidate, onFallbackSkip, onCatalogError, beforeStream, onUsage, onAttempt, onFailure,
   }) {
     const candidates = modelResolver.buildKnownCandidates(sessionModel)
+    const authFailedProviders = new Set()
+    let attempted = 0
     let catalogLoaded = false
     const minFallbackMs = timeoutMs >= 3000 ? 2500 : Math.floor(timeoutMs * 0.25)
 
@@ -87,13 +114,23 @@ export function createPredictor({
         if (catalogLoaded) break
         catalogLoaded = true
         onCandidate?.(null)
-        const more = await modelResolver.loadFallbackCandidates(candidates, deadline, signal, sessionModel)
+        let more = []
+        try {
+          more = await modelResolver.loadFallbackCandidates(candidates, deadline, signal, sessionModel)
+        } catch (err) {
+          if (!isActive()) return { aborted: true }
+          if (attempted === 0) onCatalogError?.(err)
+          else warn('fallback catalog lookup failed after candidate error', { code: providerErrorCode(err) })
+          break
+        }
         if (!isActive()) return { aborted: true }
         for (const cand of more) if (candidates.length < 4) candidates.push(cand)
         if (ci >= candidates.length) break
       }
       const cand = candidates[ci]
+      if (authFailedProviders.has(cand.provider) && configStore.current.fallback === 'any') continue
       onCandidate?.(cand)
+      attempted += 1
       try {
         let requestedEffort
         const call = await ctx.llm.prepareCall(
@@ -128,12 +165,14 @@ export function createPredictor({
         }
         if (!isActive()) return { aborted: true }
         if (finish && typeof finish === 'object' && finish.kind !== 'stop' && finish.kind !== 'max-tokens') {
+          if (providerErrorCode(finish) === 'AUTH_FAILED') authFailedProviders.add(cand.provider)
           onFailure(finish, cand)
           continue
         }
         return { aborted: false, cand, raw, finish, candidateCount: candidates.length }
       } catch (err) {
         if (!isActive()) return { aborted: true }
+        if (providerErrorCode(err) === 'AUTH_FAILED') authFailedProviders.add(cand.provider)
         onFailure(err, cand)
       }
     }
@@ -211,7 +250,8 @@ export function createPredictor({
       if (isDisposed() || st.token !== token) return
       st.timer = null
       st.abort = null
-      fail('TIMEOUT', currentCandidate)
+      if (currentCandidate === null && failure) fail(failure.code, failure.cand)
+      else fail('TIMEOUT', currentCandidate)
       controller.abort()
     }
 
@@ -260,28 +300,37 @@ export function createPredictor({
       const { provider, fallback } = configStore.current
       if (!sessionModel && provider === 'auto' && fallback !== 'any') return fail('NO_SESSION_MODEL')
       let ticket = null
-      const result = await runCandidateChain({
-        sessionModel, plan, timeoutMs, maxCandidates, deadline, signal,
-        input, system, isActive: isCurrent,
-        onCandidate: (cand) => { currentCandidate = cand },
-        onFallbackSkip: () => warn('skipping fallback candidate due to low remaining timeout budget', { outcome: 'TIMEOUT', modelCalls }),
-        beforeStream: (cand, requestedEffort) => {
-          if (!sessions.isPresent(sid)) {
-            sessions.cancelPending(st)
-            if (!modelCalls) st.triedKey = ''
-            return { aborted: true }
-          }
-          ticket = statsStore.reserve(variant, cand, requestedEffort)
-          if (ticket.error) { fail(ticket.error, cand); return { aborted: true } }
-          group = ticket.group
-          return null
-        },
-        onAttempt: () => { modelCalls += 1 },
-        // A provider may still return usage for an already dispatched,
-        // cancelled call. The ticket rejects reports after a stats reset.
-        onUsage: (u) => ticket?.usage(u),
-        onFailure: noteFailure,
-      })
+      const result = await raceTimeout(
+        runCandidateChain({
+          sessionModel, plan, timeoutMs, maxCandidates, deadline, signal,
+          input, system, isActive: isCurrent,
+          onCandidate: (cand) => { currentCandidate = cand },
+          onFallbackSkip: () => warn('skipping fallback candidate due to low remaining timeout budget', { outcome: 'TIMEOUT', modelCalls }),
+          onCatalogError: (err) => {
+            const code = providerErrorCode(err)
+            if (!failure || (code === 'TIMEOUT' && failure.code !== 'TIMEOUT')) failure = { code, cand: null }
+          },
+          beforeStream: (cand, requestedEffort) => {
+            if (!sessions.isPresent(sid)) {
+              sessions.cancelPending(st)
+              if (!modelCalls) st.triedKey = ''
+              return { aborted: true }
+            }
+            ticket = statsStore.reserve(variant, cand, requestedEffort)
+            if (ticket.error) { fail(ticket.error, cand); return { aborted: true } }
+            group = ticket.group
+            return null
+          },
+          onAttempt: () => { modelCalls += 1 },
+          // A provider may still return usage for an already dispatched,
+          // cancelled call. The ticket rejects reports after a stats reset.
+          onUsage: (u) => ticket?.usage(u),
+          onFailure: noteFailure,
+        }),
+        Math.max(0, deadline - Date.now()),
+        signal,
+        expire,
+      )
       if (result.aborted || !isCurrent()) return
       if (result.cand) {
         const { cand, raw, finish } = result
@@ -414,13 +463,28 @@ export function createPredictor({
 
     const promise = (async () => {
       try {
-        const result = await runCandidateChain({
-          sessionModel, plan, timeoutMs, maxCandidates, deadline, signal,
-          input: probeInput, system, isActive: isAlive,
-          onCandidate: (cand) => { currentCandidate = cand },
-          onFailure: noteFailure,
-        })
-        if (result.aborted || !isAlive()) return testResultError(timedOut ? 'TIMEOUT' : 'PROVIDER_ERROR', currentCandidate)
+        const result = await raceTimeout(
+          runCandidateChain({
+            sessionModel, plan, timeoutMs, maxCandidates, deadline, signal,
+            input: probeInput, system, isActive: isAlive,
+            onCandidate: (cand) => { currentCandidate = cand },
+            onCatalogError: (err) => {
+              const code = providerErrorCode(err)
+              if (!failure || (code === 'TIMEOUT' && failure.code !== 'TIMEOUT')) failure = { code, cand: null }
+            },
+            onFailure: noteFailure,
+          }),
+          Math.max(0, deadline - Date.now()),
+          signal,
+          () => {
+            timedOut = true
+            try { controller.abort() } catch { /* ignore */ }
+          },
+        )
+        if (result.aborted || !isAlive()) {
+          if (timedOut && currentCandidate === null && failure) return testResultError(failure.code, failure.cand)
+          return testResultError(timedOut ? 'TIMEOUT' : 'PROVIDER_ERROR', currentCandidate)
+        }
         if (result.cand) {
           const { cand, raw, finish } = result
           const parsed = classifyPrediction(raw, maxSuggestionChars)
@@ -436,6 +500,7 @@ export function createPredictor({
         if (failure) return testResultError(failure.code, failure.cand)
         return testResultError(result.candidateCount ? 'NO_RESULT' : 'NO_MODEL')
       } catch (err) {
+        if (timedOut && currentCandidate === null && failure) return testResultError(failure.code, failure.cand)
         return testResultError(timedOut ? 'TIMEOUT' : providerErrorCode(err), currentCandidate)
       } finally {
         clearTimeout(timer)

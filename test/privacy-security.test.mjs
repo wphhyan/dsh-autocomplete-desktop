@@ -263,3 +263,99 @@ test('host /stats records redactions count for redacted turns', async t => {
   assert.equal(stats.today.redactions, 2)
   assert.equal(stats.totals.redactions, 2)
 })
+
+test('expanded redaction rules mask env vars, Stripe, Basic auth, Cookie, zh labels, short URI passwords and unclosed PEM', () => {
+  const hex32 = 'a1b2c3d4'.repeat(4)
+  const awsSec = 'wJalrXUtnFEMI/K7MDENG/bPxRfiCY' + 'EXAMPLEKEY'
+  const stripe = 's' + 'k_' + 'live_' + '51AbcDefGhIjKlMnOpQr'
+  const basic = 'dXNlcjpwYXNzd29yZA=='
+  const tokVal = 'tok_plain_1234567890'
+  const zhPwd = 'mySecretPwd99'
+  const shortPass = 'ab12'
+  const pemTail = 'UNCLOSED_PEM_BODY_' + 'z'.repeat(30)
+  const cookieVal = 'sess_cookie_987654321'
+  const sample = [
+    'OPENAI_API_KEY=' + hex32,
+    'AWS_SECRET_ACCESS_KEY=' + awsSec,
+    stripe,
+    'Authorization: Basic ' + basic,
+    'token: ' + tokVal,
+    '密码：' + zhPwd,
+    'postgres://u:' + shortPass + '@localhost/db',
+    'Cookie: session_id=' + cookieVal + '; Path=/',
+    '-----BEGIN OPENSSH PRIVATE KEY-----\n' + pemTail,
+  ].join('\n')
+  const out = redactSecrets(sample)
+  for (const s of [hex32, awsSec, stripe, basic, tokVal, zhPwd, shortPass, cookieVal, pemTail]) {
+    assert.ok(!out.includes(s), 'expected redacted: ' + s.slice(0, 10))
+  }
+  assert.ok(out.includes('postgres://u:[REDACTED]@localhost/db'))
+})
+
+test('redaction counts only exchanges inside the prompt window', () => {
+  const exchanges = [
+    { user: '很早的秘钥 ' + S.sk, assistant: 'ok', provenance: 'typed' },
+    { user: '第二轮', assistant: 'ok', provenance: 'typed' },
+    { user: '第三轮', assistant: 'ok', provenance: 'typed' },
+    { user: '最新一轮', assistant: 'ok', provenance: 'typed' },
+  ]
+  const res = buildPredictionInput(exchanges, {
+    contextTurns: 1, maxInputChars: 3600, memoryEnabled: true, memoryChars: 600, memoryRounds: 1,
+  })
+  assert.ok(!res.input.includes('[REDACTED]'))
+  assert.equal(res.redactions, 0)
+})
+
+test('enabling redactSecrets clears ready suggestions and /status hides private sessions with nosniff header', async t => {
+  const routes = new Map()
+  const handlers = new Map()
+  const ctx = {
+    webServer: { register({ path: p, handler }) { routes.set(p, handler); return () => routes.delete(p) } },
+    logger: { info() {}, warn() {}, debug() {} },
+    on(n, f) { handlers.set(n, f); return () => handlers.delete(n) },
+    llm: {
+      async prepareCall(config) {
+        return { config, async *stream() {
+          yield { type: 'text-delta', text: '旧的未脱敏建议' }
+          yield { type: 'finish', reason: { kind: 'stop' } }
+        } }
+      },
+    },
+  }
+  const dispose = apply(ctx, { configFile: false, statsFile: false, provider: 'p', model: 'm', redactSecrets: false })
+  t.after(dispose)
+  async function call(route, body) {
+    const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))])
+    req.method = body === undefined ? 'GET' : 'POST'
+    req.url = route
+    req.headers = { host: '127.0.0.1:1234', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) }
+    const res = { code: 0, headers: {}, writeHead(c, h) { this.code = c; this.headers = h || {} }, end(text) { this.text = text } }
+    await routes.get(route.split('?')[0])(req, res)
+    return { code: res.code, headers: res.headers, json: res.text ? JSON.parse(res.text) : null }
+  }
+  const state = (await call('/composer-autocomplete/state', { enabled: true, predictOnOpen: false })).json
+  await call('/composer-autocomplete/suggestion?sessionId=pub')
+  const emit = (sid, type, data) => handlers.get('session/event')({ id: sid }, { type, data })
+  emit('pub', 'turn/start')
+  emit('pub', 'user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: '你好' }] })
+  emit('pub', 'assistant/message', { message: { content: [{ type: 'text', text: '好的' }] } })
+  emit('pub', 'turn/end', { reason: { kind: 'completed' } })
+  let ready
+  for (let i = 0; i < 50; i += 1) {
+    ready = (await call('/composer-autocomplete/suggestion?sessionId=pub')).json
+    if (ready.status === 'ready') break
+    await new Promise(r => setTimeout(r, 10))
+  }
+  assert.equal(ready.status, 'ready')
+  await call('/composer-autocomplete/config', { redactSecrets: true })
+  const after = (await call('/composer-autocomplete/suggestion?sessionId=pub')).json
+  assert.equal(after.suggestion, null)
+  assert.equal(after.status, 'idle')
+
+  await call('/composer-autocomplete/privacy', { sessionId: 'priv-hide', privateSession: true, epoch: state.settingsEpoch })
+  const status = await call('/composer-autocomplete/status')
+  assert.equal(status.headers['X-Content-Type-Options'], 'nosniff')
+  assert.equal(status.json.sessions.some(s => s.sessionId === 'priv-hide'), false)
+  const badSid = await call('/composer-autocomplete/suggestion?sessionId=a%00b')
+  assert.equal(badSid.code, 400)
+})

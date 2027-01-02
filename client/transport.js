@@ -142,7 +142,6 @@ export function subscribeSession({
     if (!active()) return
     if (isHidden()) {
       owner.pause()
-      interrupted()
       clear()
     } else {
       sseBackoffMs = 5000

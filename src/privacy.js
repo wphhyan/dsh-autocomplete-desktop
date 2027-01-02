@@ -7,10 +7,11 @@
 const REPLACEMENT = '[REDACTED]'
 
 const PEM_BLOCK = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g
-const PEM_ONE_LINE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[^\n]*/g
+const PEM_UNCLOSED = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*$/g
 const JWT = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{6,}\b/g
 const PREFIXED_TOKENS = [
   /\bsk-(?:proj-|ant-|or-)?[A-Za-z0-9_-]{16,}\b/g,
+  /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b/g,
   /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
   /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g,
   /\bglpat-[A-Za-z0-9_-]{15,}\b/g,
@@ -20,9 +21,12 @@ const PREFIXED_TOKENS = [
   /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g,
   /\bAIza[0-9A-Za-z_-]{35}\b/g,
 ]
-const URI_CREDENTIALS = /(\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|https?):\/\/[^:\s/@]*:)[^\s/@]{6,}(@)/gi
-const BEARER = /(\bBearer\s+)[A-Za-z0-9._~+/=-]{16,}/gi
-const KEY_VALUE = /(\b(?:api[_-]?key|apikey|access[_-]?token|auth[_-]?token|secret[_-]?key|client[_-]?secret|password|passwd)\b"?\s*[:=]\s*["']?)[^\s"',;]{12,}/gi
+const URI_CREDENTIALS = /(\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|https?):\/\/[^:\s/@]*:)(?!\[REDACTED\])[^\s/@]{4,}(@)/gi
+const BEARER = /(\bBearer\s+)(?!\[REDACTED\])[A-Za-z0-9._~+/=-]{16,}/gi
+const AUTH_BASIC = /(\bAuthorization\s*:\s*Basic\s+)(?!\[REDACTED\])[A-Za-z0-9+/=]{8,}/gi
+const COOKIE_SECRET = /(\b(?:Set-)?Cookie\s*:\s*[^\n]*?(?:session|token|auth|sid|jwt)[^=\n;]*=\s*)(?!\[REDACTED\])[^\s;,'"]{8,}/gi
+const KEY_VALUE_STRICT = /((?:\b[A-Za-z0-9_]*(?:api[_-]?key|apikey|access[_-]?token|auth[_-]?token|secret[_-]?key|access[_-]?key|client[_-]?secret|private[_-]?key|refresh[_-]?token|session[_-]?token|password|passwd|pwd)\b|(?:密码|密钥|口令|令牌))["']?\s*[:=：]\s*["']?)(?!\[REDACTED\])[^\s"',;]{8,}/gi
+const KEY_VALUE_GENERIC = /(\b(?:token|secret)\b["']?\s*[:=：]\s*["']?)(?!\[REDACTED\])[^\s"',;]{12,}/gi
 
 export function redactSecretsWithCount(text) {
   let s = String(text ?? '')
@@ -35,12 +39,15 @@ export function redactSecretsWithCount(text) {
     })
   }
   mask(PEM_BLOCK, REPLACEMENT)
-  mask(PEM_ONE_LINE, REPLACEMENT)
+  mask(PEM_UNCLOSED, REPLACEMENT)
   mask(JWT, REPLACEMENT)
   for (const re of PREFIXED_TOKENS) mask(re, REPLACEMENT)
   mask(URI_CREDENTIALS, (_m, p1, p2) => `${p1}${REPLACEMENT}${p2}`)
   mask(BEARER, (_m, p1) => `${p1}${REPLACEMENT}`)
-  mask(KEY_VALUE, (_m, p1) => `${p1}${REPLACEMENT}`)
+  mask(AUTH_BASIC, (_m, p1) => `${p1}${REPLACEMENT}`)
+  mask(COOKIE_SECRET, (_m, p1) => `${p1}${REPLACEMENT}`)
+  mask(KEY_VALUE_STRICT, (_m, p1) => `${p1}${REPLACEMENT}`)
+  mask(KEY_VALUE_GENERIC, (_m, p1) => `${p1}${REPLACEMENT}`)
   return { text: s, count }
 }
 
