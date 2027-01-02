@@ -2,6 +2,15 @@
 
 本项目基于 [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)（`v0.8.3`，MITNC-1.0）维护演进。
 
+## [2.4.7]
+
+本版接入 GitHub Actions + npm OIDC Trusted Publishing 自动发包工作流，并补充项目发布说明文档。
+
+### 工程与发布
+
+- **接入 npm OIDC Trusted Publishing 自动发布**：新增 `.github/workflows/publish.yml`，推送 `v*` 标签到 `main` 后自动校验标签与 `package.json` 版本一致、运行检查与单元测试、以 `--provenance --access public` 免 Token 发布至 npm，并从 `CHANGELOG.md` 提取内容自动创建 GitHub Release。
+- **补充发布规范文档**：在 `README.md` 与 `README.en.md` 补充自动发包流程说明，避免本地手动执行 `npm publish`。
+
 ## [2.4.6]
 
 本版统一插件中英文名称，并将设置页所有开关、下拉菜单与操作按钮统一右对齐。

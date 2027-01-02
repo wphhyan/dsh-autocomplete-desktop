@@ -21,11 +21,13 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       id-token: write
-      contents: read
+      contents: write
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -37,7 +39,7 @@ jobs:
           node -v
           npm -v
 
-      - name: Verify tag matches package.json version
+      - name: Verify tag matches package.json version and is on main
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
           TAG_VERSION="${GITHUB_REF_NAME#v}"
@@ -48,11 +50,19 @@ jobs:
             echo "::error::Git tag (${GITHUB_REF_NAME}) does not match package.json version (${PKG_VERSION})"
             exit 1
           fi
+          git fetch --depth=1 origin main
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::Tagged commit is not on origin/main; refusing to publish"
+            exit 1
+          fi
 
       - name: Run checks and tests
         run: |
           npm run check
           npm test
+
+      - name: Preview package contents
+        run: npm pack --dry-run
 
       - name: Publish to npm (OIDC Trusted Publishing)
         env:
@@ -69,3 +79,31 @@ jobs:
           fi
           echo "Publishing version ${PKG_VERSION} with dist-tag '${DIST_TAG}'..."
           npm publish --provenance --access public --tag "${DIST_TAG}"
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            echo "Release ${GITHUB_REF_NAME} already exists; skipping."
+            exit 0
+          fi
+          PKG_VERSION="${GITHUB_REF_NAME#v}"
+          NOTES="$(node -e '
+            const fs = require("node:fs");
+            const ver = process.argv[1];
+            const lines = fs.readFileSync("CHANGELOG.md", "utf8").split(/\r?\n/);
+            const header = `## [${ver}]`;
+            const start = lines.findIndex((line) => line === header || line.startsWith(`${header} `));
+            if (start < 0) process.exit(0);
+            const rest = lines.slice(start + 1);
+            const next = rest.findIndex((line) => line.startsWith("## ["));
+            const body = (next < 0 ? rest : rest.slice(0, next)).join("\n").trim();
+            if (body) process.stdout.write(body);
+          ' "${PKG_VERSION}")"
+          if [ -n "${NOTES}" ]; then
+            gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" --notes "${NOTES}"
+          else
+            gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" --generate-notes
+          fi

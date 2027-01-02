@@ -304,6 +304,13 @@ npm run test:package
 
 Synthetic tests cover host events, client slots & shortcuts, stability & hard timeouts, multi-window sync, provenance diffing, and context budgeting.
 
+### Automated Publishing (npm OIDC Trusted Publishing)
+
+This repository publishes automatically via [.github/workflows/publish.yml](./.github/workflows/publish.yml) using **npm OIDC Trusted Publishing** and creates a matching GitHub Release. **Do not run `npm publish` locally.** To release a new version:
+
+1. Bump the version in `package.json`, update `CHANGELOG.md`, and push to `main`.
+2. Push a matching Git tag (e.g. `git tag v2.4.7 && git push origin v2.4.7`); GitHub Actions verifies the tag, runs checks and tests, publishes to npm with provenance, and creates the GitHub Release.
+
 📚 Further Reading: [🏗️ Architecture (中文)](./docs/ARCHITECTURE.md) · [🧪 Experiments (中文)](./docs/EXPERIMENT.md) · [📥 Install Guide (中文)](./docs/INSTALL.md) · [🐛 Issues](https://github.com/wphhyan/dsh-autocomplete-desktop/issues)
 
 ---
