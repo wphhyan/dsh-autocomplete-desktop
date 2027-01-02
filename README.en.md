@@ -1,11 +1,10 @@
 <div align="center">
 
-# 💬 Autocomplete
+# Autocomplete
 
-**`dsh-autocomplete-desktop`** — Ghost-text next-message autocomplete plugin for DeepSeek Harness (DSH)  
-After a completed reply, the empty composer suggests your next message in subtle gray text. **<kbd>Tab</kbd> fills an editable draft — you decide when to send.**
+`dsh-autocomplete-desktop` is a ghost-text next-message autocomplete plugin for DeepSeek Harness (DSH) Desktop and Web. After a completed reply, the plugin shows a one-line gray suggestion in an empty composer. Pressing <kbd>Tab</kbd> inserts an editable draft and never sends automatically.
 
-[🇨🇳 简体中文](./README.md) · 🇬🇧 **English**
+[简体中文](./README.md) · **English**
 
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-2563eb.svg?style=flat-square)](./LICENSE)
 [![Icons: Lucide ISC](https://img.shields.io/badge/Icons-Lucide%20ISC-0ea5e9.svg?style=flat-square)](./docs/THIRD-PARTY.md)
@@ -16,31 +15,29 @@ After a completed reply, the empty composer suggests your next message in subtle
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-0-10b981.svg?style=flat-square)](./package.json)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-475569.svg?style=flat-square)](./docs/INSTALL.md)
 
-[📦 npm Package](https://www.npmjs.com/package/dsh-autocomplete-desktop) · [📥 Install Guide (中文)](./docs/INSTALL.md) · [📋 Changelog](./CHANGELOG.md) · [🏗️ Architecture (中文)](./docs/ARCHITECTURE.md) · [🧪 Experiments (中文)](./docs/EXPERIMENT.md) · [🐛 Report Issue](https://github.com/wphhyan/dsh-autocomplete-desktop/issues)
+[npm package](https://www.npmjs.com/package/dsh-autocomplete-desktop) · [Install guide (zh)](./docs/INSTALL.md) · [Changelog](./CHANGELOG.md) · [Architecture (zh)](./docs/ARCHITECTURE.md) · [Experiments (zh)](./docs/EXPERIMENT.md) · [Report issue](https://github.com/wphhyan/dsh-autocomplete-desktop/issues)
 
 </div>
 
-## 🖼️ Live Screenshots
-
-> Once the assistant finishes replying, the empty composer suggests a contextual follow-up in subtle gray text. Press <kbd>Tab</kbd> to fill an editable draft (never auto-sent), or use the toolbar to pause or switch to a private session.
+## Live screenshots
 
 <p align="center">
   <img src="./assets/screenshot-composer.png" alt="Live ghost-text autocomplete in DSH Desktop" width="100%" />
 </p>
 
 <p align="center">
-  <strong>After pressing <kbd>Tab</kbd></strong> — ghost text becomes an editable draft with the Send button active; you stay in full control
+  After pressing <kbd>Tab</kbd>, the gray suggestion becomes an editable draft and the Send button turns active.
 </p>
 <p align="center">
   <img src="./assets/screenshot-tab-accepted.png" alt="Composer closeup after pressing Tab to accept ghost text" width="92%" />
 </p>
 
-### ⚙️ Settings & Quality Dashboard (Settings → Autocomplete)
+### Settings and quality dashboard
 
 <table>
   <tr>
-    <th width="50%">Personalization + Model & Strategy</th>
-    <th width="50%">Prediction Quality (Expanded Breakdowns)</th>
+    <th width="50%">Personalization and model strategy</th>
+    <th width="50%">Prediction quality and expanded breakdowns</th>
   </tr>
   <tr>
     <td valign="top"><img src="./assets/screenshot-settings.png" alt="Settings: Personalization and Model & Strategy" width="100%" /></td>
@@ -48,55 +45,39 @@ After a completed reply, the empty composer suggests your next message in subtle
   </tr>
 </table>
 
----
+## Origin
 
-## 🙏 Origin & Acknowledgements
+This project is forked from [@xKahnx](https://github.com/xKahnx)'s [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete) `v0.8.3` under MITNC-1.0 and maintained independently on npm as `dsh-autocomplete-desktop`. The embedded `MessageSquareText` icon comes from [Lucide](https://lucide.dev/) under the [ISC license](./docs/THIRD-PARTY.md).
 
-> **🌟 Credit to the original author**: This project is forked from [@xKahnx](https://github.com/xKahnx)’s **[xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)** (`v0.8.3`, MITNC-1.0) and is independently packaged and maintained as `dsh-autocomplete-desktop` on npm.
->
-> Huge thanks to the original author for the careful design of context budgeting, input provenance tracking (`⟦…⟧`), anti-self-imitation safeguards, explicit abstention (`NO_PREDICTION`), and thorough test coverage!
->
-> - 🎨 Icons: [Lucide](https://lucide.dev/) (`MessageSquareText`, [ISC License](./docs/THIRD-PARTY.md))
-> - 🧩 Ecosystem: [DeepSeek Harness (DSH)](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin) plugin platform and community
-> - 💡 Design note: Handling uncertainty and separating typed text from accepted predictions drew from a ChatGPT text-prediction experiment and prompt review in the upstream project
+## Features
 
----
-
-## ✨ Highlights
-
-> 🥾 The assistant just listed three hiking routes. A gray suggestion appears in the empty composer:
->
-> *Sort them by difficulty.*
->
-> Press <kbd>Tab</kbd>, change “difficulty” to “driving time”, and send. The next prediction automatically reflects what you actually sent.
-
-- 💬 **Subtle Ghost Text**: Shows one-line suggestions only in an empty composer. <kbd>Tab</kbd> fills an editable draft, <kbd>Esc</kbd> dismisses it, typing hides it, and it **never** auto-sends. Guides Chinese, English, Japanese, and Korean output automatically.
-- 🧠 **Recent Turns + Local Short-Term Memory**: Sends the last **3** full exchanges plus local excerpts of up to **6** earlier rounds (extracted locally with zero extra model calls).
-- ✍️ **Prioritizes Your Own Words**: Tracks whether previous prompts were typed, accepted unchanged, or edited (`⟦…⟧`), discouraging repetition and avoiding inferred consent from assistant proposals. Optional **Local writing preferences** (off by default, stores numeric aggregates only).
-- 🤫 **Abstains When Unsure**: Outputs `NO_PREDICTION` silently when a thread is finished, ambiguous, or multi-directional — no filler text, no error spam.
-- 📊 **Built-In Quality & Privacy Stats**: View effective adoption, full rewrites, readiness rate, latency, token usage, filter rule breakdown, and secret redaction hit counts right in Settings — plus one-click aggregate JSON export (no prompts, suggestions, or chat text).
-- 🪶 **Zero Dependencies, Cross-Platform & Real-Time SSE**: Modular ESM host built solely on Node.js built-ins with same-origin SSE push (automatic fallback to adaptive polling). Works on **macOS, Windows, and Linux** DSH Desktop.
+- Shows one-line gray suggestions only in an empty composer. Press <kbd>Tab</kbd> to insert, <kbd>Esc</kbd> to dismiss, or type to hide. Detects Chinese, English, Japanese, and Korean automatically.
+- Sends the last 3 completed exchanges plus local excerpts of up to 6 earlier rounds from the current session with no extra summarization calls.
+- Marks typed, accepted, and edited messages internally with `⟦…⟧` to reduce self-repetition. Optional local writing preferences start off and store numeric counts only.
+- Returns `NO_PREDICTION` and stays blank when a thread ends or diverges, with no error banner.
+- Tracks adoption rate, full rewrite rate, readiness rate, latency, token usage, filter rule counts, and secret redaction hits in Settings. Exports an aggregate JSON summary with no chat text.
+- Uses Node.js built-in modules with zero runtime dependencies. Pushes suggestions over same-origin SSE, falls back to polling when needed, and runs on macOS, Windows, and Linux.
 
 ---
 
-## 🚀 Getting Started
+## Quick start
 
-### Option 1 · Install the npm package in DSH Desktop
+### Option 1: Install from npm
 
-Open DSH Desktop once to initialize its profile. Use **Plugins → Add plugin** and enter the npm package name `dsh-autocomplete-desktop`. If you already have a local link, check its source before installing another copy.
+Open DSH Desktop once to initialize its profile. Go to Plugins, choose Add plugin, and enter `dsh-autocomplete-desktop`. If you already linked a local copy, check its source first to avoid duplicate installs.
 
-For command-line installation, use the **CLI installed by Desktop** and **fully quit Desktop before running the command**. The npm-installed DSH CLI cannot manage the Desktop profile. Check which command is active with `type -a dsh` on macOS/Linux or `Get-Command dsh -All` in PowerShell. See the [Desktop guide](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop/README.md).
+To install from the command line, install the CLI bundled with DSH Desktop, quit Desktop completely, and run the command below. The standalone npm `dsh` CLI cannot modify the Desktop profile. Verify the active binary with `type -a dsh` on macOS or Linux, or `Get-Command dsh -All` in PowerShell. See the [Desktop guide](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop/README.md).
 
 ```bash
 dsh plugin --profile desktop add dsh-autocomplete-desktop
 ```
 
-Reopen Desktop and check the plugin name, blue speech bubble, version and running status under **Plugins → My plugins**. Append `@version` to the package name to install a [specific published version](https://www.npmjs.com/package/dsh-autocomplete-desktop?activeTab=versions).
+Reopen Desktop and confirm Autocomplete is active under My plugins. Append `@version` to install a [specific published version](https://www.npmjs.com/package/dsh-autocomplete-desktop?activeTab=versions).
 
-### Option 2: Ask DSH to Install It
+### Option 2: Ask DSH to install it
 
 <details>
-<summary>📋 Expand to copy the prompt for DSH</summary>
+<summary>Expand to copy the prompt for DSH</summary>
 
 ```text
 Read docs/INSTALL.md first, then install this DSH Desktop plugin:
@@ -106,124 +87,125 @@ Check the version and existing links, then back up the profile. Verify the insta
 
 </details>
 
-### Option 3: Manual Local Link Install (macOS / Windows / Linux)
+### Option 3: Manual local link install
 
 <details>
-<summary>🛠️ Expand manual link instructions</summary>
+<summary>Expand manual link instructions</summary>
 
-1. Clone this repository into a permanent directory (e.g. `~/plugins/dsh-autocomplete-desktop` or `D:\plugins\dsh-autocomplete-desktop`) containing `package.json`, `index.js`, `client.js`, and `cordis.patch.yml`.
-2. Back up `package.json`, `cordis.patch.yml`, and `pnpm-lock.yaml` in your DSH desktop profile (`~/.dsh/profiles/desktop` on macOS/Linux, `%USERPROFILE%\.dsh\profiles\desktop` on Windows).
+1. Clone this repository into a permanent directory such as `~/plugins/dsh-autocomplete-desktop` or `D:\plugins\dsh-autocomplete-desktop` containing `package.json`, `index.js`, `client.js`, and `cordis.patch.yml`.
+2. Back up `package.json`, `cordis.patch.yml`, and `pnpm-lock.yaml` in `~/.dsh/profiles/desktop` on macOS and Linux, or `%USERPROFILE%\.dsh\profiles\desktop` on Windows.
 3. Add `"dsh-autocomplete-desktop": "link:<your-path-with-forward-slashes>"` to `dependencies`, and add `"dsh-autocomplete-desktop"` to `dsh.profile.bundles`.
 4. Link it under the profile's `node_modules/dsh-autocomplete-desktop`:
-   - **macOS / Linux**:
+   - macOS and Linux:
      ```bash
      mkdir -p ~/.dsh/profiles/desktop/node_modules
      ln -s ~/plugins/dsh-autocomplete-desktop ~/.dsh/profiles/desktop/node_modules/dsh-autocomplete-desktop
      ```
-   - **Windows (PowerShell)**:
+   - Windows PowerShell:
      ```powershell
      $Plugin = "D:\plugins\dsh-autocomplete-desktop"
      $Local = "$env:USERPROFILE\.dsh\profiles\desktop\node_modules"
      if (!(Test-Path -LiteralPath $Local)) { New-Item -ItemType Directory -Path $Local }
      New-Item -ItemType Junction -Path (Join-Path $Local "dsh-autocomplete-desktop") -Target $Plugin
      ```
-5. Fully quit and reopen DSH Desktop. See [docs/INSTALL.md](./docs/INSTALL.md) for troubleshooting.
+5. Quit and reopen DSH Desktop. See [docs/INSTALL.md](./docs/INSTALL.md) for troubleshooting.
 
 </details>
 
-### 🎯 Enable & Use
+### Enable and use
 
-1. **Turn It On**: Click the 💬 **Enabled / Paused** button in the composer toolbar (pauses or resumes the current session across windows; hover while a suggestion is visible to inspect the selected provider and model) or open **Settings → Autocomplete** (starts **Off** by default).
-2. **Wait for a Reply**: After an assistant turn completes, leave the composer empty to see a gray suggestion when available. Use the adjacent 🔒 **Private** lock to stop plugin predictions and learning for sensitive sessions without reloading history.
-3. **Shortcuts**: <kbd>Tab</kbd> accept all · <kbd>Ctrl/Alt/⌘</kbd> + <kbd>→</kbd> accept phrase · <kbd>Esc</kbd> dismiss · type to hide (undoing or clearing an unsent draft retracts the acceptance and restores a still-valid suggestion).
+1. Autocomplete starts off by default. Click the Enabled / Paused button in the composer toolbar or open Settings and choose Autocomplete to turn it on. The toolbar button pauses or resumes the current session across windows. Hover over it while a suggestion is visible to see the selected provider and model.
+2. Leave the composer empty after an assistant reply completes to see a gray suggestion. Click the adjacent Private lock button to stop predictions and learning for that session and clear its plugin cache without reloading history after exit.
+3. Press <kbd>Tab</kbd> to accept all, <kbd>Ctrl/Alt/⌘</kbd> + <kbd>→</kbd> to accept one phrase, <kbd>Esc</kbd> to dismiss, or type to hide. Undoing or clearing an unsent draft retracts the acceptance and restores a still-valid suggestion.
 
-## ⌨️ Keyboard Shortcuts
+## Keyboard shortcuts
 
 | Shortcut | Action | Notes |
 | :--- | :--- | :--- |
-| <kbd>Tab</kbd> | Accept full suggestion | Fills the editable draft without sending |
-| <kbd>Ctrl/Alt/⌘</kbd> + <kbd>→</kbd> | Accept step by step | Inserts the next phrase/clause; keep pressing while the caret is at the end to fill the whole suggestion, or move the caret mid-draft to restore native navigation |
-| <kbd>Esc</kbd> | Dismiss | Hides the current suggestion or error hint (configurable) |
-| <kbd>Cmd/Ctrl</kbd> + <kbd>Z</kbd> | Undo acceptance | Clearing the draft retracts the acceptance record; ghost text remains available |
+| <kbd>Tab</kbd> | Accept full suggestion | Inserts an editable draft without sending |
+| <kbd>Ctrl/Alt/⌘</kbd> + <kbd>→</kbd> | Accept step by step | Inserts the next phrase or clause. Keep pressing at the end of the draft to accept more, or move the caret mid-draft to restore native movement |
+| <kbd>Esc</kbd> | Dismiss | Hides the current suggestion or warning, configurable in Settings |
+| <kbd>Cmd/Ctrl</kbd> + <kbd>Z</kbd> | Undo acceptance | Clearing the draft retracts the acceptance record and keeps valid ghost text available |
 
 ---
 
-## 🧠 What Does the Model See?
+## Context sent to the model
 
-Predictions use completed exchanges from the **current session only**. After round 10, the next prediction draws from:
+Predictions read completed turns from the current session only. After round 10, the next request uses:
 
-| Rounds | What Is Included | Default Limit |
+| Rounds | Included content | Default limit |
 | :--- | :--- | ---: |
-| 🟢 **8–10** | Three recent full exchanges, keeping both ends of long messages | `3,600` chars |
-| 🟡 **2–7** | Local excerpts of up to six earlier rounds, favoring your words | `600` chars |
-| ⚪ **Round 1 & other sessions** | Excluded from this prediction | — |
+| 8 to 10 | Last 3 full exchanges, keeping both ends of long messages | `3,600` chars |
+| 2 to 7 | Local excerpts of up to 6 earlier rounds, favoring user text | `600` chars |
+| Round 1 and other sessions | Excluded | None |
 
-- 📝 **Short-term memory** reserves roughly 3/4 of each excerpt for your own words and runs locally without an extra model call (both limits include labels and line breaks).
-- 🛡️ **Intent & repetition safeguards**: If you asked to hold off on an action, the plugin tries to filter out premature approval suggestions and suppresses repeats of long recently accepted completions. Always review drafts before sending.
+Short-term memory reserves about three quarters of each excerpt for your own words and runs locally with no extra model call. Both character budgets include speaker labels and line breaks.
+
+Typed corrections carry higher weight than model proposals. If you told the assistant to hold off on an action, filter rules block premature approval suggestions and suppress repeats of long recently accepted completions. Always review drafts before sending.
 
 <details>
-<summary>🔍 How does it distinguish typed text after Tab or a DSH restart?</summary>
+<summary>How provenance tracking works across Tab and restarts</summary>
 
-- **Provenance tracking**: On send, the message is compared with the accepted draft and labelled internally as typed, accepted unchanged, or edited (wrapping retained spans in `⟦…⟧` when space permits). Your chat log itself is never altered.
-- **Reaction handling**: If a verified Tab acceptance is followed only by a recognized parenthesized refusal, question mark, or hesitation, the plugin skips one prediction and keeps only your note in later excerpts.
-- **Restart recovery**: With **Predict when opening a session** enabled, context can be rebuilt from the session log after restart (restored turns are marked as unknown origin). Turn it off to build context strictly from new turns.
+- On send, the plugin compares your message against the accepted draft and marks it internally as typed, accepted unchanged, or edited, wrapping retained spans in `⟦…⟧` when space permits. Your chat log is never modified.
+- If a verified Tab acceptance is followed only by a parenthesized refusal, question mark, or hesitation, the plugin skips one prediction and keeps only your note in later excerpts.
+- With Predict on open enabled, context rebuilds from the session log after a restart, with restored turns marked as unknown origin. Turn it off to build context only from new turns.
 
 </details>
 
 ---
 
-## ⚙️ Settings
+## Settings
 
-Windows viewing the same session share heartbeat computation. Each receives a full snapshot to recover missed dismissals and privacy changes. Visible settings pages check every five seconds and skip downloading unchanged configuration and statistics. Hidden pages pause these checks.
+Changes in Settings under Autocomplete or on the plugin detail page take effect live and sync across windows connected to the same host. Upgrades keep saved preferences. Windows viewing the same session share heartbeat checks. Visible settings pages poll every 5 seconds and skip unchanged payloads, while hidden pages pause checks.
 
-Adjust live in **Settings → Autocomplete** (streamlined into **Personalization**, **Model & strategy**, and **Quality**) or on the plugin detail page. Upgrades preserve saved preferences, and multiple windows connected to the same host stay in sync.
-
-| Setting | Default | Effect |
+| Setting | Default | Behavior |
 | :--- | :---: | :--- |
-| 🔘 **Enable autocomplete** | Off | Synced with the toolbar 💬 button; turning off cancels active predictions and clears ghost text |
-| ⌨️ **Esc dismisses suggestions** | On | Turn off to leave <kbd>Esc</kbd> to DSH (closer to Codex behavior) |
-| 📂 **Predict on open** | On | Opening a session with completed exchanges (including after restart) triggers one prediction |
-| 🔢 **Context rounds** | `3` | Choose `1–5` recent exchanges sharing `maxInputChars` |
-| 🗂️ **Short-term memory** | On | Turn off to send only the selected recent exchanges |
-| 🤖 **Prediction model & test (live)** | Auto | Follows the current session model by default, or pin any catalog model in Settings; includes a one-click **Test model** button that probes connectivity without affecting stats |
-| 🧠 **Reasoning effort (live)** | Auto (medium preferred in Deep, lowest cost otherwise) | Reasoning effort for predictions: `auto` / `none` / `low` / `medium` / `high`, saved to `~/.dsh/composer-autocomplete-config.json`; falls back to the lowest supported tier when unavailable |
-| ⏱️ **Runtime limits (live)** | `25000 ms` / `4` candidates | Tune per-prediction timeout (`100–120000 ms`) and max fallback candidates (`1–4`) right inside **Model & strategy** |
-| 🛡️ **Redact secrets before sending** | On | Replaces common API keys/tokens with `[REDACTED]` locally and records a numeric-only **Secrets redacted** hit count |
-| 📤 **Filter breakdown & JSON export** | — | Inspect declarative filter rule counts (speaker prefix, intent conflict, echo repeat, etc.) and export an aggregate JSON stats snapshot (model/group labels included, no chat text) |
+| Enable autocomplete | Off | Synced with the toolbar button. Turning it off cancels active predictions and clears ghost text |
+| Esc dismisses suggestions | On | Turn off to leave <kbd>Esc</kbd> to DSH |
+| Predict on open | On | Triggers one prediction when opening a session with completed turns, including after restart |
+| Context rounds | `3` | Choose 1 to 5 recent exchanges sharing `maxInputChars` |
+| Short-term memory | On | Turn off to send only recent full exchanges |
+| Prediction model and test | Auto | Follows the session model by default, or pin a catalog model. Click Test model to check connectivity and latency without changing stats |
+| Reasoning effort | Auto | Choose `auto`, `none`, `low`, `medium`, or `high`, saved in `~/.dsh/composer-autocomplete-config.json`. Deep prefers medium and other strategies prefer the lowest supported tier |
+| Runtime limits | `25000 ms` / `4` candidates | Set per-prediction timeout from `100` to `120000 ms` and max fallback candidates from `1` to `4` under Model and strategy |
+| Redact secrets before sending | On | Replaces common API keys, tokens, and URI passwords with `[REDACTED]` locally and records numeric hit counts |
+| Filter breakdown and JSON export | None | Inspect filter rule counts under Quality and export an aggregate JSON summary with model and group labels, excluding chat text |
 
 ---
 
-## 🔒 Privacy, Costs & Troubleshooting
+## Privacy, billing, and troubleshooting
 
-- 🔐 **Data Sent**: Only plain text from completed turns in the current session, with common API keys and tokens redacted locally by default before sending — excluding unsent drafts, reasoning blocks, tool payloads, and images. Auto follows the current session model. If the provider is unknown, suggestions pause unless you have explicitly allowed other providers. Since 1.0.1 retries default to off. Choose same-provider or cross-provider fallback in Settings to opt in. Disabling clears cached exchanges. Re-enabling with prediction on open allows history to be read again.
-- 💳 **Model Costs**: Up to **4** candidates may be attempted per prediction. Any provider that receives a request may charge for it, even if the call abstains, times out, or is canceled.
-- 📊 **Statistics Privacy**: Local stats (`~/.dsh/composer-autocomplete-stats.json` by default) store **numeric counters only** — never prompts, suggestions, chat messages, or session IDs.
+Multi-window saves submit only edited fields. If a field conflicts, review the latest value before saving again. If the config file cannot be read, predictions pause until you repair the file and reload in Settings.
+
+- Only plain text from completed turns in the current session is read, excluding unsent drafts, reasoning blocks, tool payloads, and images. Common API keys and tokens are redacted locally by default before sending. In Auto mode, predictions pause when the provider is unknown unless you allow cross-provider fallback. Pinned models always take precedence.
+- Each prediction may attempt up to 4 candidates. Every provider that receives a request may bill for it, including abstentions, timeouts, and canceled calls.
+- Local stats in `~/.dsh/composer-autocomplete-stats.json` store numeric counters only and never record prompts, suggestions, chat messages, or session IDs.
 
 <details>
-<summary>🩺 Why is the composer blank or showing a red dot?</summary>
+<summary>Troubleshooting blank suggestions or red dots</summary>
 
-- **Blank with no red dot**: Normal when you have an existing draft, the previous turn was interrupted, or the model abstained (`ABSTAIN`). Abstentions never trigger errors or retries.
-- **A red dot or an inline warning** signals a problem with the prediction. Check your model, sign-in and quota as prompted. Starting with v1.1.1, the composer and tooltip omit raw provider errors. Press <kbd>Esc</kbd> to dismiss the current warning.
-- **Diagnostics**: `GET /composer-autocomplete/status` reports model selection, latency, and error codes (contains session IDs — keep private).
+- An existing draft, an interrupted previous turn, or a model `ABSTAIN` leaves the composer blank with no red dot, error, or retry.
+- A red dot or an inline `⚠` indicates a prediction failure. Check your model, login state, and quota. Raw provider error bodies are omitted from the composer and tooltip. Press <kbd>Esc</kbd> to dismiss the warning.
+- `GET /composer-autocomplete/status` reports model selection, state, latency, and error codes. Keep its output private because it includes session IDs.
 
 </details>
 
 <details>
-<summary>🛠️ Advanced configuration (models, timeouts, stats file)</summary>
+<summary>Advanced configuration</summary>
 
-Edit the existing `config` block in [cordis.patch.yml](./cordis.patch.yml) and **fully restart DSH**:
+Edit the existing `config` block in [cordis.patch.yml](./cordis.patch.yml) and restart DSH completely:
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
-| `provider` · `model` | `auto` | Follow the session model. Allowing other providers enables catalog selection if the provider is unknown |
-| `strategy` | `balanced` | Fast caps context at 1–2 turns and 1,600 characters, skips short memory and limits attempts to one candidate and six seconds. Deep uses up to two turns or the configured limit for follow-ups. Auto prefers medium effort in Deep. |
-| `reasoningEffort` | `auto` | Reasoning effort for predictions: `auto` / `none` / `low` / `medium` / `high` (UI preference takes priority) |
-| `maxOutputTokens` | `512` | Output token cap per candidate; truncated replies stay hidden |
-| `maxSuggestionChars` | `120` | Maximum characters for a single suggestion |
+| `provider`, `model` | `auto` | Follow the session model. Does not send context to unknown providers unless cross-provider fallback is allowed |
+| `strategy` | `balanced` | Fast caps context at 1 to 2 turns and 1,600 chars, disables short memory, and limits attempts to 1 candidate and 6 seconds. Deep uses up to 2 turns or the configured limit and prefers medium effort |
+| `reasoningEffort` | `auto` | `auto`, `none`, `low`, `medium`, or `high`. Saved UI preferences take priority |
+| `maxOutputTokens` | `512` | Output token cap per candidate. Truncated replies are discarded |
+| `maxSuggestionChars` | `120` | Maximum characters for one suggestion |
 | `maxInputChars` | `3600` | Character budget for recent full exchanges |
-| `contextTurns` | `3` | Last `1–5` rounds (UI preference takes priority) |
-| `memory` | `true` | Enable earlier excerpts (UI preference takes priority) |
-| `memoryChars` · `memoryRounds` | `600` · `6` | Total character and round caps for earlier excerpts |
+| `contextTurns` | `3` | Last 1 to 5 rounds. Saved UI preferences take priority |
+| `memory` | `true` | Enable earlier local excerpts. Saved UI preferences take priority |
+| `memoryChars`, `memoryRounds` | `600`, `6` | Total character and round caps for earlier excerpts |
 | `timeoutMs` | `25000` | Total millisecond budget shared across catalog lookup and fallbacks |
 | `statsFile` | `~/.dsh/composer-autocomplete-stats.json` | Set to `false` or `""` for memory-only stats |
 
@@ -238,90 +220,83 @@ config:
 
 ---
 
-### Recovering settings
-
-Windows submit only edited fields. Review any conflicts before saving again. If settings cannot be read, predictions pause. Check permissions and file contents, then reload in Settings. Back up and reset a damaged configuration only if you want to restore defaults. If disabling is unconfirmed, retry in Settings. Other windows may still make predictions.
-
-## ❓ FAQ
+## FAQ
 
 <details>
-<summary><b>1. Why don't I see ghost text right after installing?</b></summary>
+<summary><b>1. Why do I not see ghost text right after installing?</b></summary>
 
-Autocomplete starts **Off** by default to avoid unexpected model calls. Click the 💬 speech-bubble button in the composer toolbar (or enable it under **Settings → Autocomplete**), keep the composer empty, and wait for a completed assistant reply. You can also click **Test model** under **Model & strategy** to verify connectivity.
+Autocomplete starts off to avoid unexpected model calls. Click the toolbar button or turn it on in Settings under Autocomplete, keep the composer empty, and wait for a completed assistant reply. Click Test model under Model and strategy to verify connectivity.
 
 </details>
 
 <details>
-<summary><b>2. How do I switch to a faster or cheaper helper model?</b></summary>
+<summary><b>2. How do I switch to a faster or cheaper model?</b></summary>
 
-Open **Settings → Autocomplete → Model & strategy**, pick a lighter model (or choose **Fast** strategy and lower **Reasoning effort**). Changes apply **immediately with no restart**. Click **Test model** to probe latency and availability without affecting stats or session state.
+Open Settings, select Autocomplete, and pick a lighter model under Model and strategy, or switch to Fast strategy and lower Reasoning effort. Changes apply immediately without restarting. Click Test model to measure latency without affecting stats or session state.
 
 </details>
 
 <details>
 <summary><b>3. What is the difference between <code>Tab</code> and <code>Ctrl/Alt/⌘ + →</code>?</b></summary>
 
-- <kbd>Tab</kbd> inserts the entire suggestion at once (never auto-sends).
-- <kbd>Ctrl/Alt/⌘</kbd> + <kbd>→</kbd> accepts **step by step** by clause or phrase. Press it repeatedly while the caret stays at the end to finish the whole suggestion; moving the caret mid-draft or editing the text immediately yields back to native cursor movement.
+- <kbd>Tab</kbd> inserts the entire suggestion at once and never sends automatically.
+- <kbd>Ctrl/Alt/⌘</kbd> + <kbd>→</kbd> accepts one clause or phrase at a time. Keep pressing while the caret stays at the end to accept the rest. Moving the caret mid-draft or editing text restores native cursor movement.
 
 </details>
 
 <details>
-<summary><b>4. How do Pause, Private Session, and Secret Redaction differ?</b></summary>
+<summary><b>4. How do Pause, Private session, and Secret redaction differ?</b></summary>
 
-- **Pause** keeps session context and temporarily stops predictions.
-- **Private session** (lock icon) stops predictions and learning, clears plugin cache for the session, and never reloads history even after restart.
-- **Secret redaction** (on by default) masks common API keys, tokens, and URI passwords with `[REDACTED]` locally before sending, counting hits as numbers only.
+- Pause keeps session context and stops new predictions until resumed.
+- Private session uses the toolbar lock icon to stop predictions and learning, clear plugin cache for that session, and prevent reloading history even after restart.
+- Secret redaction is on by default, masks common API keys, tokens, and URI passwords with `[REDACTED]` locally before sending, and counts hits as numbers only.
 
 </details>
 
 <details>
-<summary><b>5. Will upgrading to <code>2.4.0+</code> lose my old settings or stats?</b></summary>
+<summary><b>5. Will upgrading to <code>2.4.0+</code> lose old settings or stats?</b></summary>
 
-No. Legacy pricing, FX, currency, and daily budget fields in saved files are silently ignored on load while your model selection, preferences, and historical stats stay intact. You can also export an aggregate stats snapshot anytime with **Export JSON**.
+No. Legacy pricing, FX, currency, and daily budget fields are ignored on load while saved model selection, preferences, and historical stats stay intact. Export an aggregate snapshot anytime with Export JSON.
 
 </details>
 
 ---
 
-## 🧪 Development & Testing
+## Development and testing
 
-Zero runtime dependencies. Run checks and unit tests with **Node.js 18+**:
-
-After editing sources in `client/`, run `npm run build:client` and keep the generated `client.js` with your changes. Installation requires no build step.
+This project has zero runtime dependencies and requires Node.js 18 or newer for checks and unit tests. After editing files in `client/`, run `npm run build:client` and keep the generated `client.js`. End users installing a release need no build step.
 
 ```bash
 npm run check
 npm test
 ```
 
-To verify the packed archive, use the system `tar` and two test-only dependencies. This runs locally without publishing.
+Package verification uses `tar` and two temporary test dependencies in a scratch directory without logging in or publishing:
 
 ```bash
 npm install --no-save --package-lock=false --ignore-scripts semver@7.8.6 yaml@2.9.1
 npm run test:package
 ```
 
-Synthetic tests cover host events, client slots & shortcuts, stability & hard timeouts, multi-window sync, provenance diffing, and context budgeting.
+Tests cover host events, client slots and shortcuts, stability and hard timeouts, multi-window sync, provenance diffing, and context budgeting.
 
-### Automated Publishing (npm OIDC Trusted Publishing)
+### Automated publishing
 
-This repository publishes automatically via [.github/workflows/publish.yml](./.github/workflows/publish.yml) using **npm OIDC Trusted Publishing** and creates a matching GitHub Release. **Do not run `npm publish` locally.** To release a new version:
+This repository publishes through [.github/workflows/publish.yml](./.github/workflows/publish.yml) using npm OIDC Trusted Publishing and creates the GitHub Release automatically. Do not run `npm publish` locally:
 
 1. Bump the version in `package.json`, update `CHANGELOG.md`, and push to `main`.
-2. Push a matching Git tag (e.g. `git tag vX.Y.Z && git push origin vX.Y.Z`); GitHub Actions verifies the tag, runs checks and tests, publishes to npm with provenance, and creates the GitHub Release.
+2. Push a matching Git tag such as `git tag vX.Y.Z && git push origin vX.Y.Z`. GitHub Actions verifies the tag, runs checks and tests, publishes to npm with provenance, and creates the GitHub Release.
 
-📚 Further Reading: [🏗️ Architecture (中文)](./docs/ARCHITECTURE.md) · [🧪 Experiments (中文)](./docs/EXPERIMENT.md) · [📥 Install Guide (中文)](./docs/INSTALL.md) · [🐛 Issues](https://github.com/wphhyan/dsh-autocomplete-desktop/issues)
+Further reading: [Architecture (zh)](./docs/ARCHITECTURE.md) · [Experiments (zh)](./docs/EXPERIMENT.md) · [Install guide (zh)](./docs/INSTALL.md) · [Issues](https://github.com/wphhyan/dsh-autocomplete-desktop/issues)
 
 ---
 
-## 📜 License
+## License
 
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-2563eb.svg?style=flat-square)](./LICENSE)
 [![Icons: Lucide ISC](https://img.shields.io/badge/Icons-Lucide%20ISC-0ea5e9.svg?style=flat-square)](./docs/THIRD-PARTY.md)
 
-This project is licensed under the **[MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE)** © 2026 xKahnx, wphhyan.  
-Upstream project: [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete) (MITNC-1.0).
+Licensed under [MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE) © 2026 xKahnx, wphhyan. Upstream project: [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete) (MITNC-1.0).
 
 - Section 2 excludes Anthropic, its affiliates, and other defined Excluded Parties. Independent users may still choose their own tools (including Claude) for personal non-Anthropic use, without granting Anthropic rights to retain, train on, or evaluate with the Work. Preserve copyright notices, license text, and Section 2 in all redistributions and derivatives.
-- Embedded Lucide icon (`MessageSquareText`) remains under the upstream **ISC** license; see [docs/THIRD-PARTY.md](./docs/THIRD-PARTY.md).
+- The embedded Lucide icon `MessageSquareText` remains under the upstream ISC license. See [docs/THIRD-PARTY.md](./docs/THIRD-PARTY.md).
