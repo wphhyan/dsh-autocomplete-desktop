@@ -16,28 +16,37 @@ After a completed reply, the empty composer suggests your next message in subtle
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-0-10b981.svg?style=flat-square)](./package.json)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-475569.svg?style=flat-square)](./docs/INSTALL.md)
 
-2.3.1 supports DSH 0.4.0-rc.2. Kana and Hangul guide Japanese and Korean predictions. Mixed text or kanji alone can be ambiguous. Results depend on the model. The UI remains Chinese/English.
-
-Undoing a Tab insertion back to an empty composer or deleting the entire draft retracts that acceptance. You can still accept the suggestion again. Fast waits up to 6 seconds. Choose Balanced if you need a longer timeout.
-
 [📦 npm Package](https://www.npmjs.com/package/dsh-autocomplete-desktop) · [📥 Install Guide (中文)](./docs/INSTALL.md) · [📋 Changelog](./CHANGELOG.md) · [🏗️ Architecture (中文)](./docs/ARCHITECTURE.md) · [🧪 Experiments (中文)](./docs/EXPERIMENT.md) · [🐛 Report Issue](https://github.com/wphhyan/dsh-autocomplete-desktop/issues)
 
 </div>
 
-Use the shortcuts in Settings to jump to Personalization, Model & Strategy, or Quality. Expand usage and comparison sections for details, or download a sanitized aggregate JSON stats snapshot.
+## 🖼️ Live Screenshots
 
-Settings show effective adoption, full rewrites, whether predictions appeared before typing, filter rule breakdowns, and secret redaction hit counts. New metrics start with v1.7.
+> Once the assistant finishes replying, the empty composer suggests a contextual follow-up in subtle gray text. Press <kbd>Tab</kbd> to fill an editable draft (never auto-sent), or use the toolbar to pause or switch to a private session.
 
-## Session controls and adoption
+<p align="center">
+  <img src="./assets/screenshot-composer.png" alt="Live ghost-text autocomplete in DSH Desktop" width="100%" />
+</p>
 
-- **Private session**. Use the lock in the composer and wait for confirmation. Unlike pause, this stops plugin prediction and learning and clears plugin context. After exit only new turns are used. A temporary or unsaved lock may allow history to reload after restart. This does not affect DSH chat or retract existing requests.
-- **Local writing preferences** are off by default. When enabled, the plugin aggregates message length, question marks, punctuation and feedback by suggestion length across sessions. After at least eight typed samples with 75% agreement on a trait, a fixed style hint may accompany the prediction request. You can inspect and clear aggregates in Personalization. Switching off retains them without learning or using them.
+<p align="center">
+  <strong>After pressing <kbd>Tab</kbd></strong> — ghost text becomes an editable draft with the Send button active; you stay in full control
+</p>
+<p align="center">
+  <img src="./assets/screenshot-tab-accepted.png" alt="Composer closeup after pressing Tab to accept ghost text" width="92%" />
+</p>
 
-The composer toggle shows an icon with an adjacent status label ("Enabled" or "Paused"). Click it to pause or resume predictions for the current session across windows (or turn global predictions back on if globally off). Pausing preserves context and cannot reverse charges for dispatched calls. Hover the prediction toggle while a suggestion is visible to see the selected provider and model.
+### ⚙️ Settings & Quality Dashboard (Settings → Autocomplete)
 
-Adoption counts unchanged and edited sends among resolved suggestions (including ignored suggestions). It measures use, not correctness. Strategy groups use lifetime totals.
-
-**Runtime parameters** in **Model & strategy** let you tune timeout (`100–120000 ms`) and max fallback candidates (`1–4`), and include a one-click **Test model** probe to verify connectivity and latency without touching stats, preferences, or session state.
+<table>
+  <tr>
+    <th width="50%">Personalization + Model & Strategy</th>
+    <th width="50%">Prediction Quality (Expanded Breakdowns)</th>
+  </tr>
+  <tr>
+    <td valign="top"><img src="./assets/screenshot-settings.png" alt="Settings: Personalization and Model & Strategy" width="100%" /></td>
+    <td valign="top"><img src="./assets/screenshot-stats.png" alt="Settings: Prediction Quality and expanded stats breakdowns" width="100%" /></td>
+  </tr>
+</table>
 
 ---
 
@@ -61,11 +70,11 @@ Adoption counts unchanged and edited sends among resolved suggestions (including
 >
 > Press <kbd>Tab</kbd>, change “difficulty” to “driving time”, and send. The next prediction automatically reflects what you actually sent.
 
-- 💬 **Subtle Ghost Text**: Shows one-line suggestions only in an empty composer. <kbd>Tab</kbd> fills an editable draft, <kbd>Esc</kbd> dismisses it, typing hides it, and it **never** auto-sends.
+- 💬 **Subtle Ghost Text**: Shows one-line suggestions only in an empty composer. <kbd>Tab</kbd> fills an editable draft, <kbd>Esc</kbd> dismisses it, typing hides it, and it **never** auto-sends. Guides Chinese, English, Japanese, and Korean output automatically.
 - 🧠 **Recent Turns + Local Short-Term Memory**: Sends the last **3** full exchanges plus local excerpts of up to **6** earlier rounds (extracted locally with zero extra model calls).
-- ✍️ **Prioritizes Your Own Words**: Tracks whether previous prompts were typed, accepted unchanged, or edited (`⟦…⟧`), discouraging repetition and avoiding inferred consent from assistant proposals.
+- ✍️ **Prioritizes Your Own Words**: Tracks whether previous prompts were typed, accepted unchanged, or edited (`⟦…⟧`), discouraging repetition and avoiding inferred consent from assistant proposals. Optional **Local writing preferences** (off by default, stores numeric aggregates only).
 - 🤫 **Abstains When Unsure**: Outputs `NO_PREDICTION` silently when a thread is finished, ambiguous, or multi-directional — no filler text, no error spam.
-- 📊 **Built-In Quality & Privacy Stats**: View daily/all-time predictions, abstain rate, unchanged/edited acceptance rate, latency, token usage, filter rule breakdown, and secret redaction hit counts right in Settings — plus one-click aggregate JSON export (no prompts, suggestions, or chat text).
+- 📊 **Built-In Quality & Privacy Stats**: View effective adoption, full rewrites, readiness rate, latency, token usage, filter rule breakdown, and secret redaction hit counts right in Settings — plus one-click aggregate JSON export (no prompts, suggestions, or chat text).
 - 🪶 **Zero Dependencies, Cross-Platform & Real-Time SSE**: Modular ESM host built solely on Node.js built-ins with same-origin SSE push (automatic fallback to adaptive polling). Works on **macOS, Windows, and Linux** DSH Desktop.
 
 ---
@@ -124,9 +133,9 @@ Check the version and existing links, then back up the profile. Verify the insta
 
 ### 🎯 Enable & Use
 
-1. **Turn It On**: Click the 💬 **speech-bubble button** in the composer toolbar or open **Settings → Autocomplete** (starts **Off** by default so no unexpected model calls occur).
-2. **Wait for a Reply**: After an assistant turn completes, leave the composer empty to see a gray suggestion when available.
-3. **Shortcuts**: <kbd>Tab</kbd> accept all · <kbd>Ctrl/Alt/⌘</kbd> + <kbd>→</kbd> accept phrase · <kbd>Esc</kbd> dismiss · type to hide (clearing an unsent draft restores a still-valid suggestion).
+1. **Turn It On**: Click the 💬 **Enabled / Paused** button in the composer toolbar (pauses or resumes the current session across windows; hover while a suggestion is visible to inspect the selected provider and model) or open **Settings → Autocomplete** (starts **Off** by default).
+2. **Wait for a Reply**: After an assistant turn completes, leave the composer empty to see a gray suggestion when available. Use the adjacent 🔒 **Private** lock to stop plugin predictions and learning for sensitive sessions without reloading history.
+3. **Shortcuts**: <kbd>Tab</kbd> accept all · <kbd>Ctrl/Alt/⌘</kbd> + <kbd>→</kbd> accept phrase · <kbd>Esc</kbd> dismiss · type to hide (undoing or clearing an unsent draft retracts the acceptance and restores a still-valid suggestion).
 
 ## ⌨️ Keyboard Shortcuts
 
