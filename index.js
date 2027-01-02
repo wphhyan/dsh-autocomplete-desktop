@@ -126,7 +126,10 @@ export const apply = (ctx, rawConfig = {}) => {
   let predictor = null
   const eventHub = createEventHub({
     heartbeatMs: 3500,
-    onHeartbeat: (sid) => sessions.suggestionPayloadFor(sid),
+    onHeartbeat: (sid) => {
+      sessions.retryPendingHistory(sid)
+      return sessions.suggestionPayloadFor(sid)
+    },
   })
   const notifySession = (sid) => eventHub.emitSession(sid, sessions.suggestionPayloadFor(sid))
   const notifyAllSessions = () => eventHub.emitAll(sid => {
@@ -427,7 +430,7 @@ export const apply = (ctx, rawConfig = {}) => {
       }
       if (sessions.pausedSessions.has(sid) !== body.paused) {
         if (body.paused) {
-          sessions.pausedSessions.add(sid)
+          sessions.setPaused(sid, true)
           const st = sessions.states.get(sid)
           if (st) {
             st.learningEpoch = null
@@ -445,7 +448,7 @@ export const apply = (ctx, rawConfig = {}) => {
             st.firstUntil = 0
           }
         } else {
-          sessions.pausedSessions.delete(sid)
+          sessions.setPaused(sid, false)
         }
         settingsRevision++
         if (!body.paused) {

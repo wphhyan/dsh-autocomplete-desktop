@@ -359,3 +359,44 @@ test('enabling redactSecrets clears ready suggestions and /status hides private 
   const badSid = await call('/composer-autocomplete/suggestion?sessionId=a%00b')
   assert.equal(badSid.code, 400)
 })
+
+test('PGP blocks, ssh URI, quoted spaced/parenthesized secrets and Chinese passwords are masked without hitting code calls or advice text', () => {
+  const pgpBody = 'PGP_SECRET_BODY_' + 'x'.repeat(24)
+  const pgpClosed = '-----BEGIN PGP PRIVATE KEY BLOCK-----\n' + pgpBody + '\n-----END PGP PRIVATE KEY BLOCK-----'
+  const pgpOpen = '-----BEGIN PGP PRIVATE KEY BLOCK-----\n' + pgpBody + '_OPEN'
+  const sshPass = 'sshPass99'
+  const quotedSpaced = 'correct horse battery staple'
+  const quotedParen = 'correct horse (battery)'
+  const zhSecret = '我的密码是甲乙丙丁'
+  const sample = [
+    pgpClosed,
+    'ssh://alice:' + sshPass + '@git.example.com/repo.git',
+    'api_key = "' + quotedSpaced + '"',
+    'password = "' + quotedParen + '"',
+    'token = "correct horse battery"',
+    'secret = "long pass phrase"',
+    '{"token": "correct horse battery"}',
+    'api_key = "it\'s a long pass phrase"',
+    'api_key = "say \\"hello\\" now"',
+    "api_key = 'say \"hello\" and \\'world\\''",
+    '密码：' + zhSecret,
+    'const token = getSessionToken();',
+    'const api_key = loadKey(env);',
+    '密码：请使用强密码并妥善保管。',
+  ].join('\n')
+  const out = redactSecrets(sample)
+  for (const s of [pgpBody, sshPass, quotedSpaced, quotedParen, zhSecret, 'correct horse battery', 'long pass phrase', "it's a long pass phrase", 'say \\"hello\\" now', "say \"hello\" and \\'world\\'"]) {
+    assert.ok(!out.includes(s), 'expected redacted: ' + s)
+  }
+  assert.ok(out.includes('ssh://alice:[REDACTED]@git.example.com/repo.git'))
+  assert.ok(out.includes('api_key = "[REDACTED]"'))
+  assert.ok(out.includes('password = "[REDACTED]"'))
+  assert.ok(out.includes('token = "[REDACTED]"'))
+  assert.ok(out.includes('secret = "[REDACTED]"'))
+  assert.ok(out.includes('{"token": "[REDACTED]"}'))
+  assert.ok(out.includes("api_key = '[REDACTED]'"))
+  assert.ok(out.includes('const token = getSessionToken();'))
+  assert.ok(out.includes('const api_key = loadKey(env);'))
+  assert.ok(out.includes('密码：请使用强密码并妥善保管。'))
+  assert.ok(!redactSecrets(pgpOpen).includes(pgpBody + '_OPEN'))
+})

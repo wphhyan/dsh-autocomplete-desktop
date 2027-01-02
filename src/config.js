@@ -155,6 +155,32 @@ export function createConfigStore(cfg, { warn }) {
   function backupAndReset() {
     const failed = { ok: false, error: 'CONFIG_READ_FAILED' }
     if (!readError) return failed
+    let info
+    try { info = fs.statSync(configPath) } catch { return failed }
+    if (!info.isFile()) return failed
+    if (info.size > MAX_CONFIG_BYTES) {
+      const tmp = configPath + '.tmp-' + process.pid + '-' + (++saveSeq)
+      const backup = configPath + '.corrupt-' + Date.now() + '-' + process.pid + '-' + (++saveSeq)
+      let backedUp = false
+      try {
+        fs.mkdirSync(path.dirname(configPath), { recursive: true })
+        fs.writeFileSync(tmp, JSON.stringify({ version: 1, updatedAt: Date.now(), ...overrides }, null, 2), { mode: 0o600, flag: 'wx' })
+        fs.renameSync(configPath, backup)
+        backedUp = true
+        fs.renameSync(tmp, configPath)
+        readError = null
+        lastSaveError = null
+        return { ok: true, persistent: true }
+      } catch {
+        if (backedUp) {
+          try { fs.renameSync(backup, configPath) } catch { /* ignore */ }
+        }
+        try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp) } catch { /* ignore */ }
+        lastSaveError = 'CONFIG_WRITE_FAILED'
+        warn('user config backup reset failed', { code: lastSaveError })
+        return { ok: false, persistent: true, error: lastSaveError }
+      }
+    }
     let raw
     try { raw = fs.readFileSync(configPath) } catch { return failed }
     // A transient failure may already have cleared. Let retryRead recover that file.

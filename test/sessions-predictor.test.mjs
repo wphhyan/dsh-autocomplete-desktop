@@ -259,10 +259,27 @@ test('testPrediction settles with TIMEOUT even when provider ignores AbortSignal
   assert.ok(elapsed < 800, 'should not hang forever, took ' + elapsed + 'ms')
 })
 
-test('ensureHistory releases historyLoading if readSessionEvents hangs', async () => {
+test('ensureHistory releases historyLoading and retries after cooldown via syncSession and SSE heartbeat', async () => {
   const warnings = []
+  let readCount = 0
+  let shouldHang = true
+  const events = [
+    { type: 'turn/start', data: { turn: 1 } },
+    { type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '旧问题' }] } },
+    { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '旧回答' }] } } },
+    { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+  ]
   const manager = createSessionManager({
-    ctx: { sessions: { get: () => ({ readEvents: () => new Promise(() => {}) }) } },
+    ctx: {
+      sessions: {
+        get: () => ({
+          readEvents: () => {
+            readCount += 1
+            return shouldHang ? new Promise(() => {}) : Promise.resolve(events)
+          },
+        }),
+      },
+    },
     privacy: { isPrivate: () => false, excludesHistory: () => false, persistent: true, readError: null },
     preferences: { feedback() {}, observe() {} },
     statsStore: { epoch: 1, mark() {}, recordChoice() {}, recordDropped() {} },
@@ -276,14 +293,123 @@ test('ensureHistory releases historyLoading if readSessionEvents hangs', async (
   const origSetTimeout = globalThis.setTimeout
   globalThis.setTimeout = (fn, ms, ...args) => origSetTimeout(fn, ms === 10000 ? 15 : ms, ...args)
   try {
-    const st = manager.stateOf('hist-hang')
-    manager.ensureHistory('hist-hang', st)
-    assert.equal(st.historyLoading, true)
-    await new Promise(r => origSetTimeout(r, 80))
-    assert.equal(st.historyLoading, false)
-    assert.equal(st.initialized, true)
+    // 1. Polling path: timeout leaves initialized=false with cooldown; syncSession retries after cooldown.
+    const stPoll = manager.stateOf('hist-poll')
+    manager.ensureHistory('hist-poll', stPoll)
+    assert.equal(stPoll.historyLoading, true)
+    await new Promise(r => origSetTimeout(r, 60))
+    assert.equal(stPoll.historyLoading, false)
+    assert.equal(stPoll.initialized, false)
+    assert.ok(stPoll.historyRetryAfter > Date.now())
     assert.ok(warnings.length >= 1)
+
+    shouldHang = false
+    manager.syncSession('hist-poll') // still inside cooldown
+    assert.equal(readCount, 1)
+    stPoll.historyRetryAfter = Date.now() - 1
+    manager.syncSession('hist-poll')
+    await new Promise(r => origSetTimeout(r, 30))
+    assert.equal(readCount, 2)
+    assert.equal(stPoll.initialized, true)
+    assert.equal(stPoll.exchanges.length, 1)
+
+    // 2. SSE path: retryPendingHistory (called from heartbeat) recovers after cooldown without syncSession.
+    shouldHang = true
+    const warnsBeforeSse = warnings.length
+    const stSse = manager.stateOf('hist-sse')
+    manager.ensureHistory('hist-sse', stSse)
+    await new Promise(r => origSetTimeout(r, 60))
+    assert.equal(stSse.initialized, false)
+    assert.equal(stSse.historyWarned, true)
+    assert.equal(warnings.length, warnsBeforeSse + 1)
+    assert.equal(readCount, 3)
+
+    // Consecutive failure does not spam repeated warnings for the same session.
+    stSse.historyRetryAfter = Date.now() - 1
+    manager.retryPendingHistory('hist-sse')
+    await new Promise(r => origSetTimeout(r, 60))
+    assert.equal(readCount, 4)
+    assert.equal(warnings.length, warnsBeforeSse + 1, 'repeated history failure warning is throttled')
+
+    shouldHang = false
+    manager.retryPendingHistory('hist-sse') // still inside cooldown
+    assert.equal(readCount, 4)
+    stSse.historyRetryAfter = Date.now() - 1
+    manager.retryPendingHistory('hist-sse')
+    await new Promise(r => origSetTimeout(r, 30))
+    assert.equal(readCount, 5)
+    assert.equal(stSse.initialized, true)
+    assert.equal(stSse.historyWarned, false)
+    assert.equal(stSse.exchanges.length, 1)
+
+    // 3. Freshly rebuilt state (historyRetryAfter === 0, never loaded) also starts via retryPendingHistory.
+    const stFresh = manager.stateOf('hist-fresh')
+    assert.equal(stFresh.initialized, false)
+    assert.equal(stFresh.historyRetryAfter, 0)
+    manager.retryPendingHistory('hist-fresh')
+    await new Promise(r => origSetTimeout(r, 30))
+    assert.equal(readCount, 6)
+    assert.equal(stFresh.initialized, true)
+    assert.equal(stFresh.exchanges.length, 1)
   } finally {
     globalThis.setTimeout = origSetTimeout
   }
+})
+
+test('AUTH_FAILED skip does not consume maxCandidates quota across providers', async t => {
+  for (const maxCandidates of [2, 3]) {
+    const calls = []
+    const host = makeHost({
+      listProviders: async () => [{ id: 'p1', name: 'P1' }, { id: 'p2', name: 'P2' }],
+      listModels: async (id) => id === 'p1'
+        ? [{ id: 'p1-backup-1', name: 'P1 Flash 1', provider: 'p1' }, { id: 'p1-backup-2', name: 'P1 Flash 2', provider: 'p1' }]
+        : [{ id: 'p2-chat', name: 'P2 Chat', provider: 'p2' }],
+      async prepareCall(config) {
+        calls.push(config.provider + '/' + config.model)
+        if (config.provider === 'p1') throw Object.assign(new Error('bad key'), { code: 'AUTH_FAILED' })
+        return { config, async *stream() {
+          yield { type: 'text-delta', text: '跨服务商命中' }
+          yield { type: 'finish', reason: { kind: 'stop' } }
+        } }
+      },
+    }, { provider: 'p1', model: 'p1-main', fallback: 'any', maxCandidates, timeoutMs: 2000 })
+    t.after(host.dispose)
+
+    await host.call('/composer-autocomplete/state', { body: { enabled: true, predictOnOpen: true } })
+    await host.call('/composer-autocomplete/suggestion?sessionId=quota-' + maxCandidates)
+    const emit = (type, data) => host.handlers.get('session/event')({ id: 'quota-' + maxCandidates }, { type, data })
+    emit('turn/start', { turn: 1 })
+    emit('user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: '你好' }] })
+    emit('assistant/message', { message: { content: [{ type: 'text', text: '你好呀' }] } })
+    emit('turn/end', { turn: 1, reason: { kind: 'completed' } })
+
+    let last = null
+    for (let i = 0; i < 100; i += 1) {
+      last = (await host.call('/composer-autocomplete/suggestion?sessionId=quota-' + maxCandidates)).json
+      if (last.status === 'ready' || last.status === 'error') break
+      await new Promise(r => setTimeout(r, 15))
+    }
+    assert.equal(last.status, 'ready', 'maxCandidates=' + maxCandidates + ' should reach p2')
+    assert.deepEqual(calls, ['p1/p1-main', 'p2/p2-chat'])
+  }
+})
+
+test('setPaused caps pausedSessions at 1024 and evicts oldest entry', () => {
+  const manager = createSessionManager({
+    ctx: {},
+    privacy: { isPrivate: () => false, excludesHistory: () => false, persistent: true, readError: null },
+    preferences: { feedback() {}, observe() {} },
+    statsStore: { epoch: 1, mark() {}, recordChoice() {}, recordDropped() {} },
+    eventHub: { has: () => false, emitSession() {} },
+    presenceTtlMs: 15000, maxStoredExchanges: 40, memoryChars: 600, memoryRounds: 6,
+    getEnabled: () => true, getPredictOnOpen: () => true, getContextTurns: () => 3,
+    getMemoryEnabled: () => true, isDisposed: () => false, getSettings: () => ({}),
+    getLearningEpoch: () => 1, learningEnabled: () => false, variantKeyFor: () => 'v',
+    getPredictor: () => ({ maybeGenerate() {} }), warn() {},
+  })
+  for (let i = 0; i < 1025; i += 1) manager.setPaused('p-' + i, true)
+  assert.equal(manager.pausedSessions.size, 1024)
+  assert.equal(manager.pausedSessions.has('p-0'), false)
+  assert.equal(manager.pausedSessions.has('p-1'), true)
+  assert.equal(manager.pausedSessions.has('p-1024'), true)
 })

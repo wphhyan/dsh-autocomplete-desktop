@@ -137,7 +137,7 @@ const ZH = {
   CONFIG_WRITE_FAILED: '配置未保存，请检查磁盘空间和写入权限后重试。',
   CONFIG_READ_FAILED: '配置读取失败，已暂停预测。请检查文件权限后，在自动补全设置中重新读取。',
   CONFIG_RECOVERY_FAILED: '无法安全备份或重置，请先重读或检查文件权限。',
-  CONFIG_CONFLICT: '其他窗口已修改配置。已保留你的输入，确认覆盖后请再次保存或重新选择。',
+  CONFIG_CONFLICT: '其他窗口已修改配置。数字输入已保留，下拉与开关已同步最新值；确认覆盖请再次保存或重新选择。',
   retryStorage: '重新读取配置和统计',
   backupReset: '备份损坏的配置并恢复默认值',
   confirmBackupReset: '确认备份并恢复默认配置？',
@@ -316,7 +316,7 @@ const EN = {
   CONFIG_WRITE_FAILED: 'Settings were not saved. Check disk space and write permissions, then retry.',
   CONFIG_READ_FAILED: 'Could not read settings. Predictions are paused. Check file permissions and reload in Autocomplete settings.',
   CONFIG_RECOVERY_FAILED: 'Could not safely back up or reset settings. Try reloading or check file permissions.',
-  CONFIG_CONFLICT: 'Another window changed these settings. Your edits are still here. Save or select again to confirm an overwrite.',
+  CONFIG_CONFLICT: 'Another window changed these settings. Numeric inputs are preserved; dropdowns and toggles now reflect the latest values. Save or select again to confirm an overwrite.',
   retryStorage: 'Reload settings and stats',
   backupReset: 'Back up damaged settings and restore defaults',
   confirmBackupReset: 'Confirm backup and reset to defaults?',
@@ -2053,6 +2053,8 @@ window.__ModuleLoader__.load({
     function syncConfig(j) {
       configTag = ''
       const c = j.config
+      const prevTimeout = savedFields.timeoutMs
+      const prevMaxCandidates = savedFields.maxCandidates
       configBase = Number.isSafeInteger(j.configRevision) && typeof j.settingsEpoch === 'string'
         ? { baseRevision: j.configRevision, baseEpoch: j.settingsEpoch } : {}
       savedFields = limitsView(c)
@@ -2075,9 +2077,12 @@ window.__ModuleLoader__.load({
         nextFallback !== configUi.fallback || nextStrategy !== configUi.strategy ||
         nextEffort !== configUi.reasoningEffort
       )
+      const testConfigChanged = modelChanged || (configUi.loaded && (
+        savedFields.timeoutMs !== prevTimeout || savedFields.maxCandidates !== prevMaxCandidates
+      ))
+      if (testConfigChanged) abortModelTest()
       patchConfigUi({
         ...(!j.readError ? { confirmReset: null } : {}),
-        ...(modelChanged ? { testResult: null } : null),
         ...view, readError: Boolean(j.readError), loaded: !j.readError,
         provider: nextProvider, model: nextModel, fallback: nextFallback,
         strategy: nextStrategy,
@@ -2252,10 +2257,11 @@ window.__ModuleLoader__.load({
         }
         const tr = runtime.t
         const modelChanged = patch.strategy !== undefined || patch.provider !== undefined || patch.model !== undefined || patch.fallback !== undefined || patch.reasoningEffort !== undefined
+        const testConfigChanged = modelChanged || patch.timeoutMs !== undefined || patch.maxCandidates !== undefined
+        if (testConfigChanged) abortModelTest()
         patchConfigUi({
           saving: false,
           editingPreferences: false,
-          ...(modelChanged ? { testResult: null } : null),
           savedMessage: tr ? tr(j.persisted === false ? 'configTemporary' : 'configSaved') : 'Saved',
           error: '',
         })

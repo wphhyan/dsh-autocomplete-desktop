@@ -104,9 +104,9 @@ export function createPredictor({
     let catalogLoaded = false
     const minFallbackMs = timeoutMs >= 3000 ? 2500 : Math.floor(timeoutMs * 0.25)
 
-    for (let ci = 0; ci < maxCandidates; ci += 1) {
+    for (let ci = 0; attempted < maxCandidates; ci += 1) {
       if (!isActive()) return { aborted: true }
-      if (ci > 0 && deadline - Date.now() < minFallbackMs) {
+      if (attempted > 0 && deadline - Date.now() < minFallbackMs) {
         onFallbackSkip?.()
         break
       }
@@ -143,7 +143,7 @@ export function createPredictor({
           },
         )
         if (!isActive()) return { aborted: true }
-        if (ci > 0 && deadline - Date.now() < minFallbackMs) break
+        if (attempted > 1 && deadline - Date.now() < minFallbackMs) break
         const options = {
           ...call.config,
           messages: [{ role: 'user', content: [{ type: 'text', text: input }] }],

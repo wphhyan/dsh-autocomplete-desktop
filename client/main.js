@@ -367,6 +367,8 @@ window.__ModuleLoader__.load({
     function syncConfig(j) {
       configTag = ''
       const c = j.config
+      const prevTimeout = savedFields.timeoutMs
+      const prevMaxCandidates = savedFields.maxCandidates
       configBase = Number.isSafeInteger(j.configRevision) && typeof j.settingsEpoch === 'string'
         ? { baseRevision: j.configRevision, baseEpoch: j.settingsEpoch } : {}
       savedFields = limitsView(c)
@@ -389,9 +391,12 @@ window.__ModuleLoader__.load({
         nextFallback !== configUi.fallback || nextStrategy !== configUi.strategy ||
         nextEffort !== configUi.reasoningEffort
       )
+      const testConfigChanged = modelChanged || (configUi.loaded && (
+        savedFields.timeoutMs !== prevTimeout || savedFields.maxCandidates !== prevMaxCandidates
+      ))
+      if (testConfigChanged) abortModelTest()
       patchConfigUi({
         ...(!j.readError ? { confirmReset: null } : {}),
-        ...(modelChanged ? { testResult: null } : null),
         ...view, readError: Boolean(j.readError), loaded: !j.readError,
         provider: nextProvider, model: nextModel, fallback: nextFallback,
         strategy: nextStrategy,
@@ -566,10 +571,11 @@ window.__ModuleLoader__.load({
         }
         const tr = runtime.t
         const modelChanged = patch.strategy !== undefined || patch.provider !== undefined || patch.model !== undefined || patch.fallback !== undefined || patch.reasoningEffort !== undefined
+        const testConfigChanged = modelChanged || patch.timeoutMs !== undefined || patch.maxCandidates !== undefined
+        if (testConfigChanged) abortModelTest()
         patchConfigUi({
           saving: false,
           editingPreferences: false,
-          ...(modelChanged ? { testResult: null } : null),
           savedMessage: tr ? tr(j.persisted === false ? 'configTemporary' : 'configSaved') : 'Saved',
           error: '',
         })

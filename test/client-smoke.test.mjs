@@ -1178,6 +1178,45 @@ assert.ok(fetchLog.filter(f => f.url.includes('/suggestion?')).every(f => !f.url
     const errResult = findNodes(render(settingsReg.component, {}).tree, n => n.props?.className?.includes('dsh-ca-test-result'))[0]
     assert.ok(errResult, 'test result rendered on failure')
     assert.match(flatText(errResult), /:AUTH_FAILED/)
+
+    // In-flight /test is aborted and stale result discarded when timeoutMs changes via /config
+    let releaseStaleTest
+    let staleSignal = null
+    let cfgTimeout = 25000
+    const prevFetch = fetchImpl
+    fetchImpl = async (url, init = {}) => {
+      const u = String(url)
+      if (u === '/composer-autocomplete/test') {
+        staleSignal = init.signal || null
+        await new Promise(resolve => { releaseStaleTest = resolve })
+        return { ok: true, json: async () => ({ ok: true, outcome: 'PREDICTED', latencyMs: 999, resolved: { provider: 'old', model: 'old' }, preview: '过期结果' }) }
+      }
+      if (u === '/composer-autocomplete/config' && init.method === 'POST') {
+        const body = JSON.parse(init.body)
+        if (body.timeoutMs) cfgTimeout = body.timeoutMs
+        return {
+          ok: true,
+          json: async () => ({
+            ok: true, persistent: true, configRevision: 2, settingsEpoch: state.settingsEpoch,
+            config: { provider: 'p', model: 'm', timeoutMs: cfgTimeout, maxCandidates: 4, redactSecrets: true, personalization: false },
+          }),
+        }
+      }
+      return prevFetch(url, init)
+    }
+    testBtn().props.onClick()
+    await new Promise(r => setTimeout(r, 10))
+    assert.ok(staleSignal && staleSignal.aborted === false, 'test request starts in flight')
+    const timeoutInput = findNodes(render(settingsReg.component, {}).tree, n => n.props?.className?.includes('dsh-ca-price-timeoutMs'))[0]
+    timeoutInput.props.onChange({ target: { value: '12000' } })
+    const saveLimitsBtn = findNodes(render(settingsReg.component, {}).tree, n => n.props?.className?.includes('dsh-ca-limits-save'))[0]
+    saveLimitsBtn.props.onClick()
+    await new Promise(r => setTimeout(r, 25))
+    assert.equal(staleSignal.aborted, true, 'changing timeoutMs aborts in-flight /test request')
+    releaseStaleTest()
+    await new Promise(r => setTimeout(r, 25))
+    const staleNode = findNodes(render(settingsReg.component, {}).tree, n => n.props?.className?.includes('dsh-ca-test-result'))[0]
+    assert.equal(staleNode, undefined, 'stale /test result must not overwrite UI after config change')
   } finally {
     stopPart()
     stopSettings()

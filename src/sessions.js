@@ -26,8 +26,22 @@ export function createSessionManager({
   getEnabled, getPredictOnOpen, getContextTurns, getMemoryEnabled, isDisposed,
   getSettings, getLearningEpoch, learningEnabled, variantKeyFor, getPredictor, warn,
 }) {
+  const MAX_PAUSED_SESSIONS = 1024
   const states = new Map()
   const pausedSessions = new Set()
+
+  function setPaused(sid, paused) {
+    if (paused) {
+      if (pausedSessions.has(sid)) pausedSessions.delete(sid)
+      else if (pausedSessions.size >= MAX_PAUSED_SESSIONS) {
+        const oldest = pausedSessions.values().next().value
+        if (oldest !== undefined) pausedSessions.delete(oldest)
+      }
+      pausedSessions.add(sid)
+    } else {
+      pausedSessions.delete(sid)
+    }
+  }
   const presence = new Map()
   // A failed opt-in must still stop this host, even if persistence is unavailable.
   const temporaryPrivate = new Set()
@@ -59,7 +73,7 @@ export function createSessionManager({
       pendingChoice: null,
       lastEvent: '', lastEventAt: 0,
       firstUntil: 0, firstTurn: false,
-      completed: false, initialized: false, historyLoading: false, epoch: 0,
+      completed: false, initialized: false, historyLoading: false, historyRetryAfter: 0, historyWarned: false, epoch: 0,
       sessionModel: null, foldedModel: null, resolved: null,
       suggestion: null, status: 'idle', error: null,
       token: null, abort: null, timer: null, triedKey: '',
@@ -226,9 +240,11 @@ export function createSessionManager({
   }
 
   const HISTORY_TIMEOUT_MS = 10000
+  const HISTORY_RETRY_COOLDOWN_MS = 15000
 
   function ensureHistory(sid, st) {
     if (st.initialized || st.historyLoading || isDisposed() || privacy.excludesHistory(sid)) return
+    if (st.historyRetryAfter && Date.now() < st.historyRetryAfter) return
     st.historyLoading = true
     const epoch = st.epoch
     let timer = null
@@ -247,6 +263,8 @@ export function createSessionManager({
       })
       .then((history) => {
         if (isDisposed() || st.epoch !== epoch || states.get(sid) !== st || !getEnabled() || !getPredictOnOpen()) return
+        st.historyRetryAfter = 0
+        st.historyWarned = false
         st.initialized = true
         if (history) {
           const { events, route } = history
@@ -268,13 +286,23 @@ export function createSessionManager({
       })
       .catch(() => {
         if (isDisposed() || st.epoch !== epoch || states.get(sid) !== st || !getEnabled() || !getPredictOnOpen()) return
-        st.initialized = true
-        warn('history read failed', { code: 'READ_FAILED' })
+        st.historyRetryAfter = Date.now() + HISTORY_RETRY_COOLDOWN_MS
+        if (!st.historyWarned) {
+          st.historyWarned = true
+          warn('history read failed', { code: 'READ_FAILED' })
+        }
       })
       .finally(() => {
         if (timer) clearTimeout(timer)
         st.historyLoading = false
       })
+  }
+
+  function retryPendingHistory(sid) {
+    if (isDisposed() || !getEnabled() || !getPredictOnOpen() || isPrivate(sid)) return
+    const st = states.get(sid)
+    if (!st || st.initialized || st.historyLoading) return
+    if (!st.historyRetryAfter || Date.now() >= st.historyRetryAfter) ensureHistory(sid, st)
   }
 
   function syncSession(sid) {
@@ -462,9 +490,9 @@ export function createSessionManager({
   }
 
   return {
-    states, pausedSessions, presence, temporaryPrivate, privacyRevisions,
+    states, pausedSessions, setPaused, presence, temporaryPrivate, privacyRevisions,
     isPrivate, sessionFlags, newState, stateOf, touchPresence, isPresent,
-    suggestionPayloadFor, cancelPending, clearAll, keyFor, ensureHistory, syncSession,
+    suggestionPayloadFor, cancelPending, clearAll, keyFor, ensureHistory, retryPendingHistory, syncSession,
     markShown, learnChoice, dismissChoice, onSessionEvent, dispose,
   }
 }

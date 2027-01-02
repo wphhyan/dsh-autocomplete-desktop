@@ -2,6 +2,19 @@
 
 本项目基于 [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)（`v0.8.3`，MITNC-1.0）维护演进。
 
+## [2.4.5]
+
+本版为 `2.4.x` 系列收口修复版本，补齐测试连接中止、认证失败回退名额、历史读取自愈重试、超限配置恢复以及脱敏引号规则边界。
+
+### 修复与优化
+
+- **配置变更中止测试连接**：`syncConfig` 与 `saveRuntimeConfig` 改为计算包含 `provider`、`model`、`fallback`、`strategy`、`reasoningEffort`、`timeoutMs`、`maxCandidates` 的测试配置指纹，任一项变化即调用 `abortModelTest()` 中止在途 `/test` 请求并丢弃过期响应。
+- **`AUTH_FAILED` 跳过不占候选名额**：`runCandidateChain` 改为按实际尝试次数 `attempted < maxCandidates` 控制循环，确保跳过鉴权失败的服务商模型后仍可命中后续跨服务商候选（覆盖 `maxCandidates: 2/3`）。
+- **历史读取超时冷却重试**：超时或失败不再永久置 `initialized = true`，改设 15 秒冷却 `historyRetryAfter` 并支持重复失败告警节流；轮询 `syncSession` 与 SSE 心跳 `retryPendingHistory`（含新建/重建的 `historyRetryAfter === 0` 状态）均可自动触发重试恢复。
+- **超限配置可备份恢复**：`backupAndReset()` 先通过 `statSync` 判断文件大小，超过 2 MiB 时直接 `renameSync` 备份（带时间戳、PID 与序号唯一后缀）并写入默认配置，避免将超大文件读入内存。
+- **脱敏规则补全与误伤收敛**：完整与未闭合 PEM 规则补充 PGP `PRIVATE KEY BLOCK`；URI 凭据协议补充 `ssh|sftp|ftp`；拆分双/单引号严格键与通用键规则，支持空格、内嵌另一种引号与反斜杠转义（含 JSON 键值）；无引号值排除含 `(`、`)`、`=>` 的函数表达式及常见中文提示句前缀，同时保留纯中文口令命中。
+- **状态上限、文案与文档同步**：`pausedSessions` 写入路径通过 `setPaused` 增加 1024 上限（淘汰最旧记录）；修正 `CONFIG_CONFLICT` 中英文文案以区分数字输入与下拉/开关；同步 `docs/ARCHITECTURE.md` 中的同步原子写盘与重置失败语义。
+
 ## [2.4.4]
 
 本版全面修复代码审查发现的安全脱敏、统计持久化、引号清洗、偏好面板字段错位、隐私可见性、目录回退诊断、会话淘汰与配置冲突等问题，并完善文案与样式细节。
