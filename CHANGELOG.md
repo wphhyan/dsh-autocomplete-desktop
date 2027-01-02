@@ -2,6 +2,14 @@
 
 本项目基于 [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)（`v0.8.3`，MITNC-1.0）维护演进。
 
+## [2.4.10]
+
+本版仅同步精简后的中英文 README 文档到 npm 包页面，无运行时代码改动。
+
+### 文档
+
+- 精简 `README.md` 与 `README.en.md` 全文文案，去掉装饰性 emoji、破折号拼接与重复说明，保留全部实机截图、安装步骤、配置项与许可证声明。
+
 ## [2.4.9]
 
 本版修复多 Cookie 与含括号凭据的脱敏遗漏，并修复仅指定模型且启用同供应商降级时的候选过滤问题。
