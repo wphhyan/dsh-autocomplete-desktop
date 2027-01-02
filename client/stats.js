@@ -183,7 +183,7 @@ export function renderStats({
         style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap', borderTop: '0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.25))', marginTop: '12px', padding: '10px 0 12px' },
       },
         h('span', { style: { ...mutedText, fontSize: '11px', lineHeight: '16px', flex: '1 1 240px', minWidth: 0 } }, t('statsHint')),
-        h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flex: 'none' } },
+        h('div', { className: 'dsh-ca-stats-actions', style: { display: 'flex', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', gap: '8px', flex: '0 0 auto', marginLeft: 'auto' } },
           h('button', {
             type: 'button', className: 'dsh-ca-stats-export',
             title: t('statsExportTitle'),
@@ -208,7 +208,7 @@ export function renderStats({
   if (liveStats && liveStats.storage && liveStats.storage.loadedFromCorrupt) statsNotes.push(t('statsCorruptRecovered'))
   const scopeControl = h('div', {
     role: 'tablist', className: 'dsh-ca-stats-scope',
-    style: { ...SETTINGS_STYLE.segments, padding: '2px' },
+    style: { ...SETTINGS_STYLE.segments, padding: '2px', marginLeft: 'auto' },
   }, [
     ['today', t('statsScopeToday')],
     ['totals', t('statsScopeTotals')],
@@ -222,7 +222,7 @@ export function renderStats({
     }, label)
   }))
   return h('section', { tabIndex: -1, className: 'dsh-ca-group dsh-ca-stats-group', style: SETTINGS_STYLE.group },
-    h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' } },
+    h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' } },
       h('h3', { className: 'dsh-ca-group-title', style: SETTINGS_STYLE.groupTitle }, ui.scope === 'totals' ? t('statsTitleTotals') : t('statsTitle')),
       scopeControl,
     ),

@@ -1,6 +1,6 @@
 <div align="center">
 
-# 💬 对话预测
+# 💬 自动补全
 
 **`dsh-autocomplete-desktop`** — DeepSeek Harness（DSH）桌面/网页客户端灰字自动补全插件  
 助手回复完成后，在空输入框用一行灰字预测你可能想说的下一句。**<kbd>Tab</kbd> 只填入草稿，发送由你决定。**
@@ -82,7 +82,7 @@
 dsh plugin --profile desktop add dsh-autocomplete-desktop
 ```
 
-重新打开 Desktop，在「插件 → 我的」确认「对话预测」、蓝色气泡、版本和运行状态。若需要特定版本，请在包名后追加 `@版本号`，使用 [已发布的版本](https://www.npmjs.com/package/dsh-autocomplete-desktop?activeTab=versions)。
+重新打开 Desktop，在「插件 → 我的」确认「自动补全」、蓝色气泡、版本和运行状态。若需要特定版本，请在包名后追加 `@版本号`，使用 [已发布的版本](https://www.npmjs.com/package/dsh-autocomplete-desktop?activeTab=versions)。
 
 ### 方式二：让 DSH 帮你自动安装
 

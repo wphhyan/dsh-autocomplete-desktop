@@ -2,6 +2,15 @@
 
 本项目基于 [xKahnx/dsh-codex-like-composer-autocomplete](https://github.com/xKahnx/dsh-codex-like-composer-autocomplete)（`v0.8.3`，MITNC-1.0）维护演进。
 
+## [2.4.6]
+
+本版统一插件中英文名称，并将设置页所有开关、下拉菜单与操作按钮统一右对齐。
+
+### 优化与修复
+
+- **设置页所有控件与按钮统一右对齐**：为通用设置行新增 `.dsh-ca-row-control` 右对齐容器（`margin-left: auto`、`justify-content: flex-end`、`flex-wrap: wrap`），调整文字区基准宽度为 `220px`，解决长说明文字换行后开关、上下文轮数分段、模型组合与运行参数靠左的问题；同步将顶部快速定位按钮栏（与标题同行靠右）、偏好清除按钮、统计底部导出/清空按钮及异常恢复按钮全部统一右对齐。
+- **统一中英文插件名称**：将插件元信息（`locale/zh.json`、`locale/en.json`）、文档与打包测试断言中的旧名称「对话预测 / Next Message Autocomplete」统一为「**自动补全** / **Autocomplete**」，与设置侧栏入口及设置页标题完全一致。
+
 ## [2.4.5]
 
 本版为 `2.4.x` 系列收口修复版本，补齐测试连接中止、认证失败回退名额、历史读取自愈重试、超限配置恢复以及脱敏引号规则边界。

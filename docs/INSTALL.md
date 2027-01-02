@@ -32,7 +32,7 @@
 dsh plugin --profile desktop add dsh-autocomplete-desktop
 ```
 
-重新打开 Desktop，在「插件 → 我的」确认「对话预测」、蓝色气泡、版本和运行状态。若需要特定版本，请在包名后追加 `@版本号`，使用 [已发布的版本](https://www.npmjs.com/package/dsh-autocomplete-desktop?activeTab=versions)。
+重新打开 Desktop，在「插件 → 我的」确认「自动补全」、蓝色气泡、版本和运行状态。若需要特定版本，请在包名后追加 `@版本号`，使用 [已发布的版本](https://www.npmjs.com/package/dsh-autocomplete-desktop?activeTab=versions)。
 
 ### 方式 B：本地源码链接安装（适合开发或离线环境）
 
@@ -72,7 +72,7 @@ dsh plugin --profile desktop add dsh-autocomplete-desktop
 6. **如果用户以前装过旧名字**（例如 `@local/dsh-codex-like-composer-autocomplete` 等旧包名或旧目录联接），请先让用户确认，再把旧条目从 `dependencies`、`dsh.profile.bundles` 和 `node_modules` 中清理掉，避免重复或加载到旧代码。本地存储键没有改。
 
 7. **验证**：
-   - 左侧「插件」里出现 **对话预测**（Next Message Autocomplete）和蓝色气泡图标，版本与安装目标一致，状态运行中；
+   - 左侧「插件」里出现 **自动补全**（Autocomplete）和蓝色气泡图标，版本与安装目标一致，状态运行中；
    - 插件详情页的简短说明下方、包含的组件上方，直接有 **启用自动补全 / 按 Esc 忽略建议 / 打开会话时自动补全 / 短记忆（本会话早期摘要） / 密钥脱敏 / 本地表达偏好** 六个开关、`1–5 轮` 上下文选择器，以及下方「预测质量（今日）」统计面板；
    - 输入框左侧工具行有对话气泡按钮。经用户同意开启后，用测试会话检查首轮灰字、Tab 填入可编辑草稿和 Esc 忽略。模型可能主动留空。
    - 可选自检：有测试目录的源码包可运行 `npm run check` 和 `npm test`。

@@ -31,7 +31,7 @@ export const CSS = `
 // Only theme tokens are used for colors, each with a plain fallback.
 export const SETTINGS_STYLE = {
   page: { display: 'flex', flexDirection: 'column', gap: '20px', width: '100%', minWidth: 0, padding: '8px 0', color: 'var(--dsw-alias-label-primary, inherit)' },
-  title: { margin: '0 0 -4px', fontSize: '18px', lineHeight: '28px', fontWeight: 500 },
+  title: { margin: 0, fontSize: '18px', lineHeight: '28px', fontWeight: 500 },
   group: { display: 'flex', flexDirection: 'column', gap: '10px', minWidth: 0 },
   groupTitle: { margin: 0, fontSize: '13px', lineHeight: '22px', fontWeight: 500, color: 'var(--dsw-alias-label-primary, inherit)' },
   card: {
@@ -41,12 +41,17 @@ export const SETTINGS_STYLE = {
     background: 'var(--dsw-alias-settings-card-fill, transparent)',
   },
   row: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', rowGap: '10px', columnGap: '24px', padding: '14px 0' },
-  rowText: { display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0, flex: '1 1 auto' },
+  rowText: { display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0, flex: '1 1 220px' },
+  rowControl: {
+    flex: '0 0 auto', marginLeft: 'auto',
+    display: 'flex', alignItems: 'center', justifyContent: 'flex-end',
+    flexWrap: 'wrap', gap: '8px', maxWidth: '100%',
+  },
   rowTitle: { fontSize: '13px', lineHeight: '20px', fontWeight: 500, color: 'var(--dsw-alias-label-primary, inherit)' },
   rowDesc: { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary, inherit)' },
   note: { margin: 0, fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary, inherit)' },
   switch: {
-    display: 'inline-flex', alignItems: 'center', gap: '8px', flex: 'none', margin: 0, padding: '4px 2px',
+    display: 'inline-flex', alignItems: 'center', gap: '8px', flex: 'none', margin: 0, padding: '4px 0 4px 2px',
     border: 0, background: 'transparent', color: 'var(--dsw-alias-label-secondary, inherit)',
     font: 'inherit', fontSize: '12px', lineHeight: '16px', cursor: 'pointer',
   },

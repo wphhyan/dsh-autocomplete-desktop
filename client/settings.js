@@ -104,7 +104,7 @@ export function makeSettings({
         h('span', { className: 'dsh-ca-row-title', style: SETTINGS_STYLE.rowTitle }, label),
         h('span', { className: 'dsh-ca-row-desc', style: SETTINGS_STYLE.rowDesc }, desc),
       ),
-      control,
+      h('div', { className: 'dsh-ca-row-control', style: SETTINGS_STYLE.rowControl }, control),
     )
 
     const onReset = () => {
@@ -231,9 +231,9 @@ export function makeSettings({
             return t('length_' + k) + ' ' + b.resolved + ' / ' + b.effective + ' / ' + b.rewritten
           }).join(' · ')),
         h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' } },
-          h('span', { style: SETTINGS_STYLE.rowDesc }, t('preferencesClearHint')),
+          h('span', { style: { ...SETTINGS_STYLE.rowDesc, flex: '1 1 220px', minWidth: 0 } }, t('preferencesClearHint')),
           h('button', {
-            type: 'button', className: 'dsh-ca-btn dsh-ca-reset-preferences', style: btnStyle,
+            type: 'button', className: 'dsh-ca-btn dsh-ca-reset-preferences', style: { ...btnStyle, marginLeft: 'auto' },
             disabled: cfgUi.saving || cfgUi.recovering, onClick: resetPreferences,
           }, t(cfgUi.confirmPreferences ? 'preferencesConfirm' : 'preferencesClear')),
         ),
@@ -281,33 +281,35 @@ export function makeSettings({
       ...(cfgUi.savedMessage ? [h('p', { key: 'cfg-saved', className: 'dsh-ca-note dsh-ca-cfg-saved', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-brand-primary, #4d6bfe)' } }, cfgUi.savedMessage)] : []),
       ...(cfgUi.error ? [h('p', { key: 'cfg-err', className: 'dsh-ca-note dsh-ca-cfg-error', style: { ...SETTINGS_STYLE.note, color: 'var(--dsw-alias-state-error-primary, #c0392b)' } }, t(cfgUi.error))] : []),
       cfgUi.error === 'configLoadError' ? h('button', {
-        type: 'button', style: btnStyle, onClick: () => loadConfigView(),
+        type: 'button', style: { ...btnStyle, alignSelf: 'flex-end' }, onClick: () => loadConfigView(),
       }, t('retryConfig')) : null,
     )
 
     return h('div', { className: 'dsh-ca-page', style: SETTINGS_STYLE.page },
       cfgUi.disablePending ? h('p', { role: 'status' }, t('disablePending')) : null,
-      cfgUi.syncFailed ? h('button', { type: 'button', onClick: retrySettings }, t('syncError')) : null,
+      cfgUi.syncFailed ? h('button', { type: 'button', style: { ...btnStyle, alignSelf: 'flex-end' }, onClick: retrySettings }, t('syncError')) : null,
       cfgUi.readError ? h('p', { role: 'alert' }, t('CONFIG_READ_FAILED')) : null,
       cfgUi.recoveryError ? h('p', { role: 'alert' }, t(cfgUi.recoveryError)) : null,
-      cfgUi.readError || liveStats?.storage?.readError ? h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
+      cfgUi.readError || liveStats?.storage?.readError ? h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' } },
         h('button', { type: 'button', style: btnStyle, disabled: cfgUi.recovering, onClick: () => recoverStorage() }, t('retryStorage')),
         cfgUi.readError ? h('button', {
           type: 'button', style: btnStyle, disabled: cfgUi.recovering,
           onClick: () => cfgUi.confirmReset === 'config' ? recoverStorage('config') : patchConfigUi({ confirmReset: 'config' }),
         }, t(cfgUi.confirmReset === 'config' ? 'confirmBackupReset' : 'backupReset')) : null,
       ) : null,
-      h('h2', { className: 'dsh-ca-title', style: SETTINGS_STYLE.title }, t('settingsTitle')),
-      h('nav', { 'aria-label': t('jumpNav'), style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
-        ...[['general', 'settingsGroup'], ['model', 'modelGroup'], ['stats', 'qualityNav']].map(([group, label]) =>
-          h('button', {
-            key: group, type: 'button', className: 'dsh-ca-btn', style: btnStyle,
-            onClick: ev => {
-              const target = ev.currentTarget.closest('.dsh-ca-page').querySelector('.dsh-ca-' + group + '-group')
-              target.focus({ preventScroll: true })
-              target.scrollIntoView({ block: 'start' })
-            },
-          }, t(label)))),
+      h('div', { className: 'dsh-ca-header', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' } },
+        h('h2', { className: 'dsh-ca-title', style: SETTINGS_STYLE.title }, t('settingsTitle')),
+        h('nav', { 'aria-label': t('jumpNav'), className: 'dsh-ca-jump-nav', style: { display: 'flex', flexWrap: 'wrap', gap: '6px', marginLeft: 'auto', justifyContent: 'flex-end' } },
+          ...[['general', 'settingsGroup'], ['model', 'modelGroup'], ['stats', 'qualityNav']].map(([group, label]) =>
+            h('button', {
+              key: group, type: 'button', className: 'dsh-ca-btn', style: btnStyle,
+              onClick: ev => {
+                const target = ev.currentTarget.closest('.dsh-ca-page').querySelector('.dsh-ca-' + group + '-group')
+                target.focus({ preventScroll: true })
+                target.scrollIntoView({ block: 'start' })
+              },
+            }, t(label)))),
+      ),
       h('section', { tabIndex: -1, className: 'dsh-ca-group dsh-ca-general-group', style: SETTINGS_STYLE.group },
         h('h3', { className: 'dsh-ca-group-title', style: SETTINGS_STYLE.groupTitle }, t('settingsGroup')),
         h('div', { className: 'dsh-ca-card', style: SETTINGS_STYLE.card },

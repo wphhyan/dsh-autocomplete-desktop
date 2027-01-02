@@ -1119,6 +1119,20 @@ assert.ok(fetchLog.filter(f => f.url.includes('/suggestion?')).every(f => !f.url
     stopSettings = mountSettings.effects[0].fn() || (() => {})
     await new Promise(r => setTimeout(r, 30))
     const tree1 = render(settingsReg.component, {}).tree
+    const rows = findNodes(tree1, n => n.props?.className === 'dsh-ca-row')
+    assert.ok(rows.length >= 10, 'settings rows rendered')
+    for (const r of rows) {
+      const ctrl = findNodes(r, n => n.props?.className === 'dsh-ca-row-control')[0]
+      assert.ok(ctrl, 'every settings row wraps its control in .dsh-ca-row-control')
+      assert.equal(ctrl.props.style?.marginLeft, 'auto')
+      assert.equal(ctrl.props.style?.justifyContent, 'flex-end')
+    }
+    const jumpNav = findNodes(tree1, n => n.props?.className === 'dsh-ca-jump-nav')[0]
+    assert.ok(jumpNav && jumpNav.props.style?.marginLeft === 'auto' && jumpNav.props.style?.justifyContent === 'flex-end', 'top jump nav right-aligned')
+    const resetPrefBtn = findNodes(tree1, n => n.props?.className?.includes('dsh-ca-reset-preferences'))[0]
+    assert.ok(resetPrefBtn && resetPrefBtn.props.style?.marginLeft === 'auto', 'preferences reset button right-aligned')
+    const statsActions = findNodes(tree1, n => n.props?.className === 'dsh-ca-stats-actions')[0]
+    assert.ok(statsActions && statsActions.props.style?.marginLeft === 'auto' && statsActions.props.style?.justifyContent === 'flex-end', 'stats footer buttons right-aligned')
     const prefDetails = findNodes(tree1, n => n.props?.className === 'dsh-ca-preferences')[0]
     assert.ok(prefDetails, 'preferences panel rendered')
     const prefText = flatText(prefDetails)

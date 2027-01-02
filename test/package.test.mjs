@@ -124,7 +124,8 @@ async function checkPackage(dir) {
     const file = `locale/${lang}.json`
     exported('/' + file, file)
     const { meta } = JSON.parse(read(file))
-    if (lang === 'zh') assert.equal(meta.title, '对话预测')
+    if (lang === 'zh') assert.equal(meta.title, '自动补全')
+    if (lang === 'en') assert.equal(meta.title, 'Autocomplete')
     assert.ok(meta.title.trim() && meta.description.trim(), file)
     assert.match(meta.title, lang === 'zh' ? /\p{Script=Han}/u : /[A-Za-z]/, file)
     assert.equal(meta.detail, `docs/DETAIL.${lang}.md`)
