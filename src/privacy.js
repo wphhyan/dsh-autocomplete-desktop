@@ -21,17 +21,18 @@ const PREFIXED_TOKENS = [
   /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g,
   /\bAIza[0-9A-Za-z_-]{35}\b/g,
 ]
-const URI_CREDENTIALS = /(\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|https?|ssh|sftp|ftp):\/\/[^:\s/@]*:)(?!\[REDACTED\])[^\s/'"<>()\[\],;]{4,}(@)/gi
+const URI_CREDENTIALS = /(\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|https?|ssh|sftp|ftp):\/\/[^:\s/@]*:)(?!\[REDACTED\])[^\s/'"<>\[\],;]{4,}(@)/gi
 const BEARER = /(\bBearer\s+)(?!\[REDACTED\])[A-Za-z0-9._~+/=-]{16,}/gi
 const AUTH_BASIC = /(\bAuthorization\s*:\s*Basic\s+)(?!\[REDACTED\])[A-Za-z0-9+/=]{8,}/gi
-const COOKIE_SECRET = /(\b(?:Set-)?Cookie\s*:\s*[^\n]*?(?:session|token|auth|sid|jwt)[^=\n;]*=\s*)(?!\[REDACTED\])[^\s;,'"]{8,}/gi
+const COOKIE_HEADER = /\b(?:Set-)?Cookie\s*:[^\n]*/gi
+const COOKIE_ITEM_SECRET = /((?:^|[:;]\s*)[^=\n;]*(?:session|token|auth|sid|jwt)[^=\n;]*=\s*)(?!\[REDACTED\])[^\s;,'"]{8,}/gi
 const KEY_VALUE_DQUOTED_STRICT = /((?:\b[A-Za-z0-9_]*(?:[A-Za-z0-9_]+[_-](?:token|secret)|signing[_-]?key|encryption[_-]?key|master[_-]?key|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|secret[_-]?key|access[_-]?key|client[_-]?secret|private[_-]?key|refresh[_-]?token|session[_-]?token|passphrase|password|passwd|pwd)\b|(?:密码|密钥|口令|令牌))["']?\s*[:=：]\s*)"(?!\[REDACTED\])((?:\\[^\n]|[^"\\\n]){8,})"/gi
 const KEY_VALUE_SQUOTED_STRICT = /((?:\b[A-Za-z0-9_]*(?:[A-Za-z0-9_]+[_-](?:token|secret)|signing[_-]?key|encryption[_-]?key|master[_-]?key|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|secret[_-]?key|access[_-]?key|client[_-]?secret|private[_-]?key|refresh[_-]?token|session[_-]?token|passphrase|password|passwd|pwd)\b|(?:密码|密钥|口令|令牌))["']?\s*[:=：]\s*)'(?!\[REDACTED\])((?:\\[^\n]|[^'\\\n]){8,})'/gi
-const KEY_VALUE_STRICT_EN = /(\b[A-Za-z0-9_]*(?:[A-Za-z0-9_]+[_-](?:token|secret)|signing[_-]?key|encryption[_-]?key|master[_-]?key|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|secret[_-]?key|access[_-]?key|client[_-]?secret|private[_-]?key|refresh[_-]?token|session[_-]?token|passphrase|password|passwd|pwd)\b["']?\s*[:=：]\s*)(?!\[REDACTED\])(?![^\s"',;]*(?:\(|\)|=>))[^\s"',;]{8,}/gi
-const KEY_VALUE_STRICT_ZH = /((?:密码|密钥|口令|令牌)["']?\s*[:=：]\s*)(?!\[REDACTED\])(?!(?:请|不要|切勿|建议|需要|必须|应该|注意))(?![^\s"',;]*(?:\(|\)|=>))[^\s"',;]{8,}/gi
+const KEY_VALUE_STRICT_EN = /(\b[A-Za-z0-9_]*(?:[A-Za-z0-9_]+[_-](?:token|secret)|signing[_-]?key|encryption[_-]?key|master[_-]?key|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|secret[_-]?key|access[_-]?key|client[_-]?secret|private[_-]?key|refresh[_-]?token|session[_-]?token|passphrase|password|passwd|pwd)\b["']?\s*[:=：]\s*)(?!\[REDACTED\])(?![^\s"',;]*=>)(?![A-Za-z_$][A-Za-z0-9_$.]*\((?:[A-Za-z_$][A-Za-z0-9_$.]*(?:\s*,\s*[A-Za-z_$][A-Za-z0-9_$.]*)*)?\)(?:[\s"',;]|$))[^\s"',;]{8,}/gi
+const KEY_VALUE_STRICT_ZH = /((?:密码|密钥|口令|令牌)["']?\s*[:=：]\s*)(?!\[REDACTED\])(?!(?:请|不要|切勿|建议|需要|必须|应该|注意))(?![^\s"',;]*=>)(?![A-Za-z_$][A-Za-z0-9_$.]*\((?:[A-Za-z_$][A-Za-z0-9_$.]*(?:\s*,\s*[A-Za-z_$][A-Za-z0-9_$.]*)*)?\)(?:[\s"',;]|$))[^\s"',;]{8,}/gi
 const KEY_VALUE_DQUOTED_GENERIC = /(\b(?:token|secret)\b["']?\s*[:=：]\s*)"(?!\[REDACTED\])((?:\\[^\n]|[^"\\\n]){12,})"/gi
 const KEY_VALUE_SQUOTED_GENERIC = /(\b(?:token|secret)\b["']?\s*[:=：]\s*)'(?!\[REDACTED\])((?:\\[^\n]|[^'\\\n]){12,})'/gi
-const KEY_VALUE_GENERIC = /(\b(?:token|secret)\b["']?\s*[:=：]\s*)(?!\[REDACTED\])(?![^\s"',;]*(?:\(|\)|=>))[^\s"',;]{12,}/gi
+const KEY_VALUE_GENERIC = /(\b(?:token|secret)\b["']?\s*[:=：]\s*)(?!\[REDACTED\])(?![^\s"',;]*=>)(?![A-Za-z_$][A-Za-z0-9_$.]*\((?:[A-Za-z_$][A-Za-z0-9_$.]*(?:\s*,\s*[A-Za-z_$][A-Za-z0-9_$.]*)*)?\)(?:[\s"',;]|$))[^\s"',;]{12,}/gi
 
 export function redactSecretsWithCount(text) {
   let s = String(text ?? '')
@@ -50,7 +51,12 @@ export function redactSecretsWithCount(text) {
   mask(URI_CREDENTIALS, (_m, p1, p2) => `${p1}${REPLACEMENT}${p2}`)
   mask(BEARER, (_m, p1) => `${p1}${REPLACEMENT}`)
   mask(AUTH_BASIC, (_m, p1) => `${p1}${REPLACEMENT}`)
-  mask(COOKIE_SECRET, (_m, p1) => `${p1}${REPLACEMENT}`)
+  s = s.replace(COOKIE_HEADER, (header) =>
+    header.replace(COOKIE_ITEM_SECRET, (_m, p1) => {
+      count += 1
+      return `${p1}${REPLACEMENT}`
+    }),
+  )
   mask(KEY_VALUE_DQUOTED_STRICT, (_m, p1) => `${p1}"${REPLACEMENT}"`)
   mask(KEY_VALUE_SQUOTED_STRICT, (_m, p1) => `${p1}'${REPLACEMENT}'`)
   mask(KEY_VALUE_STRICT_EN, (_m, p1) => `${p1}${REPLACEMENT}`)

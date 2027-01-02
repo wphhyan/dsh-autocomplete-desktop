@@ -432,3 +432,28 @@ test('redaction masks prefixed env token/secret/key names and URI passwords cont
   const validUri = 'http://localhost:' + atPass + '@bar.com'
   assert.equal(redactSecrets(validUri), 'http://localhost:[REDACTED]@bar.com', 'real URI password still masked')
 })
+
+test('redaction masks multiple sensitive cookies per header and unquoted parenthesized credentials without breaking code calls', () => {
+  const multiCookie = redactSecretsWithCount('Cookie: session=abc123456789; sid=xyz987654321; jwt=eyJhbGciOiJIUzI1NiJ9.short; Path=/')
+  assert.equal(multiCookie.count, 3)
+  assert.equal(multiCookie.text, 'Cookie: session=[REDACTED]; sid=[REDACTED]; jwt=[REDACTED]; Path=/')
+
+  const setCookie = redactSecretsWithCount('Set-Cookie: session_id=abc123456789; auth_sid=xyz987654321')
+  assert.equal(setCookie.count, 2)
+  assert.equal(setCookie.text, 'Set-Cookie: session_id=[REDACTED]; auth_sid=[REDACTED]')
+
+  for (const [input, expected] of [
+    ['password=MyP@ss(2026)!', 'password=[REDACTED]'],
+    ['API_KEY=secret(12345678)', 'API_KEY=[REDACTED]'],
+    ['密码: MyP@ss(2026)!', '密码: [REDACTED]'],
+    ['postgres://admin:p(ass)word@db.internal:5432/prod', 'postgres://admin:[REDACTED]@db.internal:5432/prod'],
+  ]) {
+    const res = redactSecretsWithCount(input)
+    assert.equal(res.count, 1, 'expected 1 redaction for: ' + input)
+    assert.equal(res.text, expected)
+  }
+
+  for (const code of ['const token = getSessionToken();', 'const api_key = loadKey(env);', 'const secret = (x) => x;']) {
+    assert.equal(redactSecrets(code), code, 'code expression must stay untouched: ' + code)
+  }
+})

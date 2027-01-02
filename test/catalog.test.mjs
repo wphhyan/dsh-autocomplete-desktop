@@ -468,3 +468,22 @@ test('catalog ranking penalizes o1/o3/o4/r1 reasoning models behind non-reasonin
   const list = await resolver.listAvailableModels()
   assert.equal(list[0].id, 'gpt-4o-mini')
 })
+
+test('model-only override with provider=auto and fallback=same falls back within session provider', async () => {
+  const resolver = createModelResolver({
+    llm: {
+      listProviders: async () => [{ id: 'openai' }, { id: 'deepseek' }],
+      listModels: async (id) => id === 'openai'
+        ? [{ id: 'gpt-4o-mini', name: 'GPT-4o mini' }, { id: 'gpt-4o', name: 'GPT-4o' }]
+        : [{ id: 'deepseek-chat', name: 'DeepSeek Chat' }],
+    },
+  }, () => ({ provider: 'auto', model: 'deepseek-chat', fallback: 'same' }))
+
+  const sessionModel = { provider: 'openai', model: 'gpt-4o' }
+  const known = resolver.buildKnownCandidates(sessionModel)
+  const fallback = await resolver.loadFallbackCandidates(known, Date.now() + 1500, null, sessionModel)
+  assert.deepEqual(fallback, [
+    { provider: 'openai', model: 'gpt-4o-mini', source: 'catalog' },
+    { provider: 'openai', model: 'gpt-4o', source: 'catalog' },
+  ])
+})

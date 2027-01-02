@@ -222,7 +222,7 @@ export function createModelResolver(ctx, getActiveModel) {
     const seen = new Set(existing.map((c) => c.provider + '\u0000' + c.model))
     const catalog = await loadModelCatalog(deadline, signal, false, provider)
     const ranked = catalog
-      .filter((m) => (!provider || m.provider === provider) && (autoM || m.id === activeModel || fallback === 'any' || (!autoP && fallback === 'same')))
+      .filter((m) => (!provider || m.provider === provider) && (autoM || m.id === activeModel || fallback === 'any' || fallback === 'same'))
       .filter((m) => catalogScore(m) > -1000)
       .sort((a, b) => catalogScore(b) - catalogScore(a))
     const out = []
